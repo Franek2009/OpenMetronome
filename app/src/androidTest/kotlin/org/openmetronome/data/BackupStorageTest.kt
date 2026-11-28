@@ -455,12 +455,39 @@ class BackupStorageTest {
     }
 
     @Test fun legacyJournalRemainsReplayableInAppData(): Unit = runBlocking {
-        fixture { data, dir ->
+        for (committed in listOf(false, true)) fixture { data, dir ->
             val before = sample("A", 91)
             val after = sample("B", 137)
-            imported(data, after)
+            imported(data, if (committed) before else after)
             data.closeTestStorage()
-            RestoreJournal(File(dir, "restore-journal")).prepare(before, after)
+            val journal = RestoreJournal(File(dir, "restore-journal"))
+            journal.prepare(before, after)
+            if (committed) journal.markCommitted()
+            val reopened = AppData(context, dir)
+            try {
+                reopened.ready.await()
+                same(if (committed) after else before, exported(reopened))
+            } finally { reopened.closeTestStorage() }
+        }
+    }
+
+    @Test fun sqliteRollbackEndFailureRetainsJournalForRestart(): Unit = runBlocking {
+        fixture { data, dir ->
+            val before = sample("A", 91)
+            imported(data, before)
+            data.backupFault = { stage ->
+                if (stage == BackupStage.SETTINGS) {
+                    // End the underlying transaction so the real Room finalizer fails
+                    // when it tries to end the rollback a second time.
+                    data.database.openHelper.writableDatabase.endTransaction()
+                    throw enospc()
+                }
+            }
+            imported(data, sample("B", 137))
+            assertTrue(data.recoveryRequired.value)
+            assertTrue(File(dir, "restore-journal/active/ready").isFile)
+            assertFalse(File(dir, "restore-journal/active/committed").exists())
+            data.closeTestStorage()
             val reopened = AppData(context, dir)
             try {
                 reopened.ready.await()

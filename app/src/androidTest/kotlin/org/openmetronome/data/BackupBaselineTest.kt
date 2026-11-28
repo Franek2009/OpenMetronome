@@ -89,7 +89,10 @@ class BackupBaselineTest {
                         emptyList(), emptyList(), emptyMap()), it)
                 }
             }
-            for (visible in listOf(false, true)) {
+            val experimentOnly = args.getString("backupExperimentOnly") == "true"
+            val experiment = args.getString("backupExperiment") == "true"
+            require(!experimentOnly || experiment)
+            for (visible in if (experimentOnly) emptyList() else listOf(false, true)) {
                 val mode = if (visible) "statistics" else "closed"
                 var activity: ActivityScenario<MainActivity>? = null
                 try {
@@ -184,7 +187,7 @@ class BackupBaselineTest {
                     app.backupBaselineData = null
                 }
             }
-            if (args.getString("backupExperiment") == "true") {
+            if (experiment) {
                 // Test-only envelope. The application still applies production limits.
                 val limits = BackupStreamLimits(expanded = 256L * 1024 * 1024,
                     items = 150_000, activities = 30_000, intervals = 120_000, corrections = 100_000)
@@ -259,7 +262,9 @@ class BackupBaselineTest {
                 val journal = File(dir, "restore-journal/active")
                 result.put("beforeArchiveBytes", RestoreDiskSnapshot(File(journal, "before")).sizeOnDisk())
                 result.put("afterArchiveBytes", RestoreDiskSnapshot(File(journal, "after")).sizeOnDisk())
-                result.put("rollbackReserveBytes", File(journal, "rollback-reserve").length())
+                val reserve = android.system.Os.stat(File(journal, "rollback-reserve").absolutePath)
+                result.put("rollbackReserveBytes", reserve.st_size)
+                result.put("rollbackReserveAllocatedBytes", reserve.st_blocks * 512L)
             }
             gauge.capture()
         }
@@ -450,7 +455,7 @@ class BackupBaselineTest {
     }
 
     private data class Reading(val heap: Long, val pss: Long, val db: Long, val wal: Long,
-        val archive: Long, val temporary: Long, val staging: Long)
+        val archive: Long, val temporary: Long, val staging: Long, val fixtureBytes: Long)
 
     private class Gauge(private val dir: File) {
         private var first: Reading? = null
@@ -464,13 +469,14 @@ class BackupBaselineTest {
                 File(dir, "practice.db").length(), File(dir, "practice.db-wal").length(),
                 File(dir, "export.ombak").length(),
                 File(dir, "restore-journal").walkTopDown().filter { it.isFile }.sumOf { it.length() },
-                File(dir, "backup-staging").walkTopDown().filter { it.isFile }.sumOf { it.length() })
+                File(dir, "backup-staging").walkTopDown().filter { it.isFile }.sumOf { it.length() },
+                dir.walkTopDown().filter { it.isFile }.sumOf { it.length() })
             if (first == null) first = reading
             last = reading
             max = max?.let { previous ->
                 Reading(maxOf(previous.heap, reading.heap), maxOf(previous.pss, reading.pss), maxOf(previous.db, reading.db),
                     maxOf(previous.wal, reading.wal), maxOf(previous.archive, reading.archive), maxOf(previous.temporary, reading.temporary),
-                    maxOf(previous.staging, reading.staging))
+                    maxOf(previous.staging, reading.staging), maxOf(previous.fixtureBytes, reading.fixtureBytes))
             } ?: reading
             samples++
         }
@@ -479,6 +485,7 @@ class BackupBaselineTest {
             .put("peak", fields(max!!)).put("samples", samples)
         private fun fields(r: Reading) = JSONObject().put("heapBytes", r.heap).put("pssBytes", r.pss)
             .put("dbBytes", r.db).put("walBytes", r.wal).put("archiveBytes", r.archive).put("restoreWorkBytes", r.temporary).put("validationStagingBytes", r.staging)
+            .put("fixtureBytes", r.fixtureBytes)
     }
 
     companion object {

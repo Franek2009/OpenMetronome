@@ -677,22 +677,32 @@ class AppData private constructor(
                 val after = diskJournal.after
                 replace(after.sampleRecords(), after::wav, backupFault, File(restoreJournal.active, "work"),
                     restoreCheckpoint, diskJournal::releaseReserve) {
-                    var commitMayHaveRun = false
+                    var writeFailure: Exception? = null
+                    var originalSuppressedCount = 0
                     try {
                         database.withTransaction {
-                            after.applyRows(database.openHelper.writableDatabase)
-                            backupFault(BackupStage.DATABASE)
-                            restoreCheckpoint(RestoreCheckpoint.DATABASE_CHANGED)
-                            backupFault(BackupStage.SETTINGS)
-                            settings.applyRestorePreferences(newPreferences)
-                            restoreCheckpoint(RestoreCheckpoint.SETTINGS_WRITTEN)
-                            applyConfiguration(config, applied)
-                            commitMayHaveRun = true
+                            try {
+                                after.applyRows(database.openHelper.writableDatabase)
+                                backupFault(BackupStage.DATABASE)
+                                restoreCheckpoint(RestoreCheckpoint.DATABASE_CHANGED)
+                                backupFault(BackupStage.SETTINGS)
+                                settings.applyRestorePreferences(newPreferences)
+                                restoreCheckpoint(RestoreCheckpoint.SETTINGS_WRITTEN)
+                                applyConfiguration(config, applied)
+                            } catch (error: Exception) {
+                                writeFailure = error
+                                originalSuppressedCount = error.suppressed.size
+                                throw error
+                            }
                         }
                         appliedStores = true
                         restoreCheckpoint(RestoreCheckpoint.DATABASE_COMMITTED)
                     } catch (error: Exception) {
-                        if (commitMayHaveRun) throw BackupRecoveryException(error)
+                        // A different failure, or one added by cleanup, means the
+                        // transaction outcome is unknown. Keep READY for replay.
+                        if (error !== writeFailure || error.suppressed.size != originalSuppressedCount) {
+                            throw BackupRecoveryException(error)
+                        }
                         try {
                             diskJournal.releaseReserve()
                             backupFault(BackupStage.ROLLBACK_SETTINGS)
