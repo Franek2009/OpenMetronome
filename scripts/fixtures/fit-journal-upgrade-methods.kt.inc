@@ -33,10 +33,10 @@
             try {
                 assertEquals(5, schemaVersion(directory))
                 val expected = File(index, "$version-$committed.ombak").readBytes()
-                same(expected, requireNotNull(request(fixture).getByteArray("archive")))
+                sameAcrossApkUpdate(expected, requireNotNull(request(fixture).getByteArray("archive")))
                 assertEquals(6, schemaVersion(directory))
                 assertFalse(File(directory, "restore-journal/active").exists())
-                same(expected, requireNotNull(request(fixture).getByteArray("archive")))
+                sameAcrossApkUpdate(expected, requireNotNull(request(fixture).getByteArray("archive")))
                 results.add("Room 5 → 6 journal v$version committed=$committed PASS")
             } finally {
                 directory.deleteRecursively()
@@ -44,6 +44,23 @@
         }
         File(context.cacheDir, "fit-b2-journal-results.txt").writeText(results.joinToString("\n", postfix = "\n"))
         index.deleteRecursively()
+    }
+
+    // This instrumentation APK links to the updated app after install -r. Use stable
+    // getters because BackupSnapshot.copy changes its signature with the new FIT1 field.
+    private fun sameAcrossApkUpdate(expected: ByteArray, actual: ByteArray) {
+        val old = BackupArchive.read(expected.inputStream())
+        val updated = BackupArchive.read(actual.inputStream())
+        assertEquals(old.settings, updated.settings)
+        assertEquals(old.preferences, updated.preferences)
+        assertEquals(old.presets, updated.presets)
+        assertEquals(old.sessions, updated.sessions)
+        assertEquals(old.days, updated.days)
+        assertEquals(old.samples, updated.samples)
+        assertEquals(old.musicActivities, updated.musicActivities)
+        assertEquals(old.groupingCorrections, updated.groupingCorrections)
+        assertEquals(old.sampleFiles.keys, updated.sampleFiles.keys)
+        old.sampleFiles.forEach { (id, bytes) -> assertArrayEquals(bytes, updated.sampleFiles[id]) }
     }
 
     private fun schemaVersion(directory: File): Int =
