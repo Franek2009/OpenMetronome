@@ -77,6 +77,11 @@ internal fun java.io.DataInputStream.readFitOrigin(): FitActivityOrigin {
         readInt().takeUnless { it == -1 }, readInt().takeUnless { it == -1 }).also { it.validate() }
 }
 
+internal fun FitActivityOrigin.requireFits(start: Long, end: Long, timer: Long, resolution: Long?) {
+    require(originalStartAt == start && originalEndAt == end && reportedTimerMs == timer)
+    require(originalResolutionMs == null || originalResolutionMs == resolution)
+}
+
 internal const val FIT_ORIGIN_PROJECTION = "activityId,importKey,fingerprintVersion,fingerprint,originalStartAt,originalEndAt,reportedEndAt,reportedElapsedMs,reportedTimerMs,originalResolutionMs,sport,subSport"
 
 internal fun android.database.Cursor.fitOrigin(): FitActivityOrigin {

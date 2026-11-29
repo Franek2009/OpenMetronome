@@ -229,8 +229,13 @@ object BackupArchive {
         val fitOrigins = if (section != null) {
             require(section == FIT_SECTION)
             val origins = metadata.readList(limit = musicActivities.size) { readFitOrigin() }
-            val fitIds = musicActivities.filter { it.details.source == MusicActivitySource.FIT }.mapTo(hashSetOf()) { it.id }
-            require(origins.isNotEmpty() && origins.all { fitIds.remove(it.activityId) })
+            val activities = musicActivities.filter { it.details.source == MusicActivitySource.FIT }
+                .associateBy { it.id }.toMutableMap()
+            require(origins.isNotEmpty())
+            for (origin in origins) {
+                val details = requireNotNull(activities.remove(origin.activityId)).details
+                origin.requireFits(details.startAt, details.endAt, details.timerDurationMs, details.intervalResolutionMs)
+            }
             require(origins.mapTo(hashSetOf()) { it.importKey }.size == origins.size)
             origins
         } else emptyList()

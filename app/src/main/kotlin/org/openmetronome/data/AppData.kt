@@ -17,6 +17,7 @@ import java.io.OutputStream
 import java.io.InputStream
 import java.time.Instant
 import java.time.ZoneId
+import org.openmetronome.domain.fit.FitSession
 import org.openmetronome.domain.model.MetronomeConfig
 import org.openmetronome.domain.model.MusicActivity
 import org.openmetronome.domain.model.MusicActivityDetails
@@ -257,7 +258,7 @@ class AppData private constructor(
     ): List<String> {
         val batch = candidates.map { candidate ->
             val session = candidate.session
-            if (session is org.openmetronome.domain.fit.FitSession.Complete) {
+            if (session is FitSession.Complete) {
                 candidate.copy(session = session.copy(intervals = session.intervals.toList()))
             } else candidate
         }
@@ -284,6 +285,7 @@ class AppData private constructor(
             StreamingBackupWriter(database.openHelper.writableDatabase, limits, checkActive)
                 .write(staging.archive, 3, ConfigCodec.encode(settings.load()),
                     settings.preferencesSnapshot(), ::backupSample, backupExportPhase)
+            backupExportPhase(BackupExportPhase.VALIDATION)
             StreamingBackupValidator(limits, checkActive).validate(staging.archive, staging.index)
         }
     }

@@ -5,7 +5,13 @@ import androidx.test.platform.app.InstrumentationRegistry
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.util.UUID
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
 import org.junit.Rule
@@ -150,6 +156,35 @@ class FitImportStorageTest {
             assertNull(data.database.fitOrigins().exact(requireNotNull(preview.key)))
             assertTrue(data.reservePlayback())
             data.playbackFinished()
+        }
+    }
+
+    @Test fun competingCommitAndCancellationDoNotLeavePartialData(): Unit = runBlocking {
+        withData { data ->
+            val entered = CompletableDeferred<Unit>()
+            val release = CountDownLatch(1)
+            data.backupExportPhase = { phase ->
+                if (phase == BackupExportPhase.VALIDATION) {
+                    entered.complete(Unit)
+                    check(release.await(15, TimeUnit.SECONDS))
+                }
+            }
+            val batch = listOf(FitImportCandidate("a".repeat(64), complete))
+            val preview = data.previewFitImport(batch).single()
+            val selection = listOf(FitImportSelection(0, preview, description))
+            val pending = async { data.commitFitImport(batch, selection) }
+            try {
+                withTimeout(15_000) { entered.await() }
+                assertTrue(runCatching { data.commitFitImport(batch, selection) }.isFailure)
+                assertFalse(data.reservePlayback())
+                pending.cancelAndJoin()
+            } finally {
+                release.countDown()
+            }
+            withTimeout(15_000) { data.awaitBackup() }
+            assertTrue(data.database.musicActivities().all().isEmpty())
+            data.backupExportPhase = {}
+            assertEquals(1, data.commitFitImport(batch, selection).size)
         }
     }
 

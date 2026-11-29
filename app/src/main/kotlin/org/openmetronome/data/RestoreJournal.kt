@@ -20,6 +20,7 @@ internal class RestoreJournal(
     data class Pending(val snapshot: BackupSnapshot, val committed: Boolean)
 
     fun prepare(before: BackupSnapshot, after: BackupSnapshot) {
+        require(before.fitOrigins.isEmpty() && after.fitOrigins.isEmpty())
         check(!active.exists()) { "Unfinished restore journal" }
         check(root.isDirectory || root.mkdirs())
         syncDirectory(requireNotNull(root.parentFile))
@@ -44,7 +45,9 @@ internal class RestoreJournal(
         if (commit.exists()) checkMarker(commit)
         val archive = File(active, if (commit.exists()) "after.ombak" else "before.ombak")
         check(archive.isFile && !Files.isSymbolicLink(archive.toPath()))
-        return Pending(archive.inputStream().use(BackupArchive::readStored), commit.exists())
+        val snapshot = archive.inputStream().use(BackupArchive::readStored)
+        require(snapshot.fitOrigins.isEmpty()) { "FIT1 is unsupported in a journal v1 snapshot" }
+        return Pending(snapshot, commit.exists())
     }
 
     fun markCommitted() {

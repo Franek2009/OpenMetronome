@@ -55,6 +55,43 @@ class StreamingBackupValidatorTest {
         reject(root, duplicateEntry)
     }
 
+    @Test fun validatesFitReferencesAndRejectsMismatchedTimingOrRepeatedKey(): Unit = temp { root ->
+        val details = org.openmetronome.domain.model.MusicActivityDetails(
+            org.openmetronome.domain.model.MusicActivityKind.LESSON,
+            org.openmetronome.domain.model.MusicActivitySource.FIT, 10_000, 14_000, "UTC", 3_001, null, emptyList())
+        val first = org.openmetronome.domain.model.MusicActivity(UUID(0, 1).toString(), details, 1, 2)
+        val second = first.copy(id = UUID(0, 2).toString(), deletedAt = 2)
+        val snapshot = BackupSnapshot(config, emptyList(), emptyList(), emptyList(), emptyList(), emptyMap(),
+            musicActivities = listOf(first, second))
+        val archive = ByteArrayOutputStream().also { BackupArchive.write(snapshot, it) }
+        val metadata = java.util.zip.ZipInputStream(archive.toByteArray().inputStream()).use {
+            assertEquals(BackupArchive.METADATA, it.nextEntry.name)
+            it.readBytes()
+        }
+        val origin = FitActivityOrigin(first.id, "fit-sha256:v1:${"a".repeat(64)}:0", 1, "b".repeat(64),
+            details.startAt, details.endAt, null, 4_000, 3_001, null, null, null)
+        fun withOrigins(vararg origins: FitActivityOrigin): ByteArray {
+            val full = ByteArrayOutputStream()
+            DataOutputStream(full).use {
+                it.write(metadata)
+                it.writeInt(0)
+                it.writeInt(FIT_SECTION)
+                it.writeInt(origins.size)
+                for (origin in origins) it.writeFitOrigin(origin)
+            }
+            return zip(full.toByteArray())
+        }
+        validate(root, withOrigins(origin))
+        for (bad in listOf(
+            withOrigins(origin.copy(originalStartAt = 9_999)),
+            withOrigins(origin.copy(activityId = UUID(0, 3).toString())),
+            withOrigins(origin, origin.copy(activityId = second.id)),
+        )) {
+            assertTrue(runCatching { validate(root, bad) }.isFailure)
+            assertTrue(runCatching { BackupArchive.read(bad.inputStream()) }.isFailure)
+        }
+    }
+
     @Test fun rejectsTruncationWrongCentralCrcAndExpandedBudget(): Unit = temp { root ->
         val original = zip(metadata())
         reject(root, original.copyOf(original.size - 1))

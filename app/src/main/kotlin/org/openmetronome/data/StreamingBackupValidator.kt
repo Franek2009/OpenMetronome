@@ -159,7 +159,7 @@ internal class StreamingBackupValidator(private val limits: BackupStreamLimits, 
                 val value = input.readMusicActivity(remaining)
                 remaining -= value.details.intervals.size
                 keys.insert("activities", value.id)
-                if (value.details.source == org.openmetronome.domain.model.MusicActivitySource.FIT) keys.insert("fit_activities", value.id)
+                if (value.details.source == org.openmetronome.domain.model.MusicActivitySource.FIT) keys.fitActivity(value)
                 restore?.activity(value)
             }
             if (hasMore()) {
@@ -330,9 +330,10 @@ internal class StreamingBackupValidator(private val limits: BackupStreamLimits, 
                 db.execSQL("PRAGMA foreign_keys=ON")
                 db.execSQL("PRAGMA cache_size=-1024")
                 db.beginTransaction()
-                for (table in listOf("presets", "sessions", "samples", "activities", "sample_refs", "fit_activities")) {
+                for (table in listOf("presets", "sessions", "samples", "activities", "sample_refs")) {
                     db.execSQL("CREATE TABLE $table (id TEXT NOT NULL PRIMARY KEY) WITHOUT ROWID")
                 }
+                db.execSQL("CREATE TABLE fit_activities (id TEXT NOT NULL PRIMARY KEY, start INTEGER NOT NULL, end INTEGER NOT NULL, timer INTEGER NOT NULL, resolution INTEGER) WITHOUT ROWID")
                 db.execSQL("CREATE TABLE fit_origins (id TEXT NOT NULL PRIMARY KEY REFERENCES fit_activities(id), importKey TEXT NOT NULL UNIQUE) WITHOUT ROWID")
                 db.execSQL("CREATE TABLE notes (id TEXT NOT NULL PRIMARY KEY REFERENCES activities(id)) WITHOUT ROWID")
                 db.execSQL("CREATE TABLE days (id TEXT NOT NULL REFERENCES sessions(id), day TEXT NOT NULL, PRIMARY KEY(id,day)) WITHOUT ROWID")
@@ -344,8 +345,25 @@ internal class StreamingBackupValidator(private val limits: BackupStreamLimits, 
         }
 
         fun insert(table: String, id: String) = statement("INSERT INTO $table VALUES(?)").run { bindString(1, id); execute() }
-        fun fitOrigin(origin: FitActivityOrigin) = statement("INSERT INTO fit_origins VALUES(?,?)").run {
-            bindString(1, origin.activityId); bindString(2, origin.importKey); execute()
+        fun fitActivity(value: org.openmetronome.domain.model.MusicActivity) =
+            statement("INSERT INTO fit_activities VALUES(?,?,?,?,?)").run {
+                val details = value.details
+                bindString(1, value.id)
+                bindLong(2, details.startAt)
+                bindLong(3, details.endAt)
+                bindLong(4, details.timerDurationMs)
+                val resolution = details.intervalResolutionMs
+                if (resolution == null) bindNull(5) else bindLong(5, resolution)
+                execute()
+            }
+        fun fitOrigin(origin: FitActivityOrigin) {
+            db.rawQuery("SELECT start,end,timer,resolution FROM fit_activities WHERE id=?", arrayOf(origin.activityId)).use {
+                require(it.moveToFirst())
+                origin.requireFits(it.getLong(0), it.getLong(1), it.getLong(2), if (it.isNull(3)) null else it.getLong(3))
+            }
+            statement("INSERT INTO fit_origins VALUES(?,?)").run {
+                bindString(1, origin.activityId); bindString(2, origin.importKey); execute()
+            }
         }
         fun sampleReference(id: String) = statement("INSERT OR IGNORE INTO sample_refs VALUES(?)").run { bindString(1, id); execute() }
         fun day(id: String, date: String) = statement("INSERT INTO days VALUES(?,?)").run {
