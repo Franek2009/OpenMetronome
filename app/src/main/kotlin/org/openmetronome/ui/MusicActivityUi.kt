@@ -53,6 +53,7 @@ internal fun MusicActivityHistory(data: AppData) {
     var adding by rememberSaveable { mutableStateOf(false) }
     var deletingId by rememberSaveable { mutableStateOf<String?>(null) }
     val editing = activities.firstOrNull { it.id == editingId }
+    val intervalEditor: FitIntervalSaveViewModel = viewModel()
     OutlinedButton({ adding = true }) { Text("+ Dodaj aktywność") }
     FitImportEntry(data)
     when {
@@ -76,7 +77,10 @@ internal fun MusicActivityHistory(data: AppData) {
                     if (activity.details.source == MusicActivitySource.FIT) {
                         TextButton({ editingId = activity.id }) { Text("Edytuj") }
                         if (activity.details.intervals.isEmpty()) {
-                            TextButton({ completingId = activity.id }) { Text("Uzupełnij przedziały") }
+                            TextButton({
+                                intervalEditor.open(activity)
+                                completingId = activity.id
+                            }) { Text("Uzupełnij przedziały") }
                         }
                     }
                     if (activity.details.source == MusicActivitySource.MANUAL && activity.details.intervals.size == 1 && activity.details.timerDurationMs % 1000L == 0L && activity.details.startAt % 1000L == 0L) TextButton({ editingId = activity.id }) { Text("Edytuj") }
@@ -88,8 +92,13 @@ internal fun MusicActivityHistory(data: AppData) {
     }
     if (adding || editing?.details?.source == MusicActivitySource.MANUAL) ActivityDialog(editing, data) { adding = false; editingId = null }
     if (editing?.details?.source == MusicActivitySource.FIT) FitActivityEditDialog(editing, data) { editingId = null }
-    activities.firstOrNull { it.id == completingId }?.let { activity ->
-        FitIntervalDialog(activity, data) { completingId = null }
+    val completing = intervalEditor.activity?.takeIf { it.id == completingId }
+        ?: activities.firstOrNull { it.id == completingId }
+    completing?.let { activity ->
+        FitIntervalDialog(activity, data, intervalEditor) {
+            completingId = null
+            intervalEditor.reset()
+        }
     }
     deletingId?.let { id -> AlertDialog(onDismissRequest = { deletingId = null }, title = { Text("Usunąć aktywność?") },
         confirmButton = { TextButton({ data.deleteMusicActivity(id); deletingId = null }) { Text("Usuń") } },
@@ -346,17 +355,21 @@ private fun FitActivityEditDialog(activity: MusicActivity, data: AppData, close:
 }
 
 @Composable
-private fun FitIntervalDialog(activity: MusicActivity, data: AppData, close: () -> Unit) {
+private fun FitIntervalDialog(
+    activity: MusicActivity,
+    data: AppData,
+    editor: FitIntervalSaveViewModel,
+    close: () -> Unit,
+) {
     var text by rememberSaveable(activity.id) { mutableStateOf("") }
     var message by rememberSaveable(activity.id) { mutableStateOf<String?>(null) }
-    val editor: FitIntervalSaveViewModel = viewModel()
     val state by editor.state.collectAsStateWithLifecycle()
     val saving = state == ActivitySaveState.SAVING
-    LaunchedEffect(state) { if (state == ActivitySaveState.SAVED) { editor.reset(); close() } }
+    LaunchedEffect(state) { if (state == ActivitySaveState.SAVED) close() }
     val origin by produceState<FitActivityOrigin?>(null, activity.id) {
         value = runCatching { data.fitOrigin(activity.id) }.getOrNull()
     }
-    AlertDialog(onDismissRequest = { if (!saving) { editor.reset(); close() } }, title = { Text("Uzupełnij przedziały") },
+    AlertDialog(onDismissRequest = { if (!saving) close() }, title = { Text("Uzupełnij przedziały") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 Text("Podaj każdy przedział w osobnym wierszu jako początek i koniec w sekundach od początku aktywności, np. 0-60.")
@@ -382,7 +395,7 @@ private fun FitIntervalDialog(activity: MusicActivity, data: AppData, close: () 
             }.getOrNull()
             if (intervals == null) message = "Sprawdź zapis przedziałów."
             else {
-                editor.save(data, activity.id, intervals)
+                editor.save(data, activity, intervals)
             }
         }, enabled = !saving) { Text("Zapisz") } },
         dismissButton = { TextButton(close, enabled = !saving) { Text("Anuluj") } })
@@ -403,12 +416,21 @@ private fun fitReason(code: Int?) = when (code) {
 internal class FitIntervalSaveViewModel : ViewModel() {
     val state = MutableStateFlow(ActivitySaveState.IDLE)
 
-    fun save(data: AppData, id: String, intervals: List<MusicActivityInterval>) {
+    // Room cannot emit the history while the interval save holds its transaction.
+    var activity: MusicActivity? = null
+        private set
+
+    fun open(activity: MusicActivity) {
+        this.activity = activity
+    }
+
+    fun save(data: AppData, activity: MusicActivity, intervals: List<MusicActivityInterval>) {
         if (state.value == ActivitySaveState.SAVING) return
+        open(activity)
         state.value = ActivitySaveState.SAVING
         viewModelScope.launch {
             try {
-                data.completeFitSummary(id, intervals, 1000)
+                data.completeFitSummary(activity.id, intervals, 1000)
                 state.value = ActivitySaveState.SAVED
             } catch (cancelled: kotlinx.coroutines.CancellationException) {
                 throw cancelled
@@ -418,5 +440,8 @@ internal class FitIntervalSaveViewModel : ViewModel() {
         }
     }
 
-    fun reset() { state.value = ActivitySaveState.IDLE }
+    fun reset() {
+        activity = null
+        state.value = ActivitySaveState.IDLE
+    }
 }

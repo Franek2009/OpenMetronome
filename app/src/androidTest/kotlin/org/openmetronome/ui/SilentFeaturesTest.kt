@@ -762,28 +762,37 @@ class SilentFeaturesTest {
         compose.waitUntil(10_000) { compose.onAllNodes(intervalField).fetchSemanticsNodes().size == 1 }
         assertEquals(enteredIntervals, compose.onNode(intervalField).fetchSemanticsNode()
             .config[SemanticsProperties.EditableText].text)
+        val writeCount = java.util.concurrent.atomic.AtomicInteger()
         val entered = java.util.concurrent.CountDownLatch(1)
         val release = java.util.concurrent.CountDownLatch(1)
         data.backupExportPhase = { phase ->
             if (phase == BackupExportPhase.ENCODING) {
+                writeCount.incrementAndGet()
                 entered.countDown()
                 check(release.await(15, java.util.concurrent.TimeUnit.SECONDS))
             }
         }
+        val dialogSave = hasText("Zapisz") and hasAnyAncestor(isDialog())
         try {
-            compose.onNodeWithText("Zapisz").performClick()
+            compose.onNode(dialogSave).performClick()
             assertTrue(entered.await(10, java.util.concurrent.TimeUnit.SECONDS))
             compose.activityRule.scenario.recreate()
-            compose.onNodeWithText("Zapisz").assertIsNotEnabled()
+            compose.onNode(hasText("Uzupełnij przedziały") and hasAnyAncestor(isDialog())).assertIsDisplayed()
+            compose.onNode(dialogSave).assertIsDisplayed().assertIsNotEnabled()
+            assertEquals(1, writeCount.get())
             release.countDown()
             compose.waitUntil(10_000) {
-                runBlocking { data.musicActivities.first().single().details.intervals.size == 2 }
+                compose.onAllNodesWithText("Przedziały w sekundach").fetchSemanticsNodes().isEmpty()
             }
         } finally {
             release.countDown()
             data.backupExportPhase = {}
         }
-        val updated = runBlocking { data.musicActivities.first().single() }
+        assertEquals(1, writeCount.get())
+        compose.activityRule.scenario.recreate()
+        val updated = runBlocking(Dispatchers.IO) { data.musicActivities.first().single() }
+        assertEquals(id, updated.id)
+        assertEquals("Ćwiczenie", updated.details.note)
         assertEquals(MusicActivityKind.LESSON, updated.details.kind)
         assertEquals("Kontrabas", updated.details.instrument)
         assertEquals(listOf(MusicActivityInterval(start, start + 30_000),
