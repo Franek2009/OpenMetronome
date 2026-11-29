@@ -496,7 +496,7 @@ class BackupStorageTest {
         }
     }
 
-    @Test fun corruptV2ManifestAndMarkersKeepBothSnapshotsAndBlockStartup(): Unit = runBlocking {
+    @Test fun corruptDiskManifestAndMarkersKeepBothSnapshotsAndBlockStartup(): Unit = runBlocking {
         for (name in listOf("manifest", "ready", "committed", "missing-ready")) fixture { data, dir ->
             imported(data, sample("A", 91))
             data.restoreCheckpoint = { if (it == RestoreCheckpoint.COMMITTED) throw IOException("keep journal") }
@@ -588,6 +588,8 @@ class BackupStorageTest {
             val journal = File(dir, "restore-journal")
             assertFalse(File(journal, "active").exists())
             assertFalse(File(journal, "preparing-v2").exists())
+            assertFalse(File(journal, "preparing-v3").exists())
+            assertFalse(File(journal, "preparing-v4").exists())
             same(before, exported(data))
         }
     }

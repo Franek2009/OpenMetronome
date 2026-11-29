@@ -113,11 +113,33 @@ internal abstract class MusicActivityDao {
         val previous = requireNotNull(find(id)) { "Unknown music activity" }
         check(previous.deletedAt == null) { "Music activity was deleted" }
         check(details.source.name == previous.source) { "Cannot change activity source" }
+        if (previous.source == MusicActivitySource.FIT.name) {
+            updateRow(previous.copy(kind = details.kind.name, instrument = details.instrument, note = details.note,
+                updatedAt = maxOf(now, previous.updatedAt)))
+            return
+        }
         val edited = MusicActivity(id, details, previous.createdAt, maxOf(now, previous.updatedAt))
         updateRow(MusicActivityRow(edited))
         clearIntervals(id)
         insertIntervals(edited.intervalRows())
     }
+
+    @Transaction
+    open suspend fun completeFitSummary(id: String, intervals: List<MusicActivityInterval>, resolution: Long, now: Long) {
+        val row = requireNotNull(find(id))
+        check(row.deletedAt == null && row.source == MusicActivitySource.FIT.name && row.intervalResolutionMs == null)
+        check(intervals.isNotEmpty())
+        val updated = row.copy(intervalResolutionMs = resolution, updatedAt = maxOf(now, row.updatedAt))
+        StoredMusicActivity(updated, intervals.map { MusicActivityIntervalRow(id, it.startAt, it.endAt) }).toDomain()
+        updateRow(updated)
+        insertIntervals(intervals.map { MusicActivityIntervalRow(id, it.startAt, it.endAt) })
+    }
+
+    @Query("""
+        UPDATE music_activities SET deletedAt = NULL, updatedAt = MAX(:now, updatedAt)
+        WHERE id = :id AND source = 'FIT' AND deletedAt IS NOT NULL
+    """)
+    abstract suspend fun reactivateFit(id: String, now: Long): Int
 
     @Transaction
     open suspend fun delete(id: String, now: Long) {

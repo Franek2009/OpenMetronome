@@ -24,6 +24,7 @@ data class BackupSnapshot(
     val preferences: String? = null,
     val musicActivities: List<MusicActivity> = emptyList(),
     val groupingCorrections: List<GroupingCorrection> = emptyList(),
+    internal val fitOrigins: List<FitActivityOrigin> = emptyList(),
 )
 
 /** Versioned, private backup format. Parsing is bounded and validates all data before import. */
@@ -43,7 +44,7 @@ object BackupArchive {
 
     /** Compatibility export for 1.1/1.2: keep metronome data and omit music activities. */
     fun writeV2(snapshot: BackupSnapshot, output: OutputStream) {
-        writeStored(normalize(snapshot.copy(musicActivities = emptyList(), groupingCorrections = emptyList(),
+        writeStored(normalize(snapshot.copy(musicActivities = emptyList(), groupingCorrections = emptyList(), fitOrigins = emptyList(),
             preferences = AppPreferencesCodec.forCompatibility(snapshot.preferences))), output, 2)
     }
 
@@ -52,7 +53,7 @@ object BackupArchive {
         val configs = listOf(snapshot.settings) + snapshot.presets.map { it.config } + snapshot.sessions.map { it.config }
         configs.forEach(::requireLegacyConfig)
         writeStored(normalize(snapshot.copy(sessions = snapshot.sessions.map { it.copy(timeline = null) }, preferences = null,
-            musicActivities = emptyList(), groupingCorrections = emptyList())), output, 1)
+            musicActivities = emptyList(), groupingCorrections = emptyList(), fitOrigins = emptyList())), output, 1)
     }
 
     internal fun requireLegacyConfig(encoded: String) {
@@ -67,7 +68,7 @@ object BackupArchive {
 
     internal fun writeStored(snapshot: BackupSnapshot, output: OutputStream, version: Int = VERSION) {
         require(version in 1..VERSION)
-        require(version >= 3 || (snapshot.musicActivities.isEmpty() && snapshot.groupingCorrections.isEmpty()))
+        require(version >= 3 || (snapshot.musicActivities.isEmpty() && snapshot.groupingCorrections.isEmpty() && snapshot.fitOrigins.isEmpty()))
         require(snapshot.musicActivities.size <= MAX_MUSIC_ACTIVITIES)
         require(snapshot.musicActivities.sumOf { it.details.intervals.size.toLong() } <= MAX_MUSIC_INTERVALS)
         require(snapshot.groupingCorrections.size <= MAX_GROUPING_CORRECTIONS)
@@ -114,7 +115,7 @@ object BackupArchive {
                 if (version >= 3) {
                     writeList(snapshot.musicActivities) { writeMusicActivity(it) }
                     val notes = snapshot.musicActivities.filter { it.details.note != null }
-                    if (notes.isNotEmpty() || snapshot.groupingCorrections.isNotEmpty()) writeList(notes) { activity ->
+                    if (notes.isNotEmpty() || snapshot.groupingCorrections.isNotEmpty() || snapshot.fitOrigins.isNotEmpty()) writeList(notes) { activity ->
                         writeString(activity.id); writeString(requireNotNull(activity.details.note))
                     }
                     if (snapshot.groupingCorrections.isNotEmpty()) {
@@ -125,6 +126,13 @@ object BackupArchive {
                             writeBoolean(correction.otherPlaybackId != null); correction.otherPlaybackId?.let { writeString(it) }
                             writeBoolean(correction.deletedAt != null); correction.deletedAt?.let { writeLong(it) }
                         }
+                    }
+                    if (snapshot.fitOrigins.isNotEmpty()) {
+                        require(snapshot.fitOrigins.size <= snapshot.musicActivities.size)
+                        writeInt(FIT_SECTION)
+                        writeInt(FIT_REASON_LAYOUT)
+                        writeInt(snapshot.fitOrigins.size)
+                        snapshot.fitOrigins.sortedBy { it.activityId }.forEach { writeFitOrigin(it) }
                     }
                 }
                 flush()
@@ -213,7 +221,30 @@ object BackupArchive {
         val samples = metadata.readList { CustomSampleRecord(readString(), readString(), readLong()) }
         val preferences = if (version >= 2 && metadata.readBoolean()) metadata.readString().also(AppPreferencesCodec::decode) else null
         val musicActivities = if (version >= 3) metadata.readMusicActivities() else emptyList()
-        val groupingCorrections = if (version >= 3 && metadata.available() > 0) metadata.readGroupingCorrections() else emptyList()
+        var section = if (version >= 3 && metadata.available() > 0) metadata.readInt() else null
+        val groupingCorrections = if (section == GROUPING_SECTION) {
+            metadata.readGroupingCorrections().also {
+                section = if (metadata.available() > 0) metadata.readInt() else null
+            }
+        } else emptyList()
+        val fitOrigins = if (section != null) {
+            require(section == FIT_SECTION)
+            val layout = metadata.readInt()
+            val withReason = layout == FIT_REASON_LAYOUT
+            val count = if (withReason) metadata.readInt() else layout
+            require(count in 1..musicActivities.size)
+            val origins = List(count) { metadata.readFitOrigin(withReason) }
+            val activities = musicActivities.filter { it.details.source == MusicActivitySource.FIT }
+                .associateBy { it.id }.toMutableMap()
+            require(origins.isNotEmpty())
+            for (origin in origins) {
+                val details = requireNotNull(activities.remove(origin.activityId)).details
+                origin.requireFits(details.startAt, details.endAt, details.timerDurationMs, details.intervalResolutionMs,
+                    details.intervals.lastOrNull()?.endAt)
+            }
+            require(origins.mapTo(hashSetOf()) { it.importKey }.size == origins.size)
+            origins
+        } else emptyList()
         require(metadata.read() == -1)
         require(presets.map { it.id }.distinct().size == presets.size)
         require(sessions.map { it.id }.distinct().size == sessions.size)
@@ -240,11 +271,10 @@ object BackupArchive {
         }
         require(configs.all { it.sound.customSampleId == null || it.sound.customSampleId in sampleIds })
         require(entries.isEmpty())
-        return BackupSnapshot(settings, presets, sessions, days, samples, files, preferences, musicActivities, groupingCorrections)
+        return BackupSnapshot(settings, presets, sessions, days, samples, files, preferences, musicActivities, groupingCorrections, fitOrigins)
     }
 
     private fun DataInputStream.readGroupingCorrections(): List<GroupingCorrection> {
-        require(readInt() == GROUPING_SECTION)
         val corrections = readList(limit = MAX_GROUPING_CORRECTIONS) {
             GroupingCorrection(readString(36), readLong(), GroupingCorrectionKind.valueOf(readString(12)), readString(36),
                 if (readBoolean()) readString(36) else null, if (readBoolean()) readLong() else null)

@@ -29,6 +29,7 @@ internal interface RestoreArchiveSink {
     fun wav(id: String, bytes: ByteArray)
     fun activity(value: MusicActivity)
     fun note(id: String, note: String)
+    fun fitOrigin(value: FitActivityOrigin)
     fun correction(value: GroupingCorrection)
 }
 
@@ -158,6 +159,7 @@ internal class StreamingBackupValidator(private val limits: BackupStreamLimits, 
                 val value = input.readMusicActivity(remaining)
                 remaining -= value.details.intervals.size
                 keys.insert("activities", value.id)
+                if (value.details.source == org.openmetronome.domain.model.MusicActivitySource.FIT) keys.fitActivity(value)
                 restore?.activity(value)
             }
             if (hasMore()) {
@@ -172,8 +174,8 @@ internal class StreamingBackupValidator(private val limits: BackupStreamLimits, 
                     restore?.note(id, note)
                 }
             }
-            if (hasMore()) {
-                require(input.readInt() == BackupArchive.GROUPING_SECTION)
+            var section = if (hasMore()) input.readInt() else null
+            if (section == BackupArchive.GROUPING_SECTION) {
                 val corrections = count(limits.corrections)
                 require(corrections > 0)
                 repeat(corrections) {
@@ -184,6 +186,20 @@ internal class StreamingBackupValidator(private val limits: BackupStreamLimits, 
                         if (input.readBoolean()) input.readLong() else null)
                     keys.correction(value.id, value.sequenceNumber)
                     restore?.correction(value)
+                }
+                section = if (hasMore()) input.readInt() else null
+            }
+            if (section != null) {
+                require(section == FIT_SECTION)
+                val layout = input.readInt()
+                val withReason = layout == FIT_REASON_LAYOUT
+                val origins = if (withReason) count(activities) else layout
+                require(origins in 1..activities)
+                repeat(origins) {
+                    checkActive()
+                    val origin = input.readFitOrigin(withReason)
+                    keys.fitOrigin(origin)
+                    restore?.fitOrigin(origin)
                 }
             }
         }
@@ -319,6 +335,8 @@ internal class StreamingBackupValidator(private val limits: BackupStreamLimits, 
                 for (table in listOf("presets", "sessions", "samples", "activities", "sample_refs")) {
                     db.execSQL("CREATE TABLE $table (id TEXT NOT NULL PRIMARY KEY) WITHOUT ROWID")
                 }
+                db.execSQL("CREATE TABLE fit_activities (id TEXT NOT NULL PRIMARY KEY, start INTEGER NOT NULL, end INTEGER NOT NULL, timer INTEGER NOT NULL, resolution INTEGER, lastStop INTEGER) WITHOUT ROWID")
+                db.execSQL("CREATE TABLE fit_origins (id TEXT NOT NULL PRIMARY KEY REFERENCES fit_activities(id), importKey TEXT NOT NULL UNIQUE) WITHOUT ROWID")
                 db.execSQL("CREATE TABLE notes (id TEXT NOT NULL PRIMARY KEY REFERENCES activities(id)) WITHOUT ROWID")
                 db.execSQL("CREATE TABLE days (id TEXT NOT NULL REFERENCES sessions(id), day TEXT NOT NULL, PRIMARY KEY(id,day)) WITHOUT ROWID")
                 db.execSQL("CREATE TABLE corrections (id TEXT NOT NULL PRIMARY KEY, seq INTEGER NOT NULL UNIQUE) WITHOUT ROWID")
@@ -329,6 +347,29 @@ internal class StreamingBackupValidator(private val limits: BackupStreamLimits, 
         }
 
         fun insert(table: String, id: String) = statement("INSERT INTO $table VALUES(?)").run { bindString(1, id); execute() }
+        fun fitActivity(value: org.openmetronome.domain.model.MusicActivity) =
+            statement("INSERT INTO fit_activities VALUES(?,?,?,?,?,?)").run {
+                val details = value.details
+                bindString(1, value.id)
+                bindLong(2, details.startAt)
+                bindLong(3, details.endAt)
+                bindLong(4, details.timerDurationMs)
+                val resolution = details.intervalResolutionMs
+                if (resolution == null) bindNull(5) else bindLong(5, resolution)
+                val lastStop = details.intervals.lastOrNull()?.endAt
+                if (lastStop == null) bindNull(6) else bindLong(6, lastStop)
+                execute()
+            }
+        fun fitOrigin(origin: FitActivityOrigin) {
+            db.rawQuery("SELECT start,end,timer,resolution,lastStop FROM fit_activities WHERE id=?", arrayOf(origin.activityId)).use {
+                require(it.moveToFirst())
+                origin.requireFits(it.getLong(0), it.getLong(1), it.getLong(2), if (it.isNull(3)) null else it.getLong(3),
+                    if (it.isNull(4)) null else it.getLong(4))
+            }
+            statement("INSERT INTO fit_origins VALUES(?,?)").run {
+                bindString(1, origin.activityId); bindString(2, origin.importKey); execute()
+            }
+        }
         fun sampleReference(id: String) = statement("INSERT OR IGNORE INTO sample_refs VALUES(?)").run { bindString(1, id); execute() }
         fun day(id: String, date: String) = statement("INSERT INTO days VALUES(?,?)").run {
             bindString(1, id); bindString(2, date); execute()

@@ -17,9 +17,11 @@ import java.io.OutputStream
 import java.io.InputStream
 import java.time.Instant
 import java.time.ZoneId
+import org.openmetronome.domain.fit.FitSession
 import org.openmetronome.domain.model.MetronomeConfig
 import org.openmetronome.domain.model.MusicActivity
 import org.openmetronome.domain.model.MusicActivityDetails
+import org.openmetronome.domain.model.MusicActivityInterval
 
 private val Context.settingsStore by preferencesDataStore("metronome-settings")
 private const val BACKUP_RECOVERY_NOTICE = "Nie udało się cofnąć wszystkich zmian. Dane mogą być niepełne. Zachowano pliki odzyskiwania; nie wykonuj kolejnych zmian."
@@ -185,11 +187,13 @@ class AppData private constructor(
         else SettingsRepository(context.applicationContext)
     val database = if (testDirectory != null) Room.databaseBuilder(context, PracticeDatabase::class.java,
         File(testDirectory, "practice.db").absolutePath).addMigrations(PracticeDatabase.MIGRATION_1_2, PracticeDatabase.MIGRATION_2_3,
-            PracticeDatabase.MIGRATION_3_4, PracticeDatabase.MIGRATION_4_5).build()
+            PracticeDatabase.MIGRATION_3_4, PracticeDatabase.MIGRATION_4_5, PracticeDatabase.MIGRATION_5_6,
+            PracticeDatabase.MIGRATION_6_7).build()
         else if (isolatedTestStorage) Room.inMemoryDatabaseBuilder(context.applicationContext, PracticeDatabase::class.java).build()
         else Room.databaseBuilder(context.applicationContext, PracticeDatabase::class.java, "openmetronome.db")
             .addMigrations(PracticeDatabase.MIGRATION_1_2, PracticeDatabase.MIGRATION_2_3,
-                PracticeDatabase.MIGRATION_3_4, PracticeDatabase.MIGRATION_4_5).build()
+                PracticeDatabase.MIGRATION_3_4, PracticeDatabase.MIGRATION_4_5, PracticeDatabase.MIGRATION_5_6,
+                PracticeDatabase.MIGRATION_6_7).build()
     private val sampleDirectory = if (isolatedTestStorage)
         if (testDirectory != null) File(testDirectory, "samples") else File(context.cacheDir, "sample-library-${UUID.randomUUID()}")
         else File(context.filesDir, "custom-samples")
@@ -244,6 +248,84 @@ class AppData private constructor(
         }) { "Zapis jest obecnie niedostępny" }
         result.await().getOrThrow()
     }
+    internal suspend fun previewFitImport(candidates: List<FitImportCandidate>): List<FitImportPreview> {
+        ready.await()
+        return database.withTransaction { FitImportRepository(database.fitOrigins(), musicDao).preview(candidates) }
+    }
+
+    internal suspend fun commitFitImport(
+        candidates: List<FitImportCandidate>,
+        selections: List<FitImportSelection>,
+        limits: BackupStreamLimits = BackupStreamLimits(),
+    ): List<String> {
+        val batch = candidates.map { candidate ->
+            val session = candidate.session
+            if (session is FitSession.Complete) {
+                candidate.copy(session = session.copy(intervals = session.intervals.toList()))
+            } else candidate
+        }
+        val selected = selections.toList()
+        return fitWrite { checkActive ->
+            FitImportRepository(database.fitOrigins(), musicDao)
+                .apply(batch, selected, System.currentTimeMillis()) { checkFitCapacity(checkActive, limits) }
+        }
+    }
+
+    internal suspend fun completeFitSummary(id: String, intervals: List<MusicActivityInterval>, resolution: Long) {
+        val snapshot = intervals.toList()
+        fitWrite { checkActive ->
+            musicDao.completeFitSummary(id, snapshot, resolution, System.currentTimeMillis())
+            checkFitCapacity(checkActive)
+        }
+    }
+
+    private suspend fun CustomSampleRepository.BackupAccess.checkFitCapacity(
+        checkActive: () -> Unit,
+        limits: BackupStreamLimits = BackupStreamLimits(),
+    ) {
+        BackupStaging.create(backupStagingRoot).use { staging ->
+            StreamingBackupWriter(database.openHelper.writableDatabase, limits, checkActive)
+                .write(staging.archive, 3, ConfigCodec.encode(settings.load()),
+                    settings.preferencesSnapshot(), ::backupSample, backupExportPhase)
+            backupExportPhase(BackupExportPhase.VALIDATION)
+            StreamingBackupValidator(limits, checkActive).validate(staging.archive, staging.index)
+        }
+    }
+
+    private suspend fun <T> fitWrite(write: suspend CustomSampleRepository.BackupAccess.(() -> Unit) -> T): T {
+        val owner = currentCoroutineContext()
+        val result = CompletableDeferred<Result<T>>()
+        synchronized(admission) {
+            check(storageReady.value && !playbackBusy.value && !sampleWorking.value && !exporting.value &&
+                !backupWorking.value && !recoveryRequired.value)
+            backupWorking.value = true
+            if (!actions.trySend {
+                val outcome = try {
+                    owner.ensureActive()
+                    check(!settingsWriteFailed)
+                    retrySessionWrites()
+                    val value = samples.backup {
+                        database.withTransaction {
+                            owner.ensureActive()
+                            write(owner::ensureActive).also { owner.ensureActive() }
+                        }
+                    }
+                    Result.success(value)
+                } catch (error: Exception) {
+                    currentCoroutineContext().ensureActive()
+                    Result.failure(error)
+                } finally {
+                    finishBackup()
+                }
+                result.complete(outcome)
+            }.isSuccess) {
+                finishBackup()
+                error("FIT storage is unavailable")
+            }
+        }
+        return result.await().getOrThrow()
+    }
+
     internal var sessionCheckpoint: suspend (PracticeSession, List<PracticeDay>) -> Unit = { session, days ->
         dao.checkpoint(session, days)
         syncDatabase()

@@ -26,7 +26,11 @@ class RestoreCrashTest {
         val wav = SamplePcm.encodeCanonical(ShortArray(96).also { it[20] = 1000; it[21] = -1000 })
         val activity = MusicActivity(UUID.randomUUID().toString(),
             MusicActivityDetails.manual(MusicActivityKind.LESSON, bpm.toLong(), 35_000, "UTC", "Kontrabas", "Ćwiczenie $bpm"), 1, 2)
-        val deleted = activity.copy(id = UUID.randomUUID().toString(), deletedAt = 2)
+        val fit = activity.copy(id = UUID.randomUUID().toString(),
+            details = activity.details.copy(source = MusicActivitySource.FIT, intervalResolutionMs = 1_000))
+        val deleted = fit.copy(id = UUID.randomUUID().toString(), deletedAt = 2)
+        val origin = FitActivityOrigin(deleted.id, "fit-sha256:v1:${"a".repeat(64)}:0", 1, "b".repeat(64),
+            bpm.toLong(), 35_000, 35_000, 35_000L - bpm, 35_000L - bpm, null, 0, 0, summaryReasonCode = 2)
         val musicPreferences = if (bpm == 137) MusicStatisticsPreferences(ZoneId.of("America/Toronto"), 17, null) else null
         val playback = UUID(0, bpm.toLong()).toString()
         val correction = GroupingCorrection(UUID.randomUUID().toString(), 1, GroupingCorrectionKind.FINISH_AFTER, playback)
@@ -39,7 +43,8 @@ class RestoreCrashTest {
                 if (bpm == 137) StatisticsPreferences(30, 10) else StatisticsPreferences(), musicPreferences,
                 if (bpm == 137) PracticeGroupingGap.DISABLED else PracticeGroupingGap.MINUTES_15)),
             listOf(activity, deleted).sortedBy { it.id },
-            listOf(correction, correction.copy(id = UUID.randomUUID().toString(), sequenceNumber = 2, deletedAt = 3))), it) }.toByteArray()
+            listOf(correction, correction.copy(id = UUID.randomUUID().toString(), sequenceNumber = 2, deletedAt = 3)),
+            listOf(origin)), it) }.toByteArray()
     }
     private inner class Probe(private val fixture: String) : AutoCloseable {
         val connected = Channel<Messenger>(Channel.UNLIMITED)

@@ -123,7 +123,7 @@ internal class StreamingBackupWriter(
             }
             out.writeMusicActivity(StoredMusicActivity(row, intervals).toDomain())
         }
-        if (counts.notes > 0 || counts.corrections > 0) {
+        if (counts.notes > 0 || counts.corrections > 0 || counts.fitOrigins > 0) {
             out.writeInt(counts.notes)
             rows("music_activities", "id,note", "id", "id,note", "note IS NOT NULL") {
                 out.writeString(it.getString(0)); out.writeString(it.getString(1))
@@ -142,6 +142,14 @@ internal class StreamingBackupWriter(
                 out.writeBoolean(deleted != null); deleted?.let(out::writeLong)
             }
         }
+        if (counts.fitOrigins > 0) {
+            out.writeInt(FIT_SECTION)
+            out.writeInt(FIT_REASON_LAYOUT)
+            out.writeInt(counts.fitOrigins)
+            rows("fit_activity_origins", FIT_ORIGIN_PROJECTION, "activityId", "activityId,importKey,fingerprint") {
+                out.writeFitOrigin(it.fitOrigin())
+            }
+        }
     }
 
     private fun visitSessionDates(visit: (String, Long, Long, ZoneId) -> Unit) =
@@ -150,7 +158,7 @@ internal class StreamingBackupWriter(
         }
 
     private data class Counts(val sessions: Int, val presets: Int, val samples: Int,
-        val activities: Int, val notes: Int, val corrections: Int)
+        val activities: Int, val notes: Int, val corrections: Int, val fitOrigins: Int)
 
     private fun counts(version: Int): Counts {
         fun scalar(sql: String): Long = db.query(sql).use { check(it.moveToFirst()); it.getLong(0) }
@@ -165,13 +173,14 @@ internal class StreamingBackupWriter(
         val sessions = count("practice_sessions", limits.items)
         val presets = count("presets", limits.items)
         val samples = count("custom_samples", 32)
-        if (version < 3) return Counts(sessions, presets, samples, 0, 0, 0)
+        if (version < 3) return Counts(sessions, presets, samples, 0, 0, 0, 0)
         val activities = count("music_activities", limits.activities)
         val intervals = count("music_activity_intervals", limits.intervals)
         val notes = count("music_activities", limits.activities, "note IS NOT NULL")
         val corrections = count("grouping_corrections", limits.corrections)
         require(history + 16L * intervals <= limits.expanded) { "Backup data exceeds archive limit" }
-        return Counts(sessions, presets, samples, activities, notes, corrections)
+        val fitOrigins = count("fit_activity_origins", limits.activities)
+        return Counts(sessions, presets, samples, activities, notes, corrections, fitOrigins)
     }
 
     // Keyset paging keeps cursors short. Advance only after a row is consumed.
