@@ -2,6 +2,7 @@ package org.openmetronome.ui
 
 import android.content.Intent
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
@@ -753,12 +754,14 @@ class SilentFeaturesTest {
         compose.onNodeWithText("Edytuj aktywność FIT").assertDoesNotExist()
         showInStatistics(hasText("Uzupełnij przedziały"))
         click("Uzupełnij przedziały")
-        compose.onNodeWithText("Przedziały w sekundach").performTextReplacement("0-30\n60-90")
+        val enteredIntervals = "0-30\n60-90"
+        compose.onNodeWithText("Przedziały w sekundach").performTextReplacement(enteredIntervals)
         captureUi("fit-intervals")
         compose.activityRule.scenario.recreate()
         val intervalField = hasText("Przedziały w sekundach") and hasSetTextAction()
         compose.waitUntil(10_000) { compose.onAllNodes(intervalField).fetchSemanticsNodes().size == 1 }
-        compose.onNode(intervalField).assertTextContains("0-30")
+        assertEquals(enteredIntervals, compose.onNode(intervalField).fetchSemanticsNode()
+            .config[SemanticsProperties.EditableText].text)
         val entered = java.util.concurrent.CountDownLatch(1)
         val release = java.util.concurrent.CountDownLatch(1)
         data.backupExportPhase = { phase ->
