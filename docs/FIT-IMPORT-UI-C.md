@@ -12,3 +12,6 @@ Testy CI używają syntetycznych plików. Zrzuty podglądu, błędu i wyniku zap
 
 
 Ekran historii umożliwia edycję opisu wpisów FIT oraz uzupełnienie podsumowania o ręcznie wskazane przedziały. Ich suma musi odpowiadać raportowanemu czasowi w granicach rozdzielczości. Podgląd prezentuje raportowane czasy i sumę odtworzonych przedziałów. Przerwanie odczytu przekazuje dostawcy SAF sygnał anulowania i próbuje zamknąć strumień w tle. Zachowanie zablokowanego dostawcy zależy od jego implementacji.
+
+
+Automatyczne testy obejmują anulowanie systemowego selektora oraz wynik wieloplikowy dostarczony przez monitor instrumentacji z URI prawdziwego testowego DocumentsProvider. Ten drugi scenariusz sprawdza obsługę zwróconych URI i odczyt dostawcy. Nie stanowi automatycznego potwierdzenia zaznaczania wielu pozycji w interfejsie DocumentsUI. Błąd oraz blokada odczytu są symulowane przez testowy strumień.

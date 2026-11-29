@@ -15,7 +15,7 @@ class BackupDocumentsProvider : DocumentsProvider() {
     private val directory get() = File(context!!.cacheDir, "backup-documents").also { it.mkdirs() }
     override fun onCreate() = true
     private fun file(id: String): File {
-        require(id in listOf("roundtrip.ombak", "invalid.ombak"))
+        require(id in listOf("roundtrip.ombak", "invalid.ombak", "one.fit", "two.fit"))
         return File(directory, id)
     }
     override fun queryRoots(projection: Array<out String>?): Cursor {
@@ -43,7 +43,7 @@ class BackupDocumentsProvider : DocumentsProvider() {
     override fun queryDocument(documentId: String, projection: Array<out String>?) = cursor(projection).apply { row(this, documentId) }
     override fun queryChildDocuments(parentDocumentId: String, projection: Array<out String>?, sortOrder: String?): Cursor {
         require(parentDocumentId == "root")
-        return cursor(projection).apply { listOf("roundtrip.ombak", "invalid.ombak").filter { file(it).exists() }.forEach { row(this, it) } }
+        return cursor(projection).apply { listOf("roundtrip.ombak", "invalid.ombak", "one.fit", "two.fit").filter { file(it).exists() }.forEach { row(this, it) } }
     }
     override fun openDocument(documentId: String, mode: String, signal: CancellationSignal?): ParcelFileDescriptor =
         ParcelFileDescriptor.open(file(documentId), ParcelFileDescriptor.parseMode(mode))
@@ -53,5 +53,5 @@ class BackupDocumentsProvider : DocumentsProvider() {
         return "roundtrip.ombak"
     }
     override fun isChildDocument(parentDocumentId: String, documentId: String) =
-        parentDocumentId == "root" && documentId in listOf("roundtrip.ombak", "invalid.ombak")
+        parentDocumentId == "root" && documentId in listOf("roundtrip.ombak", "invalid.ombak", "one.fit", "two.fit")
 }

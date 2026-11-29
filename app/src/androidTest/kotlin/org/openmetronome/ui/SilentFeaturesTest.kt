@@ -616,6 +616,96 @@ class SilentFeaturesTest {
         captureUi("fit-error")
     }
 
+    @Test fun fitMultipleSafResultsReadRealProviderAndCancelPreview() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val context = instrumentation.targetContext
+        val authority = context.packageName + ".backup-documents"
+        fun uri(name: String) = android.provider.DocumentsContract.buildDocumentUri(authority, name)
+        val assets = instrumentation.context.assets
+        for ((name, fixture) in listOf("one.fit" to "continuous.fit", "two.fit" to "summary-only.fit")) {
+            context.contentResolver.openOutputStream(uri(name), "wt")!!.use { output ->
+                assets.open(fixture).use { it.copyTo(output) }
+            }
+        }
+        val filter = android.content.IntentFilter(android.content.Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(android.content.Intent.CATEGORY_OPENABLE)
+            addDataType("*/*")
+        }
+        val result = android.content.Intent().apply {
+            clipData = android.content.ClipData.newUri(context.contentResolver, "FIT", uri("one.fit")).also {
+                it.addItem(android.content.ClipData.Item(uri("two.fit")))
+            }
+            addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        val monitor = android.app.Instrumentation.ActivityMonitor(filter,
+            android.app.Instrumentation.ActivityResult(android.app.Activity.RESULT_OK, result), true)
+        instrumentation.addMonitor(monitor)
+        try {
+            page("Statystyki")
+            compose.onNodeWithText("Cała aktywność").performClick()
+            compose.onNodeWithText("Historia").performClick()
+            compose.onNodeWithText("Importuj FIT").performScrollTo().performClick()
+            compose.waitUntil(10000) { monitor.hits == 1 }
+            compose.waitUntil(10000) { compose.onAllNodesWithText("Podgląd importu FIT").fetchSemanticsNodes().isNotEmpty() }
+            compose.onNodeWithText("one.fit", substring = true).assertExists()
+            compose.onNodeWithText("Anuluj").performClick()
+            assertTrue(runBlocking { data.musicActivities.first().isEmpty() })
+        } finally {
+            instrumentation.removeMonitor(monitor)
+        }
+    }
+
+    @Test fun fitLoadingSurvivesRecreationAndCancellingPreviewDoesNotSave() {
+        val bytes = InstrumentationRegistry.getInstrumentation().context.assets.open("continuous.fit").use { it.readBytes() }
+        val entered = java.util.concurrent.CountDownLatch(1)
+        val release = java.util.concurrent.CountDownLatch(1)
+        val fitModel = ViewModelProvider(compose.activity)[FitImportViewModel::class.java]
+        compose.runOnIdle {
+            fitModel.load(data, listOf(FitInput("test.fit") {
+                entered.countDown()
+                check(release.await(10, java.util.concurrent.TimeUnit.SECONDS))
+                bytes.inputStream()
+            }))
+        }
+        try {
+            assertTrue(entered.await(10, java.util.concurrent.TimeUnit.SECONDS))
+            compose.activityRule.scenario.recreate()
+            compose.onNodeWithText("Przygotowywanie podglądu…").assertExists()
+        } finally { release.countDown() }
+        compose.waitUntil(10000) { fitModel.screen.value is FitImportScreen.Preview }
+        compose.onNodeWithText("Anuluj").performClick()
+        assertEquals(FitImportScreen.Closed, fitModel.screen.value)
+        assertTrue(runBlocking { data.musicActivities.first().isEmpty() })
+    }
+
+    @Test fun fitProviderFailureAndBlockedReadAreHandledWithoutSaving() {
+        val fitModel = ViewModelProvider(compose.activity)[FitImportViewModel::class.java]
+        val opened = java.util.concurrent.CountDownLatch(1)
+        val closed = java.util.concurrent.CountDownLatch(1)
+        val cancelled = java.util.concurrent.atomic.AtomicBoolean(false)
+        val blocking = object : java.io.InputStream() {
+            override fun read(): Int {
+                opened.countDown()
+                closed.await(10, java.util.concurrent.TimeUnit.SECONDS)
+                throw java.io.IOException("closed")
+            }
+            override fun close() { closed.countDown() }
+        }
+        compose.runOnIdle {
+            fitModel.load(data, listOf(FitInput("blocked.fit", cancel = { cancelled.set(true) }) { blocking }))
+        }
+        assertTrue(opened.await(10, java.util.concurrent.TimeUnit.SECONDS))
+        compose.runOnIdle { fitModel.close() }
+        assertTrue(closed.await(10, java.util.concurrent.TimeUnit.SECONDS))
+        assertTrue(cancelled.get())
+        assertEquals(FitImportScreen.Closed, fitModel.screen.value)
+        compose.runOnIdle { fitModel.load(data, listOf(FitInput("failed.fit") { throw java.io.IOException("provider") })) }
+        compose.waitUntil(10000) { fitModel.screen.value is FitImportScreen.Preview }
+        assertEquals("Nie udało się odczytać pliku.", (fitModel.screen.value as FitImportScreen.Preview).issues.single().message)
+        compose.runOnIdle { fitModel.close() }
+        assertTrue(runBlocking { data.musicActivities.first().isEmpty() })
+    }
+
     @Test fun fitPickerCanBeOpenedAndCancelledWithoutSaving() {
         page("Statystyki")
         compose.onNodeWithText("Cała aktywność").performClick()
@@ -656,10 +746,26 @@ class SilentFeaturesTest {
         captureUi("fit-intervals")
         compose.activityRule.scenario.recreate()
         compose.onNodeWithText("Przedziały w sekundach").assertTextContains("0-30")
-        compose.onNodeWithText("Zapisz").performClick()
+        val entered = java.util.concurrent.CountDownLatch(1)
+        val release = java.util.concurrent.CountDownLatch(1)
+        data.backupExportPhase = { phase ->
+            if (phase == BackupExportPhase.ENCODING) {
+                entered.countDown()
+                check(release.await(15, java.util.concurrent.TimeUnit.SECONDS))
+            }
+        }
+        try {
+            compose.onNodeWithText("Zapisz").performClick()
+            assertTrue(entered.await(10, java.util.concurrent.TimeUnit.SECONDS))
+            compose.activityRule.scenario.recreate()
+            compose.onNodeWithText("Zapisz").assertIsNotEnabled()
+        } finally {
+            release.countDown()
+        }
         compose.waitUntil(10_000) {
             runBlocking { data.musicActivities.first().single().details.intervals.size == 2 }
         }
+        data.backupExportPhase = {}
         val updated = runBlocking { data.musicActivities.first().single() }
         assertEquals(MusicActivityKind.LESSON, updated.details.kind)
         assertEquals("Kontrabas", updated.details.instrument)
