@@ -772,13 +772,18 @@ class SilentFeaturesTest {
                 check(release.await(15, java.util.concurrent.TimeUnit.SECONDS))
             }
         }
-        val dialogSave = hasText("Zapisz") and hasAnyAncestor(isDialog())
+        val dialogSave = compose.onNode(hasText("Zapisz") and hasAnyAncestor(isDialog()))
+        val dialogTitle = compose.onNode(hasText("Uzupełnij przedziały") and hasAnyAncestor(isDialog()))
+        val editor = ViewModelProvider(compose.activity)[FitIntervalSaveViewModel::class.java]
         try {
-            compose.onNode(dialogSave).performClick()
+            dialogSave.performClick()
             assertTrue(entered.await(10, java.util.concurrent.TimeUnit.SECONDS))
             compose.activityRule.scenario.recreate()
-            compose.onNode(hasText("Uzupełnij przedziały") and hasAnyAncestor(isDialog())).assertIsDisplayed()
-            compose.onNode(dialogSave).assertIsDisplayed().assertIsNotEnabled()
+            assertSame(editor, ViewModelProvider(compose.activity)[FitIntervalSaveViewModel::class.java])
+            assertEquals(ActivitySaveState.SAVING, editor.state.value)
+            compose.waitUntil(10_000) { dialogTitle.isDisplayed() && dialogSave.isDisplayed() }
+            dialogTitle.assertIsDisplayed()
+            dialogSave.assertIsDisplayed().assertIsNotEnabled()
             assertEquals(1, writeCount.get())
             release.countDown()
             compose.waitUntil(10_000) {
