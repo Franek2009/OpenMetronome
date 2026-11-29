@@ -248,6 +248,16 @@ class AppData private constructor(
         }) { "Zapis jest obecnie niedostępny" }
         result.await().getOrThrow()
     }
+    internal suspend fun fitOrigin(id: String): FitActivityOrigin? {
+        ready.await()
+        return database.fitOrigins().origin(id)
+    }
+
+    internal suspend fun fitMatchDetails(ids: List<String>): List<MusicActivityRow> {
+        ready.await()
+        return database.withTransaction { ids.distinct().mapNotNull { database.fitOrigins().activityRow(it) } }
+    }
+
     internal suspend fun previewFitImport(candidates: List<FitImportCandidate>): List<FitImportPreview> {
         ready.await()
         return database.withTransaction { FitImportRepository(database.fitOrigins(), musicDao).preview(candidates) }

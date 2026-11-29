@@ -616,6 +616,57 @@ class SilentFeaturesTest {
         captureUi("fit-error")
     }
 
+    @Test fun fitPickerCanBeOpenedAndCancelledWithoutSaving() {
+        page("Statystyki")
+        compose.onNodeWithText("Cała aktywność").performClick()
+        compose.onNodeWithText("Historia").performClick()
+        compose.onNodeWithText("Importuj FIT").performScrollTo().performClick()
+        val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
+        automation.waitForIdle(1000, 10000)
+        val root = automation.rootInActiveWindow
+        assertNotNull(root)
+        assertNotEquals(compose.activity.packageName, root.packageName?.toString())
+        automation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK)
+        compose.waitUntil(10000) { compose.onAllNodesWithText("Importuj FIT").fetchSemanticsNodes().isNotEmpty() }
+        assertTrue(runBlocking { data.musicActivities.first().isEmpty() })
+    }
+
+    @Test fun fitSummaryCanBeEditedAndCompletedWithoutInventingPauses() {
+        val id = java.util.UUID.randomUUID().toString()
+        val start = System.currentTimeMillis() - 300_000
+        val details = MusicActivityDetails(MusicActivityKind.OTHER, MusicActivitySource.FIT,
+            start, start + 120_000, "UTC", 60_000, null, emptyList())
+        runBlocking(Dispatchers.IO) {
+            data.database.musicActivities().insert(MusicActivity(id, details, 1, 1))
+        }
+        page("Statystyki")
+        compose.onNodeWithText("Cała aktywność").performClick()
+        compose.onNodeWithText("Historia").performClick()
+        compose.waitUntil(10_000) { compose.onAllNodesWithText("Uzupełnij przedziały").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("Edytuj").performScrollTo().performClick()
+        compose.onNodeWithText("Lekcja").performClick()
+        compose.onNodeWithText("Instrument").performTextReplacement("Kontrabas")
+        compose.onNodeWithText("Notatka").performTextReplacement("Ćwiczenie")
+        compose.onNodeWithText("Zapisz").performClick()
+        compose.waitUntil(10_000) {
+            runBlocking { data.musicActivities.first().single().details.note == "Ćwiczenie" }
+        }
+        compose.onNodeWithText("Uzupełnij przedziały").performScrollTo().performClick()
+        compose.onNodeWithText("Przedziały w sekundach").performTextReplacement("0-30\n60-90")
+        captureUi("fit-intervals")
+        compose.activityRule.scenario.recreate()
+        compose.onNodeWithText("Przedziały w sekundach").assertTextContains("0-30")
+        compose.onNodeWithText("Zapisz").performClick()
+        compose.waitUntil(10_000) {
+            runBlocking { data.musicActivities.first().single().details.intervals.size == 2 }
+        }
+        val updated = runBlocking { data.musicActivities.first().single() }
+        assertEquals(MusicActivityKind.LESSON, updated.details.kind)
+        assertEquals("Kontrabas", updated.details.instrument)
+        assertEquals(listOf(MusicActivityInterval(start, start + 30_000),
+            MusicActivityInterval(start + 60_000, start + 90_000)), updated.details.intervals)
+    }
+
     @Test fun fitImportRefreshesConflictingPreviewAndRejectsStaleConfirmation() {
         val assets = InstrumentationRegistry.getInstrumentation().context.assets
         val fitModel = ViewModelProvider(compose.activity)[FitImportViewModel::class.java]

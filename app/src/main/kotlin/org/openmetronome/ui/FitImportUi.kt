@@ -1,6 +1,7 @@
 package org.openmetronome.ui
 
 import android.provider.OpenableColumns
+import android.os.CancellationSignal
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
@@ -15,6 +16,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import java.time.ZoneId
@@ -32,10 +35,13 @@ internal fun FitImportEntry(data: AppData) {
     val resolver = LocalContext.current.applicationContext.contentResolver
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         model.load(data, uris.take(FitReadLimits().files + 1).mapIndexed { index, uri ->
+            val signal = CancellationSignal()
             FitInput("Plik ${index + 1}", displayName = {
-                resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
+                resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null, signal)
                     ?.use { cursor -> if (cursor.moveToFirst()) cursor.getString(0) else null }
-            }) { resolver.openInputStream(uri) }
+            }, cancel = signal::cancel) {
+                resolver.openAssetFileDescriptor(uri, "r", signal)?.createInputStream()
+            }
         })
     }
     // SAF providers often expose FIT as application/octet-stream or an arbitrary MIME type.
@@ -46,7 +52,7 @@ internal fun FitImportEntry(data: AppData) {
         is FitImportScreen.Failed -> FitNotice("Import FIT", state.message, "Zamknij", model::close)
         is FitImportScreen.Saved -> FitNotice("Import zakończony",
             "Zaimportowano: ${state.imported}. Przywrócono: ${state.restored}.", "Gotowe", model::close)
-        is FitImportScreen.Preview -> FitImportDialog(state, model::close, { model.commit(data, state.revision) },
+        is FitImportScreen.Preview -> FitImportDialog(data, state, model::close, { model.commit(data, state.revision) },
             { kind, instrument -> model.applyDescription(state.revision, kind, instrument) },
             { index, change -> model.update(state.revision, index, change) })
     }
@@ -60,6 +66,7 @@ internal fun FitNotice(title: String, body: String, action: String, close: () ->
 
 @Composable
 internal fun FitImportDialog(
+    matchData: AppData,
     state: FitImportScreen.Preview,
     close: () -> Unit,
     save: () -> Unit,
@@ -69,10 +76,11 @@ internal fun FitImportDialog(
     var batchKind by rememberSaveable { mutableStateOf(MusicActivityKind.OTHER.name) }
     var batchInstrument by rememberSaveable { mutableStateOf("") }
     var editing by rememberSaveable(state.revision) { mutableIntStateOf(-1) }
-    AlertDialog(onDismissRequest = close,
-        title = { Text("Podgląd importu FIT") },
-        text = {
-            LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Dialog(onDismissRequest = close, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
+            Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(16.dp)) {
+                Text("Podgląd importu FIT", style = MaterialTheme.typography.headlineSmall)
+                LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 state.message?.let { message -> item { Text(message, color = MaterialTheme.colorScheme.error) } }
                 items(state.issues.size) { index ->
                     val issue = state.issues[index]
@@ -91,20 +99,25 @@ internal fun FitImportDialog(
                 }
                 itemsIndexed(state.rows) { index, row ->
                     val enabled = !state.saving
-                    FitCandidateCard(row, enabled, editing == index,
+                    FitCandidateCard(data = matchData, row, enabled, editing == index,
                         edit = { editing = if (editing == index) -1 else index },
                         change = { update(index, it) })
                 }
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                    TextButton(close, enabled = !state.saving) { Text("Anuluj") }
+                    TextButton(save, enabled = state.canSave) {
+                        Text(if (state.saving) "Zapisywanie…" else "Zapisz (${state.rows.count { it.selected }})")
+                    }
+                }
             }
-        },
-        confirmButton = { TextButton(save, enabled = state.canSave) {
-            Text(if (state.saving) "Zapisywanie…" else "Zapisz (${state.rows.count { it.selected }})")
-        } },
-        dismissButton = { TextButton(close, enabled = !state.saving) { Text("Anuluj") } })
+        }
+    }
 }
 
 @Composable
 private fun FitCandidateCard(
+    data: AppData,
     row: FitImportRow, enabled: Boolean, editing: Boolean, edit: () -> Unit,
     change: ((FitImportRow) -> FitImportRow) -> Unit,
 ) {
@@ -118,7 +131,15 @@ private fun FitCandidateCard(
             Text("${row.fileName} · sesja ${row.session.ordinal + 1}", style = MaterialTheme.typography.titleSmall)
             if (summary != null) {
                 Text(historyDate(summary.startAt, ZoneId.of(row.description.zoneId)))
-                Text("Czas aktywny: ${dailyPracticeDuration(summary.reportedTimerMs)}")
+                Text("Strefa: ${row.description.zoneId}")
+                Text("Czas całkowity z pliku: ${dailyPracticeDuration(summary.reportedElapsedMs)}")
+                Text("Czas aktywny z pliku: ${dailyPracticeDuration(summary.reportedTimerMs)}")
+                val complete = row.session as? FitSession.Complete
+                if (complete != null) {
+                    val duration = complete.intervals.sumOf { it.endAt - it.startAt }
+                    Text("Czas odtworzonych przedziałów: ${dailyPracticeDuration(duration)}")
+                    Text("Przedziały: ${complete.intervals.size} · przerwy: ${(complete.intervals.size - 1).coerceAtLeast(0)}")
+                }
             }
             row.match.problem?.let { Text(it.label()) }
             if (row.match.summaryOnly) Text("Bez przedziałów aktywności. Wpis nie zwiększy łącznego czasu ćwiczeń.")
@@ -126,6 +147,14 @@ private fun FitCandidateCard(
             if (row.possibleDuplicate && row.match.exact == null) {
                 Text("Możliwy duplikat · zgodne czasy lub dane FIT")
                 if (row.match.possible.isNotEmpty()) {
+                    var showMatches by remember { mutableStateOf(false) }
+                    val matches by produceState<List<org.openmetronome.data.MusicActivityRow>>(emptyList(), row.match.possible, showMatches) {
+                        if (showMatches) value = runCatching { data.fitMatchDetails(row.match.possible.map { it.activityId }) }.getOrDefault(emptyList())
+                    }
+                    TextButton({ showMatches = !showMatches }) { Text(if (showMatches) "Ukryj dopasowania" else "Pokaż dopasowania") }
+                    matches.forEach { match ->
+                        Text("${match.kind} · ${historyDate(match.startAt, ZoneId.of(match.zoneId))} · ${dailyPracticeDuration(match.timerDurationMs)}${if (match.deletedAt != null) " · usunięta" else ""}")
+                    }
                     val deleted = row.match.possible.count { it.deletedAt != null }
                     Text("W historii: ${row.match.possible.size} · usunięte: $deleted")
                 }
@@ -147,6 +176,9 @@ private fun FitCandidateCard(
                 if (editing) FitDescriptionFields(row.description.kind, row.description.instrument.orEmpty(), enabled,
                     { kind -> change { it.copy(description = it.description.copy(kind = kind)) } },
                     { instrument -> change { it.copy(description = it.description.copy(instrument = instrument.ifBlank { null })) } })
+                if (editing) OutlinedTextField(row.description.note.orEmpty(),
+                    { note -> change { it.copy(description = it.description.copy(note = note.take(2000).ifBlank { null })) } },
+                    Modifier.fillMaxWidth(), enabled = enabled, label = { Text("Notatka (opcjonalnie)") })
             }
         }
     }

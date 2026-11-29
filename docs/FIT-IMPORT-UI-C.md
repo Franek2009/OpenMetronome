@@ -9,3 +9,6 @@ Podgląd domyślnie wybiera poprawne nowe aktywności. Kategorię i instrument m
 Zapis używa tej samej sparsowanej partii i zaakceptowanych wyników deduplikacji. Obrót zachowuje podgląd w pamięci. Utrata procesu wymaga nowego podglądu. Po konflikcie dopasowań aplikacja odświeża dane i resetuje potwierdzenia. Zapis odbywa się atomowo przez B2, a dotychczasowe obserwacje Room aktualizują historię i statystyki.
 
 Testy CI używają syntetycznych plików. Zrzuty podglądu, błędu i wyniku zapisu są zbierane przez ciche testy na API 35 przy jasnym i ciemnym ustawieniu systemu. Ekran używa palety OpenMetronome, która jest ciemna w obu przypadkach.
+
+
+Ekran historii umożliwia edycję opisu wpisów FIT oraz uzupełnienie podsumowania o ręcznie wskazane przedziały. Ich suma musi odpowiadać raportowanemu czasowi w granicach rozdzielczości. Podgląd prezentuje raportowane czasy i sumę odtworzonych przedziałów. Przerwanie odczytu przekazuje dostawcy SAF sygnał anulowania i próbuje zamknąć strumień w tle. Zachowanie zablokowanego dostawcy zależy od jego implementacji.

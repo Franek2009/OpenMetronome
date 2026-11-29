@@ -20,7 +20,8 @@ import org.openmetronome.data.FitImportSelection
 import org.openmetronome.domain.fit.*
 import org.openmetronome.domain.model.MusicActivityKind
 
-internal data class FitInput(val name: String, val displayName: () -> String? = { null }, val open: () -> InputStream?)
+internal data class FitInput(val name: String, val displayName: () -> String? = { null },
+    val cancel: () -> Unit = {}, val open: () -> InputStream?)
 internal data class FitFileIssue(val name: String, val message: String)
 
 internal data class FitImportRow(
@@ -63,10 +64,23 @@ internal class FitImportViewModel : ViewModel() {
     private var batch: Parsed? = null
     private var revision = 0L
     private var work: kotlinx.coroutines.Job? = null
+    private var inputCancellation: List<() -> Unit> = emptyList()
+    private val activeStream = java.util.concurrent.atomic.AtomicReference<InputStream?>(null)
+
+    private fun cancelInputs() {
+        inputCancellation.forEach { it() }
+        inputCancellation = emptyList()
+        val stream = activeStream.getAndSet(null)
+        if (stream != null) kotlinx.coroutines.CoroutineScope(Dispatchers.IO).launch {
+            runCatching { stream.close() }
+        }
+    }
 
     fun load(data: AppData, inputs: List<FitInput>) {
         if (inputs.isEmpty() || (screen.value as? FitImportScreen.Preview)?.saving == true) return
         work?.cancel()
+        cancelInputs()
+        inputCancellation = inputs.map { it.cancel }
         batch = null
         mutableScreen.value = FitImportScreen.Loading
         val request = ++revision
@@ -90,8 +104,13 @@ internal class FitImportViewModel : ViewModel() {
                             ?.filterNot(Char::isISOControl)?.take(120)?.takeIf { it.isNotBlank() } ?: input.name
                         // Bound retained interval data independently of input bytes.
                         try {
-                            val file = requireNotNull(input.open()).use { stream ->
-                                FitActivityReader.read(stream, budget) { ensureActive() }
+                            val stream = requireNotNull(input.open())
+                            activeStream.set(stream)
+                            val file = try {
+                                ensureActive()
+                                stream.use { FitActivityReader.read(it, budget) { ensureActive() } }
+                            } finally {
+                                activeStream.compareAndSet(stream, null)
                             }
                             val addedIntervals = file.sessions.sumOf { (it as? FitSession.Complete)?.intervals?.size ?: 0 }
                             if (addedIntervals > limits.timerEventsPerFile - intervals) {
@@ -114,6 +133,7 @@ internal class FitImportViewModel : ViewModel() {
                     }
                     Parsed(candidates.toList(), names.toList(), issues.toList())
                 }
+                inputCancellation = emptyList()
                 val matches = data.previewFitImport(parsed.candidates)
                 if (request != revision) return@launch
                 batch = parsed
@@ -200,9 +220,15 @@ internal class FitImportViewModel : ViewModel() {
         if ((screen.value as? FitImportScreen.Preview)?.saving == true) return
         revision++
         work?.cancel()
+        cancelInputs()
         batch = null
         mutableScreen.value = FitImportScreen.Closed
     }
+    override fun onCleared() {
+        cancelInputs()
+        super.onCleared()
+    }
+
 }
 
 private fun FitFailureKind.label() = when (this) {
