@@ -20,6 +20,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import java.time.ZoneId
 import org.openmetronome.data.AppData
 import org.openmetronome.data.dailyPracticeDuration
+import org.openmetronome.domain.fit.FitReadLimits
 import org.openmetronome.domain.fit.FitSession
 import org.openmetronome.domain.fit.FitSessionProblem
 import org.openmetronome.domain.model.MusicActivityKind
@@ -30,7 +31,7 @@ internal fun FitImportEntry(data: AppData) {
     val screen by model.screen.collectAsStateWithLifecycle()
     val resolver = LocalContext.current.applicationContext.contentResolver
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
-        model.load(data, uris.mapIndexed { index, uri ->
+        model.load(data, uris.take(FitReadLimits().files + 1).mapIndexed { index, uri ->
             FitInput("Plik ${index + 1}", displayName = {
                 resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
                     ?.use { cursor -> if (cursor.moveToFirst()) cursor.getString(0) else null }
@@ -123,8 +124,14 @@ private fun FitCandidateCard(
             if (row.match.summaryOnly) Text("Bez przedziałów aktywności. Wpis nie zwiększy łącznego czasu ćwiczeń.")
             if (!row.selectable && row.match.key != null) Text("Dokładny duplikat · pominięty")
             if (row.possibleDuplicate && row.match.exact == null) {
-                val count = row.match.possible.size + row.match.possibleInBatch.size
-                Text("Możliwy duplikat · $count dopasowań czasu lub danych FIT")
+                Text("Możliwy duplikat · zgodne czasy lub dane FIT")
+                if (row.match.possible.isNotEmpty()) {
+                    val deleted = row.match.possible.count { it.deletedAt != null }
+                    Text("W historii: ${row.match.possible.size} · usunięte: $deleted")
+                }
+                if (row.match.possibleInBatch.isNotEmpty()) {
+                    Text("W bieżącym imporcie: ${row.match.possibleInBatch.size}")
+                }
             }
             if (row.selectable) FitCheckbox(if (row.restorable) "Przywróć usunięty wpis" else "Zaznacz aktywność",
                 row.selected, enabled) { value -> change { it.copy(selected = value) } }

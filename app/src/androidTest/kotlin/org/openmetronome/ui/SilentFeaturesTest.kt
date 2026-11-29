@@ -616,6 +616,37 @@ class SilentFeaturesTest {
         captureUi("fit-error")
     }
 
+    @Test fun fitImportRefreshesConflictingPreviewAndRejectsStaleConfirmation() {
+        val assets = InstrumentationRegistry.getInstrumentation().context.assets
+        val fitModel = ViewModelProvider(compose.activity)[FitImportViewModel::class.java]
+        val bytes = assets.open("continuous.fit").use { it.readBytes() }
+        val input = FitInput("continuity.fit") { bytes.inputStream() }
+        compose.runOnIdle { fitModel.load(data, listOf(input)) }
+        compose.waitUntil(10000) { fitModel.screen.value is FitImportScreen.Preview }
+        val first = fitModel.screen.value as FitImportScreen.Preview
+        assertTrue(first.canSave)
+        val parsed = org.openmetronome.domain.fit.FitActivityReader.read(bytes.inputStream())
+        val candidates = parsed.sessions.map { FitImportCandidate(parsed.sha256, it) }
+        runBlocking(Dispatchers.IO) {
+            val match = data.previewFitImport(candidates).single()
+            data.commitFitImport(candidates, listOf(FitImportSelection(0, match,
+                FitDescription(MusicActivityKind.OTHER, "UTC"))))
+        }
+        compose.runOnIdle { fitModel.commit(data, first.revision) }
+        compose.waitUntil(10000) { (fitModel.screen.value as? FitImportScreen.Preview)?.message != null }
+        val refreshed = fitModel.screen.value as FitImportScreen.Preview
+        assertNotEquals(first.revision, refreshed.revision)
+        assertFalse(refreshed.canSave)
+        assertFalse(refreshed.rows.single().selectable)
+
+        compose.runOnIdle {
+            fitModel.close()
+            fitModel.commit(data, first.revision)
+        }
+        assertEquals(FitImportScreen.Closed, fitModel.screen.value)
+        assertEquals(1, runBlocking { data.musicActivities.first().size })
+    }
+
     @Test fun widgetLinksCanNavigateRepeatedlyWithoutChangingConfiguration() {
         val scenarioIntent = Intent(compose.activity.intent)
         openFromWidget(scenarioIntent, statistics = true)
