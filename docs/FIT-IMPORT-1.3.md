@@ -10,8 +10,10 @@ budżet współdzielony przez kolejne pliki oraz funkcję sprawdzającą anulowa
 Zapis i kopie należą do etapu B, a wybór plików, podgląd i integracja do etapu C.
 Etapy B1.1 i B1.2 zakończono. Obejmują [pomiar bazowy](BACKUP-BASELINE-B1.1.md)
 oraz [strumieniowy eksport i walidację kopii](BACKUP-STREAMING-B1.2.md).
-Przed B1.3 uzgodnimy trwałość migawek, dziennik i odzyskiwanie przy braku
-miejsca. Migracja Room i trwała deduplikacja FIT należą do B2.
+B1.3 dostarczył [skalowalne przywracanie, migawki dyskowe i dziennik v2](BACKUP-RESTORE-B1.3.md)
+przy limitach publicznych 16/17 MiB. B1.4 pozostaje otwarte do kwalifikacji
+większych limitów, pomiarów zasobów i kontroli pojemności. Migracja Room
+i trwała deduplikacja FIT należą do B2 i wymagają uzgodnienia architektury.
 
 ## Obsługiwany format
 

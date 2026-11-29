@@ -3,6 +3,12 @@
 Punkt wyjścia to `70411b8`. Eksport, limity publiczne oraz odczyt kopii
 v1/v2/v3 korzystają z architektury B1.2. [Raport B1.2](BACKUP-STREAMING-B1.2.md)
 
+Implementację B1.3 zakończono przy limitach publicznych 16/17 MiB.
+Scalony [PR #51](https://github.com/Franek2009/OpenMetronome/pull/51)
+przeszedł końcowy audyt. Zatwierdzony HEAD `7ecc20a` zaliczył pełne
+CI 7/7 i 622/622 testów emulatorowych bez pominięć.
+[Przebieg CI PR](https://github.com/Franek2009/OpenMetronome/actions/runs/46194272061)
+
 ## Migawki
 
 - Po sprawdzeniu ZIP-a strumieniowy walidator zapisuje znormalizowane
@@ -97,7 +103,7 @@ kończyły się w oczekiwaniu na gotowy ekran. Odtworzenie i profilowanie
 tej ścieżki należy do osobnego zadania. Pomiar gęstego round-trip
 prowadzimy bez otwartych Statystyk.
 
-### Kandydat do audytu limitów
+### B1.4 — kwalifikacja limitów i kontrola pojemności
 
 Produkcja używa 16 MiB danych rozwiniętych i 17 MiB ZIP-a. Testowa
 obwiednia 256/257 MiB, 150 tys. wierszy na kolekcję, 30 tys. aktywności
@@ -110,6 +116,10 @@ agregaty SQL na żądanie i licznik enkodera, a miejsce potrzebne do restore
 przez rozmiar bazy, WAL, staging, obie migawki i alokację rezerwy.
 Decyzja o podniesieniu limitów zależy od pomiaru pełnego gęstego round-trip
 i oceny budżetu dysku na obu API.
+W B1.4 trzeba potwierdzić ten round-trip bez otwartych Statystyk,
+zmierzyć czas, stertę, PSS, miejsce na obie migawki, szczyt WAL-a
+i fizyczną alokację rezerwy oraz zweryfikować kontrolę pojemności
+przy odmowie i blisko granicy. Pomiary czekają na stabilne środowisko.
 
 ### Ograniczenia pomiaru gęstego profilu 100 tys.
 

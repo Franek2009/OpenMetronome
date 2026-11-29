@@ -24,8 +24,12 @@ jest wydaniem stabilnym. Obejmuje poprawki widgetów i edycji presetów;
   a B1.2 wprowadził [strumieniowy eksport i walidację](BACKUP-STREAMING-B1.2.md)
   w publicznym formacie v3. [PR #50](https://github.com/Franek2009/OpenMetronome/pull/50)
   jest scalony po audycie i CI 7/7 na zatwierdzonym HEAD.
-  Przed B1.3 uzgodnimy nowy dziennik, trwałość migawek i odzyskiwanie przy ENOSPC.
-  Migracja Room i deduplikacja FIT należą do B2. Wybór plików, podgląd
+  B1.3 zakończył implementację [skalowalnego przywracania i odzyskiwania](BACKUP-RESTORE-B1.3.md)
+  przy publicznych limitach 16/17 MiB. [PR #51](https://github.com/Franek2009/OpenMetronome/pull/51)
+  scalono po audycie, CI 7/7 i 622/622 testach emulatorowych.
+  Otwarte B1.4 obejmuje kwalifikację większych limitów, pomiary zasobów
+  i kontrolę pojemności backupu. Wydajność Statystyk pozostaje osobnym zadaniem.
+  Migracja Room i deduplikacja FIT należą do B2 i czekają na uzgodnienie architektury. Wybór plików, podgląd
   i integracja należą do etapu C. Automatyczna synchronizacja pozostaje osobnym tematem.
 - **1.4:** rozważana opcjonalna synchronizacja local-first, z możliwością
   samodzielnego hostowania serwera i pełną pracą offline. Architektura nie jest
