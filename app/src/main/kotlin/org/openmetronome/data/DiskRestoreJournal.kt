@@ -16,12 +16,12 @@ internal class DiskRestoreJournal(
 ) {
     private val active get() = legacy.active
     private val root get() = requireNotNull(active.parentFile)
-    private val preparation get() = File(root, "preparing-v2")
+    private val preparation get() = File(root, "preparing-v3")
     private val ready get() = File(active, "ready")
     private val committed get() = File(active, "committed")
     private val reserve get() = File(active, "rollback-reserve")
-    val before get() = RestoreDiskSnapshot(File(active, "before"))
-    val after get() = RestoreDiskSnapshot(File(active, "after"))
+    val before get() = RestoreDiskSnapshot(File(active, "before"), readMarker(ready).version)
+    val after get() = RestoreDiskSnapshot(File(active, "after"), readMarker(ready).version)
     val readyExists get() = ready.exists()
 
     fun begin() {
@@ -36,10 +36,12 @@ internal class DiskRestoreJournal(
     fun preparingAfter() = RestoreDiskSnapshot(File(preparation, "after"))
 
     fun discardPreparation() {
-        require(!Files.isSymbolicLink(preparation.toPath()))
-        if (preparation.exists()) {
-            check(preparation.isDirectory && preparation.deleteRecursively())
-            syncDirectory(root)
+        for (directory in listOf(preparation, File(root, "preparing-v2"))) {
+            require(!Files.isSymbolicLink(directory.toPath()))
+            if (directory.exists()) {
+                check(directory.isDirectory && directory.deleteRecursively())
+                syncDirectory(root)
+            }
         }
     }
 
@@ -54,7 +56,7 @@ internal class DiskRestoreJournal(
         }
         val manifest = File(preparation, "manifest")
         writeAtomic(manifest) { output ->
-            output.writeUTF(MAGIC)
+            output.writeUTF(magic(3))
             output.writeUTF(operation)
             output.writeInt(entries.size)
             for ((name, file) in entries) {
@@ -70,7 +72,7 @@ internal class DiskRestoreJournal(
         allocate(escrow, rollbackBytes)
         FileOutputStream(escrow, true).use { it.fd.sync() }
         syncDirectory(preparation)
-        val marker = Marker(operation, hash(manifest))
+        val marker = Marker(3, operation, hash(manifest))
         verify(preparation, marker)
         checkpoint(RestoreCheckpoint.RESERVE_DURABLE)
         writeAtomic(File(preparation, ready.name)) { writeMarker(it, marker) }
@@ -89,7 +91,7 @@ internal class DiskRestoreJournal(
         val finished = committed.exists()
         if (finished) {
             val commit = readMarker(committed)
-            require(commit.operation == marker.operation && commit.hash.contentEquals(marker.hash))
+            require(commit.version == marker.version && commit.operation == marker.operation && commit.hash.contentEquals(marker.hash))
         }
         return Pending(if (finished) after else before, finished)
     }
@@ -107,7 +109,7 @@ internal class DiskRestoreJournal(
     }
 
     data class Pending(val snapshot: RestoreDiskSnapshot, val committed: Boolean)
-    private data class Marker(val operation: String, val hash: ByteArray)
+    private data class Marker(val version: Int, val operation: String, val hash: ByteArray)
 
     private fun verify(directory: File, marker: Marker) {
         val manifest = File(directory, "manifest")
@@ -116,7 +118,7 @@ internal class DiskRestoreJournal(
         val actual = entries(directory).toMutableMap()
         manifest.inputStream().buffered().use { stream ->
             val input = DataInputStream(stream)
-            require(input.readUTF() == MAGIC && input.readUTF() == marker.operation)
+            require(input.readUTF() == magic(marker.version) && input.readUTF() == marker.operation)
             require(input.readInt() == actual.size)
             repeat(actual.size) {
                 val file = requireNotNull(actual.remove(input.readUTF()))
@@ -156,17 +158,21 @@ internal class DiskRestoreJournal(
     private fun readMarker(file: File): Marker {
         require(regular(file) && file.length() in 1..256)
         DataInputStream(file.inputStream().buffered()).use { input ->
-            require(input.readUTF() == MAGIC)
+            val version = when (input.readUTF()) {
+                magic(2) -> 2
+                magic(3) -> 3
+                else -> error("Unknown disk restore journal version")
+            }
             val operation = input.readUTF()
             require(UUID.fromString(operation).toString() == operation)
             val digest = ByteArray(32).also(input::readFully)
             require(input.read() == -1)
-            return Marker(operation, digest)
+            return Marker(version, operation, digest)
         }
     }
 
     private fun writeMarker(output: DataOutputStream, marker: Marker) {
-        output.writeUTF(MAGIC)
+        output.writeUTF(magic(marker.version))
         output.writeUTF(marker.operation)
         output.write(marker.hash)
     }
@@ -197,5 +203,5 @@ internal class DiskRestoreJournal(
 
     private fun regular(file: File) = file.isFile && !Files.isSymbolicLink(file.toPath())
 
-    private companion object { const val MAGIC = "OpenMetronome restore journal 2" }
+    private fun magic(version: Int) = "OpenMetronome restore journal $version"
 }

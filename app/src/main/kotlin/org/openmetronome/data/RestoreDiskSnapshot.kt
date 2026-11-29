@@ -10,10 +10,11 @@ import java.util.UUID
 import org.openmetronome.domain.audio.SamplePcm
 
 /**
- * Private journal-v2 row storage. The table/column projections are part of the
+ * Private journal row storage. The table/column projections are part of the
  * journal protocol and must remain readable after a live Room migration.
  */
-internal class RestoreDiskSnapshot(val directory: File) {
+internal class RestoreDiskSnapshot(val directory: File, private val version: Int = 3) {
+    private val tables get() = tablesFor(version)
     private val records = File(directory, "records.db")
     val preferences = File(directory, "preferences.pb")
     val samples = File(directory, "samples")
@@ -29,11 +30,11 @@ internal class RestoreDiskSnapshot(val directory: File) {
             database.execSQL("PRAGMA cache_size=-1024")
             database.beginTransaction()
             try {
-                for (table in Table.entries) {
+                for (table in tables) {
                     database.execSQL("CREATE TABLE ${table.sqlName} (${table.definition})")
                 }
                 database.execSQL("CREATE UNIQUE INDEX restore_note_target ON music_activities(id)")
-                write(Writer(database, samples))
+                write(Writer(database, samples, version))
                 database.setTransactionSuccessful()
             } finally {
                 database.endTransaction()
@@ -45,7 +46,7 @@ internal class RestoreDiskSnapshot(val directory: File) {
         database.rawQuery("PRAGMA quick_check(1)", null).use {
             require(it.moveToFirst() && it.getString(0) == "ok") { "Unreadable restore snapshot database" }
         }
-        for (table in Table.entries) {
+        for (table in tables) {
             database.rawQuery(table.select + " LIMIT 0", null).use { cursor ->
                 require(cursor.columnNames.toList() == table.columns)
             }
@@ -53,8 +54,9 @@ internal class RestoreDiskSnapshot(val directory: File) {
     }
 
     fun applyRows(live: SupportSQLiteDatabase) = read { database ->
-        for (table in Table.entries.reversed()) live.execSQL("DELETE FROM ${table.sqlName}")
-        for (table in Table.entries) {
+        if (version == 2) live.execSQL("DELETE FROM fit_activity_origins")
+        for (table in tables.reversed()) live.execSQL("DELETE FROM ${table.sqlName}")
+        for (table in tables) {
             database.rawQuery(table.select, null).use { cursor ->
                 while (cursor.moveToNext()) live.execSQL(table.insert, cursor.row())
             }
@@ -96,12 +98,12 @@ internal class RestoreDiskSnapshot(val directory: File) {
     private fun <T> read(block: (SQLiteDatabase) -> T): T =
         SQLiteDatabase.openDatabase(records.absolutePath, null, SQLiteDatabase.OPEN_READONLY).use(block)
 
-    internal class Writer(private val database: SQLiteDatabase, private val sampleDirectory: File) :
+    internal class Writer(private val database: SQLiteDatabase, private val sampleDirectory: File, private val version: Int) :
         RestoreArchiveSink {
         private fun insert(table: Table, vararg values: Any?) = database.execSQL(table.insert, values)
 
         fun captureRows(live: SupportSQLiteDatabase, checkActive: () -> Unit) {
-            for (table in Table.entries) {
+            for (table in tablesFor(version)) {
                 live.query(table.select).use { cursor ->
                     while (cursor.moveToNext()) {
                         checkActive()
@@ -141,8 +143,22 @@ internal class RestoreDiskSnapshot(val directory: File) {
             database.execSQL("UPDATE music_activities SET note=? WHERE id=?", arrayOf(note, id))
         }
 
+        override fun fitOrigin(value: FitActivityOrigin) = with(value) {
+            check(version == 3)
+            insert(Table.FIT_ORIGINS, activityId, importKey, fingerprintVersion, fingerprint, originalStartAt,
+                originalEndAt, reportedEndAt, reportedElapsedMs, reportedTimerMs, originalResolutionMs, sport, subSport)
+        }
+
         override fun correction(value: GroupingCorrection) = with(value) {
             insert(Table.CORRECTIONS, id, sequenceNumber, kind.name, playbackId, otherPlaybackId, deletedAt)
+        }
+    }
+
+    private companion object {
+        fun tablesFor(version: Int) = when (version) {
+            2 -> Table.entries.dropLast(1)
+            3 -> Table.entries
+            else -> error("Unknown restore snapshot version")
         }
     }
 
@@ -153,7 +169,8 @@ internal class RestoreDiskSnapshot(val directory: File) {
         DAYS("practice_days", "sessionId TEXT,date TEXT,durationMs INTEGER"),
         ACTIVITIES("music_activities", "id TEXT,kind TEXT,source TEXT,startAt INTEGER,endAt INTEGER,zoneId TEXT,timerDurationMs INTEGER,intervalResolutionMs INTEGER,instrument TEXT,note TEXT,createdAt INTEGER,updatedAt INTEGER,deletedAt INTEGER"),
         INTERVALS("music_activity_intervals", "activityId TEXT,startAt INTEGER,endAt INTEGER"),
-        CORRECTIONS("grouping_corrections", "id TEXT,sequenceNumber INTEGER,kind TEXT,playbackId TEXT,otherPlaybackId TEXT,deletedAt INTEGER");
+        CORRECTIONS("grouping_corrections", "id TEXT,sequenceNumber INTEGER,kind TEXT,playbackId TEXT,otherPlaybackId TEXT,deletedAt INTEGER"),
+        FIT_ORIGINS("fit_activity_origins", "activityId TEXT,importKey TEXT,fingerprintVersion INTEGER,fingerprint TEXT,originalStartAt INTEGER,originalEndAt INTEGER,reportedEndAt INTEGER,reportedElapsedMs INTEGER,reportedTimerMs INTEGER,originalResolutionMs INTEGER,sport INTEGER,subSport INTEGER");
 
         val columns = definition.split(',').map { it.substringBefore(' ') }
         private val projection = columns.joinToString(",")

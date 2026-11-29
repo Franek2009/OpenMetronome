@@ -29,7 +29,7 @@ jest wydaniem stabilnym. Obejmuje poprawki widgetów i edycji presetów;
   scalono po audycie, CI 7/7 i 622/622 testach emulatorowych.
   Otwarte B1.4 obejmuje kwalifikację większych limitów, pomiary zasobów
   i kontrolę pojemności backupu. Wydajność Statystyk pozostaje osobnym zadaniem.
-  Migracja Room i deduplikacja FIT należą do B2 i czekają na uzgodnienie architektury. Wybór plików, podgląd
+  [B2](FIT-PERSISTENCE-B2.md) obejmuje migrację Room, trwałą deduplikację FIT i backup metadanych. Wybór plików, podgląd
   i integracja należą do etapu C. Automatyczna synchronizacja pozostaje osobnym tematem.
 - **1.4:** rozważana opcjonalna synchronizacja local-first, z możliwością
   samodzielnego hostowania serwera i pełną pracą offline. Architektura nie jest

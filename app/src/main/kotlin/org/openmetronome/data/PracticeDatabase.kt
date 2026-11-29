@@ -68,12 +68,31 @@ abstract class PracticeDao {
 }
 
 @Database(entities = [Preset::class, PracticeSession::class, PracticeDay::class, CustomSampleRecord::class,
-    MusicActivityRow::class, MusicActivityIntervalRow::class, GroupingCorrectionRow::class], version = 5, exportSchema = true)
+    MusicActivityRow::class, MusicActivityIntervalRow::class, GroupingCorrectionRow::class, FitActivityOrigin::class], version = 6, exportSchema = true)
 abstract class PracticeDatabase : RoomDatabase() {
     abstract fun practice(): PracticeDao
+    internal abstract fun fitOrigins(): FitOriginDao
     internal abstract fun musicActivities(): MusicActivityDao
     internal abstract fun grouping(): PracticeGroupingDao
     companion object {
+        val MIGRATION_5_6 = object : androidx.room.migration.Migration(5, 6) {
+            override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                db.execSQL("""
+                    CREATE TABLE fit_activity_origins (
+                        activityId TEXT NOT NULL PRIMARY KEY, importKey TEXT NOT NULL,
+                        fingerprintVersion INTEGER NOT NULL, fingerprint TEXT NOT NULL,
+                        originalStartAt INTEGER NOT NULL, originalEndAt INTEGER NOT NULL,
+                        reportedEndAt INTEGER, reportedElapsedMs INTEGER NOT NULL,
+                        reportedTimerMs INTEGER NOT NULL, originalResolutionMs INTEGER,
+                        sport INTEGER, subSport INTEGER,
+                        FOREIGN KEY (activityId) REFERENCES music_activities (id) ON UPDATE NO ACTION ON DELETE CASCADE
+                    )
+                """.trimIndent())
+                db.execSQL("CREATE UNIQUE INDEX index_fit_activity_origins_importKey ON fit_activity_origins (importKey)")
+                db.execSQL("CREATE INDEX index_fit_activity_origins_fingerprintVersion_fingerprint ON fit_activity_origins (fingerprintVersion, fingerprint)")
+                db.execSQL("CREATE INDEX index_fit_activity_origins_originalStartAt ON fit_activity_origins (originalStartAt)")
+            }
+        }
         val MIGRATION_4_5 = object : androidx.room.migration.Migration(4, 5) {
             override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
                 db.execSQL("""
