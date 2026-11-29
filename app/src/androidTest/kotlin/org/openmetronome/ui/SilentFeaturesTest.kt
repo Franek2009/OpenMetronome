@@ -660,6 +660,10 @@ class SilentFeaturesTest {
         val entered = java.util.concurrent.CountDownLatch(1)
         val release = java.util.concurrent.CountDownLatch(1)
         val fitModel = ViewModelProvider(compose.activity)[FitImportViewModel::class.java]
+        page("Statystyki")
+        compose.onNodeWithText("Cała aktywność").performClick()
+        compose.onNodeWithText("Historia").performClick()
+        showInStatistics(hasText("Importuj FIT"))
         compose.runOnIdle {
             fitModel.load(data, listOf(FitInput("test.fit") {
                 entered.countDown()
@@ -669,7 +673,10 @@ class SilentFeaturesTest {
         }
         try {
             assertTrue(entered.await(10, java.util.concurrent.TimeUnit.SECONDS))
+            compose.onNodeWithText("Przygotowywanie podglądu…").assertIsDisplayed()
             compose.activityRule.scenario.recreate()
+            assertSame(fitModel, ViewModelProvider(compose.activity)[FitImportViewModel::class.java])
+            assertEquals(FitImportScreen.Loading, fitModel.screen.value)
             compose.onNodeWithText("Przygotowywanie podglądu…").assertExists()
         } finally { release.countDown() }
         compose.waitUntil(10000) { fitModel.screen.value is FitImportScreen.Preview }
@@ -733,19 +740,25 @@ class SilentFeaturesTest {
         compose.onNodeWithText("Cała aktywność").performClick()
         compose.onNodeWithText("Historia").performClick()
         compose.waitUntil(10_000) { compose.onAllNodesWithText("Uzupełnij przedziały").fetchSemanticsNodes().isNotEmpty() }
-        compose.onNodeWithText("Edytuj").performScrollTo().performClick()
-        compose.onNodeWithText("Lekcja").performClick()
+        showInStatistics(hasText("Edytuj"))
+        click("Edytuj")
+        compose.onNodeWithText("Edytuj aktywność FIT").assertIsDisplayed()
+        click("Lekcja")
         compose.onNodeWithText("Instrument").performTextReplacement("Kontrabas")
         compose.onNodeWithText("Notatka").performTextReplacement("Ćwiczenie")
         compose.onNodeWithText("Zapisz").performClick()
         compose.waitUntil(10_000) {
             runBlocking { data.musicActivities.first().single().details.note == "Ćwiczenie" }
         }
-        compose.onNodeWithText("Uzupełnij przedziały").performScrollTo().performClick()
+        compose.onNodeWithText("Edytuj aktywność FIT").assertDoesNotExist()
+        showInStatistics(hasText("Uzupełnij przedziały"))
+        click("Uzupełnij przedziały")
         compose.onNodeWithText("Przedziały w sekundach").performTextReplacement("0-30\n60-90")
         captureUi("fit-intervals")
         compose.activityRule.scenario.recreate()
-        compose.onNodeWithText("Przedziały w sekundach").assertTextContains("0-30")
+        val intervalField = hasText("Przedziały w sekundach") and hasSetTextAction()
+        compose.waitUntil(10_000) { compose.onAllNodes(intervalField).fetchSemanticsNodes().size == 1 }
+        compose.onNode(intervalField).assertTextContains("0-30")
         val entered = java.util.concurrent.CountDownLatch(1)
         val release = java.util.concurrent.CountDownLatch(1)
         data.backupExportPhase = { phase ->
@@ -759,13 +772,14 @@ class SilentFeaturesTest {
             assertTrue(entered.await(10, java.util.concurrent.TimeUnit.SECONDS))
             compose.activityRule.scenario.recreate()
             compose.onNodeWithText("Zapisz").assertIsNotEnabled()
+            release.countDown()
+            compose.waitUntil(10_000) {
+                runBlocking { data.musicActivities.first().single().details.intervals.size == 2 }
+            }
         } finally {
             release.countDown()
+            data.backupExportPhase = {}
         }
-        compose.waitUntil(10_000) {
-            runBlocking { data.musicActivities.first().single().details.intervals.size == 2 }
-        }
-        data.backupExportPhase = {}
         val updated = runBlocking { data.musicActivities.first().single() }
         assertEquals(MusicActivityKind.LESSON, updated.details.kind)
         assertEquals("Kontrabas", updated.details.instrument)
