@@ -68,13 +68,18 @@ abstract class PracticeDao {
 }
 
 @Database(entities = [Preset::class, PracticeSession::class, PracticeDay::class, CustomSampleRecord::class,
-    MusicActivityRow::class, MusicActivityIntervalRow::class, GroupingCorrectionRow::class, FitActivityOrigin::class], version = 6, exportSchema = true)
+    MusicActivityRow::class, MusicActivityIntervalRow::class, GroupingCorrectionRow::class, FitActivityOrigin::class], version = 7, exportSchema = true)
 abstract class PracticeDatabase : RoomDatabase() {
     abstract fun practice(): PracticeDao
     internal abstract fun fitOrigins(): FitOriginDao
     internal abstract fun musicActivities(): MusicActivityDao
     internal abstract fun grouping(): PracticeGroupingDao
     companion object {
+        val MIGRATION_6_7 = object : androidx.room.migration.Migration(6, 7) {
+            override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE fit_activity_origins ADD COLUMN summaryReasonCode INTEGER")
+            }
+        }
         val MIGRATION_5_6 = object : androidx.room.migration.Migration(5, 6) {
             override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
                 db.execSQL("""

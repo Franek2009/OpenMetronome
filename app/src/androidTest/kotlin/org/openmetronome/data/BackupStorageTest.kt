@@ -589,6 +589,7 @@ class BackupStorageTest {
             assertFalse(File(journal, "active").exists())
             assertFalse(File(journal, "preparing-v2").exists())
             assertFalse(File(journal, "preparing-v3").exists())
+            assertFalse(File(journal, "preparing-v4").exists())
             same(before, exported(data))
         }
     }

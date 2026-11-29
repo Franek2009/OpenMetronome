@@ -130,6 +130,7 @@ object BackupArchive {
                     if (snapshot.fitOrigins.isNotEmpty()) {
                         require(snapshot.fitOrigins.size <= snapshot.musicActivities.size)
                         writeInt(FIT_SECTION)
+                        writeInt(FIT_REASON_LAYOUT)
                         writeInt(snapshot.fitOrigins.size)
                         snapshot.fitOrigins.sortedBy { it.activityId }.forEach { writeFitOrigin(it) }
                     }
@@ -228,13 +229,18 @@ object BackupArchive {
         } else emptyList()
         val fitOrigins = if (section != null) {
             require(section == FIT_SECTION)
-            val origins = metadata.readList(limit = musicActivities.size) { readFitOrigin() }
+            val layout = metadata.readInt()
+            val withReason = layout == FIT_REASON_LAYOUT
+            val count = if (withReason) metadata.readInt() else layout
+            require(count in 1..musicActivities.size)
+            val origins = List(count) { metadata.readFitOrigin(withReason) }
             val activities = musicActivities.filter { it.details.source == MusicActivitySource.FIT }
                 .associateBy { it.id }.toMutableMap()
             require(origins.isNotEmpty())
             for (origin in origins) {
                 val details = requireNotNull(activities.remove(origin.activityId)).details
-                origin.requireFits(details.startAt, details.endAt, details.timerDurationMs, details.intervalResolutionMs)
+                origin.requireFits(details.startAt, details.endAt, details.timerDurationMs, details.intervalResolutionMs,
+                    details.intervals.lastOrNull()?.endAt)
             }
             require(origins.mapTo(hashSetOf()) { it.importKey }.size == origins.size)
             origins

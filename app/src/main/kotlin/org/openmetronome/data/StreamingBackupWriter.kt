@@ -144,6 +144,7 @@ internal class StreamingBackupWriter(
         }
         if (counts.fitOrigins > 0) {
             out.writeInt(FIT_SECTION)
+            out.writeInt(FIT_REASON_LAYOUT)
             out.writeInt(counts.fitOrigins)
             rows("fit_activity_origins", FIT_ORIGIN_PROJECTION, "activityId", "activityId,importKey,fingerprint") {
                 out.writeFitOrigin(it.fitOrigin())

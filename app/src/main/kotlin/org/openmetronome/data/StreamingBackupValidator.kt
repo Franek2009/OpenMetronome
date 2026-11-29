@@ -191,11 +191,13 @@ internal class StreamingBackupValidator(private val limits: BackupStreamLimits, 
             }
             if (section != null) {
                 require(section == FIT_SECTION)
-                val origins = count(activities)
-                require(origins > 0)
+                val layout = input.readInt()
+                val withReason = layout == FIT_REASON_LAYOUT
+                val origins = if (withReason) count(activities) else layout
+                require(origins in 1..activities)
                 repeat(origins) {
                     checkActive()
-                    val origin = input.readFitOrigin()
+                    val origin = input.readFitOrigin(withReason)
                     keys.fitOrigin(origin)
                     restore?.fitOrigin(origin)
                 }
@@ -333,7 +335,7 @@ internal class StreamingBackupValidator(private val limits: BackupStreamLimits, 
                 for (table in listOf("presets", "sessions", "samples", "activities", "sample_refs")) {
                     db.execSQL("CREATE TABLE $table (id TEXT NOT NULL PRIMARY KEY) WITHOUT ROWID")
                 }
-                db.execSQL("CREATE TABLE fit_activities (id TEXT NOT NULL PRIMARY KEY, start INTEGER NOT NULL, end INTEGER NOT NULL, timer INTEGER NOT NULL, resolution INTEGER) WITHOUT ROWID")
+                db.execSQL("CREATE TABLE fit_activities (id TEXT NOT NULL PRIMARY KEY, start INTEGER NOT NULL, end INTEGER NOT NULL, timer INTEGER NOT NULL, resolution INTEGER, lastStop INTEGER) WITHOUT ROWID")
                 db.execSQL("CREATE TABLE fit_origins (id TEXT NOT NULL PRIMARY KEY REFERENCES fit_activities(id), importKey TEXT NOT NULL UNIQUE) WITHOUT ROWID")
                 db.execSQL("CREATE TABLE notes (id TEXT NOT NULL PRIMARY KEY REFERENCES activities(id)) WITHOUT ROWID")
                 db.execSQL("CREATE TABLE days (id TEXT NOT NULL REFERENCES sessions(id), day TEXT NOT NULL, PRIMARY KEY(id,day)) WITHOUT ROWID")
@@ -346,7 +348,7 @@ internal class StreamingBackupValidator(private val limits: BackupStreamLimits, 
 
         fun insert(table: String, id: String) = statement("INSERT INTO $table VALUES(?)").run { bindString(1, id); execute() }
         fun fitActivity(value: org.openmetronome.domain.model.MusicActivity) =
-            statement("INSERT INTO fit_activities VALUES(?,?,?,?,?)").run {
+            statement("INSERT INTO fit_activities VALUES(?,?,?,?,?,?)").run {
                 val details = value.details
                 bindString(1, value.id)
                 bindLong(2, details.startAt)
@@ -354,12 +356,15 @@ internal class StreamingBackupValidator(private val limits: BackupStreamLimits, 
                 bindLong(4, details.timerDurationMs)
                 val resolution = details.intervalResolutionMs
                 if (resolution == null) bindNull(5) else bindLong(5, resolution)
+                val lastStop = details.intervals.lastOrNull()?.endAt
+                if (lastStop == null) bindNull(6) else bindLong(6, lastStop)
                 execute()
             }
         fun fitOrigin(origin: FitActivityOrigin) {
-            db.rawQuery("SELECT start,end,timer,resolution FROM fit_activities WHERE id=?", arrayOf(origin.activityId)).use {
+            db.rawQuery("SELECT start,end,timer,resolution,lastStop FROM fit_activities WHERE id=?", arrayOf(origin.activityId)).use {
                 require(it.moveToFirst())
-                origin.requireFits(it.getLong(0), it.getLong(1), it.getLong(2), if (it.isNull(3)) null else it.getLong(3))
+                origin.requireFits(it.getLong(0), it.getLong(1), it.getLong(2), if (it.isNull(3)) null else it.getLong(3),
+                    if (it.isNull(4)) null else it.getLong(4))
             }
             statement("INSERT INTO fit_origins VALUES(?,?)").run {
                 bindString(1, origin.activityId); bindString(2, origin.importKey); execute()

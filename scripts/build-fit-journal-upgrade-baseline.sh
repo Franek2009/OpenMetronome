@@ -7,7 +7,12 @@ mkdir -p "$output"
 output=$(realpath "$output")
 legacy=$(mktemp -d)
 trap 'rm -rf "$legacy"' EXIT
-baseline=64c000b43e2cf72e872d9572cb196723fa56250d
+schema="${2:-5}"
+case "$schema" in
+    5) baseline=64c000b43e2cf72e872d9572cb196723fa56250d ;;
+    6) baseline=f8d63d222fb7e47fde8d7562f4aa268de3178c46 ;;
+    *) exit 2 ;;
+esac
 git -C "$root" archive "$baseline" | tar -x -C "$legacy"
 python3 - "$root" "$legacy" <<'PY'
 from pathlib import Path
@@ -23,6 +28,6 @@ PY
 (
     cd "$legacy"
     ./gradlew --no-daemon :app:assembleProdDebug :app:assembleProdDebugAndroidTest
-    cp app/build/outputs/apk/prod/debug/app-prod-debug.apk "$output/room5.apk"
-    cp app/build/outputs/apk/androidTest/prod/debug/app-prod-debug-androidTest.apk "$output/room5-test.apk"
+    cp app/build/outputs/apk/prod/debug/app-prod-debug.apk "$output/room$schema.apk"
+    cp app/build/outputs/apk/androidTest/prod/debug/app-prod-debug-androidTest.apk "$output/room$schema-test.apk"
 )

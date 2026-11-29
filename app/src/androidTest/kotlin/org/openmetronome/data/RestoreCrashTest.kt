@@ -30,7 +30,7 @@ class RestoreCrashTest {
             details = activity.details.copy(source = MusicActivitySource.FIT, intervalResolutionMs = 1_000))
         val deleted = fit.copy(id = UUID.randomUUID().toString(), deletedAt = 2)
         val origin = FitActivityOrigin(deleted.id, "fit-sha256:v1:${"a".repeat(64)}:0", 1, "b".repeat(64),
-            bpm.toLong(), 35_000, 35_000, 35_000L - bpm, 35_000L - bpm, 1_000, 0, 0)
+            bpm.toLong(), 35_000, 35_000, 35_000L - bpm, 35_000L - bpm, null, 0, 0, summaryReasonCode = 2)
         val musicPreferences = if (bpm == 137) MusicStatisticsPreferences(ZoneId.of("America/Toronto"), 17, null) else null
         val playback = UUID(0, bpm.toLong()).toString()
         val correction = GroupingCorrection(UUID.randomUUID().toString(), 1, GroupingCorrectionKind.FINISH_AFTER, playback)

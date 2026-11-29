@@ -187,11 +187,13 @@ class AppData private constructor(
         else SettingsRepository(context.applicationContext)
     val database = if (testDirectory != null) Room.databaseBuilder(context, PracticeDatabase::class.java,
         File(testDirectory, "practice.db").absolutePath).addMigrations(PracticeDatabase.MIGRATION_1_2, PracticeDatabase.MIGRATION_2_3,
-            PracticeDatabase.MIGRATION_3_4, PracticeDatabase.MIGRATION_4_5, PracticeDatabase.MIGRATION_5_6).build()
+            PracticeDatabase.MIGRATION_3_4, PracticeDatabase.MIGRATION_4_5, PracticeDatabase.MIGRATION_5_6,
+            PracticeDatabase.MIGRATION_6_7).build()
         else if (isolatedTestStorage) Room.inMemoryDatabaseBuilder(context.applicationContext, PracticeDatabase::class.java).build()
         else Room.databaseBuilder(context.applicationContext, PracticeDatabase::class.java, "openmetronome.db")
             .addMigrations(PracticeDatabase.MIGRATION_1_2, PracticeDatabase.MIGRATION_2_3,
-                PracticeDatabase.MIGRATION_3_4, PracticeDatabase.MIGRATION_4_5, PracticeDatabase.MIGRATION_5_6).build()
+                PracticeDatabase.MIGRATION_3_4, PracticeDatabase.MIGRATION_4_5, PracticeDatabase.MIGRATION_5_6,
+                PracticeDatabase.MIGRATION_6_7).build()
     private val sampleDirectory = if (isolatedTestStorage)
         if (testDirectory != null) File(testDirectory, "samples") else File(context.cacheDir, "sample-library-${UUID.randomUUID()}")
         else File(context.filesDir, "custom-samples")

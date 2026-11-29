@@ -16,7 +16,7 @@ internal class DiskRestoreJournal(
 ) {
     private val active get() = legacy.active
     private val root get() = requireNotNull(active.parentFile)
-    private val preparation get() = File(root, "preparing-v3")
+    private val preparation get() = File(root, "preparing-v4")
     private val ready get() = File(active, "ready")
     private val committed get() = File(active, "committed")
     private val reserve get() = File(active, "rollback-reserve")
@@ -36,7 +36,7 @@ internal class DiskRestoreJournal(
     fun preparingAfter() = RestoreDiskSnapshot(File(preparation, "after"))
 
     fun discardPreparation() {
-        for (directory in listOf(preparation, File(root, "preparing-v2"))) {
+        for (directory in listOf(preparation, File(root, "preparing-v2"), File(root, "preparing-v3"))) {
             require(!Files.isSymbolicLink(directory.toPath()))
             if (directory.exists()) {
                 check(directory.isDirectory && directory.deleteRecursively())
@@ -56,7 +56,7 @@ internal class DiskRestoreJournal(
         }
         val manifest = File(preparation, "manifest")
         writeAtomic(manifest) { output ->
-            output.writeUTF(magic(3))
+            output.writeUTF(magic(4))
             output.writeUTF(operation)
             output.writeInt(entries.size)
             for ((name, file) in entries) {
@@ -72,7 +72,7 @@ internal class DiskRestoreJournal(
         allocate(escrow, rollbackBytes)
         FileOutputStream(escrow, true).use { it.fd.sync() }
         syncDirectory(preparation)
-        val marker = Marker(3, operation, hash(manifest))
+        val marker = Marker(4, operation, hash(manifest))
         verify(preparation, marker)
         checkpoint(RestoreCheckpoint.RESERVE_DURABLE)
         writeAtomic(File(preparation, ready.name)) { writeMarker(it, marker) }
@@ -161,6 +161,7 @@ internal class DiskRestoreJournal(
             val version = when (input.readUTF()) {
                 magic(2) -> 2
                 magic(3) -> 3
+                magic(4) -> 4
                 else -> error("Unknown disk restore journal version")
             }
             val operation = input.readUTF()

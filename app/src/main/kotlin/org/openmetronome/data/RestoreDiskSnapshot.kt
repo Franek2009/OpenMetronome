@@ -13,7 +13,7 @@ import org.openmetronome.domain.audio.SamplePcm
  * Private journal row storage. The table/column projections are part of the
  * journal protocol and must remain readable after a live Room migration.
  */
-internal class RestoreDiskSnapshot(val directory: File, private val version: Int = 3) {
+internal class RestoreDiskSnapshot(val directory: File, private val version: Int = 4) {
     private val tables get() = tablesFor(version)
     private val records = File(directory, "records.db")
     val preferences = File(directory, "preferences.pb")
@@ -144,9 +144,9 @@ internal class RestoreDiskSnapshot(val directory: File, private val version: Int
         }
 
         override fun fitOrigin(value: FitActivityOrigin) = with(value) {
-            check(version == 3)
-            insert(Table.FIT_ORIGINS, activityId, importKey, fingerprintVersion, fingerprint, originalStartAt,
-                originalEndAt, reportedEndAt, reportedElapsedMs, reportedTimerMs, originalResolutionMs, sport, subSport)
+            check(version == 4)
+            insert(Table.FIT_ORIGINS_WITH_REASON, activityId, importKey, fingerprintVersion, fingerprint, originalStartAt,
+                originalEndAt, reportedEndAt, reportedElapsedMs, reportedTimerMs, originalResolutionMs, sport, subSport, summaryReasonCode)
         }
 
         override fun correction(value: GroupingCorrection) = with(value) {
@@ -156,8 +156,9 @@ internal class RestoreDiskSnapshot(val directory: File, private val version: Int
 
     private companion object {
         fun tablesFor(version: Int) = when (version) {
-            2 -> Table.entries.dropLast(1)
-            3 -> Table.entries
+            2 -> Table.entries.dropLast(2)
+            3 -> Table.entries.dropLast(1)
+            4 -> Table.entries.dropLast(2) + Table.FIT_ORIGINS_WITH_REASON
             else -> error("Unknown restore snapshot version")
         }
     }
@@ -170,7 +171,8 @@ internal class RestoreDiskSnapshot(val directory: File, private val version: Int
         ACTIVITIES("music_activities", "id TEXT,kind TEXT,source TEXT,startAt INTEGER,endAt INTEGER,zoneId TEXT,timerDurationMs INTEGER,intervalResolutionMs INTEGER,instrument TEXT,note TEXT,createdAt INTEGER,updatedAt INTEGER,deletedAt INTEGER"),
         INTERVALS("music_activity_intervals", "activityId TEXT,startAt INTEGER,endAt INTEGER"),
         CORRECTIONS("grouping_corrections", "id TEXT,sequenceNumber INTEGER,kind TEXT,playbackId TEXT,otherPlaybackId TEXT,deletedAt INTEGER"),
-        FIT_ORIGINS("fit_activity_origins", "activityId TEXT,importKey TEXT,fingerprintVersion INTEGER,fingerprint TEXT,originalStartAt INTEGER,originalEndAt INTEGER,reportedEndAt INTEGER,reportedElapsedMs INTEGER,reportedTimerMs INTEGER,originalResolutionMs INTEGER,sport INTEGER,subSport INTEGER");
+        FIT_ORIGINS("fit_activity_origins", "activityId TEXT,importKey TEXT,fingerprintVersion INTEGER,fingerprint TEXT,originalStartAt INTEGER,originalEndAt INTEGER,reportedEndAt INTEGER,reportedElapsedMs INTEGER,reportedTimerMs INTEGER,originalResolutionMs INTEGER,sport INTEGER,subSport INTEGER"),
+        FIT_ORIGINS_WITH_REASON("fit_activity_origins", FIT_ORIGINS.definition + ",summaryReasonCode INTEGER");
 
         val columns = definition.split(',').map { it.substringBefore(' ') }
         private val projection = columns.joinToString(",")

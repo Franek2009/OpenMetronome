@@ -70,20 +70,29 @@ class StreamingBackupValidatorTest {
         }
         val origin = FitActivityOrigin(first.id, "fit-sha256:v1:${"a".repeat(64)}:0", 1, "b".repeat(64),
             details.startAt, details.endAt, null, 4_000, 3_001, null, null, null)
-        fun withOrigins(vararg origins: FitActivityOrigin): ByteArray {
+        fun withOrigins(vararg origins: FitActivityOrigin, legacy: Boolean = false): ByteArray {
             val full = ByteArrayOutputStream()
             DataOutputStream(full).use {
                 it.write(metadata)
                 it.writeInt(0)
                 it.writeInt(FIT_SECTION)
+                if (!legacy) it.writeInt(FIT_REASON_LAYOUT)
                 it.writeInt(origins.size)
-                for (origin in origins) it.writeFitOrigin(origin)
+                for (origin in origins) {
+                    val row = ByteArrayOutputStream()
+                    DataOutputStream(row).use { record -> record.writeFitOrigin(origin) }
+                    val bytes = row.toByteArray()
+                    it.write(bytes, 0, bytes.size - if (legacy) 4 else 0)
+                }
             }
             return zip(full.toByteArray())
         }
         validate(root, withOrigins(origin))
+        val old = withOrigins(origin, legacy = true)
+        validate(root, old)
+        assertNull(BackupArchive.read(old.inputStream()).fitOrigins.single().summaryReasonCode)
         for (bad in listOf(
-            withOrigins(origin.copy(originalStartAt = 9_999)),
+            withOrigins(origin.copy(originalStartAt = 9_999, reportedElapsedMs = 4_001)),
             withOrigins(origin.copy(activityId = UUID(0, 3).toString())),
             withOrigins(origin, origin.copy(activityId = second.id)),
         )) {

@@ -106,10 +106,12 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
-      - name: Build Room 5 APK and active-journal upgrade fixture
-        run: bash scripts/build-fit-journal-upgrade-baseline.sh fit-journal-baseline
+      - name: Build Room 5 and 6 APKs and active-journal upgrade fixtures
+        run: |
+          bash scripts/build-fit-journal-upgrade-baseline.sh fit-journal-baseline 5
+          bash scripts/build-fit-journal-upgrade-baseline.sh fit-journal-baseline 6
 
-      - name: Upload Room 5 upgrade fixture APKs
+      - name: Upload Room 5 and 6 upgrade fixture APKs
         uses: actions/upload-artifact@v4
         with:
           name: fit-journal-baseline
@@ -191,7 +193,8 @@ jobs:
             ANDROID_SERIAL=emulator-5554 bash scripts/quiet-emulator.sh prod
             ANDROID_SERIAL=emulator-5554 bash scripts/quiet-emulator.sh dev
             ANDROID_SERIAL=emulator-5554 bash scripts/verify-variant-isolation.sh isolation-baseline/OpenMetronome-1.0.0.apk
-            ANDROID_SERIAL=emulator-5554 bash scripts/verify-fit-journal-upgrade.sh fit-journal-baseline quiet-apks/prod/debug/app-prod-debug.apk
+            ANDROID_SERIAL=emulator-5554 bash scripts/verify-fit-journal-upgrade.sh fit-journal-baseline quiet-apks/prod/debug/app-prod-debug.apk 5
+            ANDROID_SERIAL=emulator-5554 bash scripts/verify-fit-journal-upgrade.sh fit-journal-baseline quiet-apks/prod/debug/app-prod-debug.apk 6
       - uses: actions/upload-artifact@v4
         if: always()
         with:

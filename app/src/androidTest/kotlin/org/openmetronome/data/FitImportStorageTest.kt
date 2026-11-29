@@ -58,6 +58,31 @@ class FitImportStorageTest {
         }
     }
 
+    @Test fun room6OriginsSurviveTheAdditiveMigrationWithoutAnInventedReason() {
+        val name = "fit-room6-${UUID.randomUUID()}.db"
+        try {
+            migration.createDatabase(name, 6).use {
+                it.execSQL("""
+                    INSERT INTO music_activities VALUES
+                    ('old','LESSON','FIT',10000,14000,'UTC',3001,NULL,NULL,NULL,1,2,2)
+                """.trimIndent())
+                it.execSQL("""
+                    INSERT INTO fit_activity_origins VALUES
+                    ('old','historical-key',1,'old-fingerprint',10000,14000,NULL,4000,3001,NULL,NULL,NULL)
+                """.trimIndent())
+            }
+            migration.runMigrationsAndValidate(name, 7, true, PracticeDatabase.MIGRATION_6_7).use {
+                it.query("SELECT importKey,summaryReasonCode FROM fit_activity_origins").use { rows ->
+                    assertTrue(rows.moveToFirst())
+                    assertEquals("historical-key", rows.getString(0))
+                    assertTrue(rows.isNull(1))
+                }
+            }
+        } finally {
+            context.deleteDatabase(name)
+        }
+    }
+
     @Test fun importRejectsStalePreviewAndDuplicateWithinBatch(): Unit = runBlocking {
         withData { data ->
             val original = FitImportCandidate("a".repeat(64), complete)
@@ -102,11 +127,16 @@ class FitImportStorageTest {
             val archive = BackupArchive.read(bytes.toByteArray().inputStream())
             val origin = archive.fitOrigins.single()
             assertNull(origin.originalResolutionMs)
+            assertEquals(2, origin.summaryReasonCode)
             assertEquals(3_001L, origin.reportedTimerMs)
             assertEquals(id, origin.activityId)
             assertNotNull(archive.musicActivities.single().deletedAt)
             data.importBackup({ bytes.toByteArray().inputStream() }) {}
             data.awaitBackup()
+            val roundTrip = ByteArrayOutputStream()
+            data.exportBackup { roundTrip }
+            data.awaitBackup()
+            assertEquals(origin, BackupArchive.read(roundTrip.toByteArray().inputStream()).fitOrigins.single())
             val deleted = data.previewFitImport(candidates).single()
             assertEquals(id, deleted.exact?.activityId)
             assertNotNull(deleted.exact?.deletedAt)
@@ -185,6 +215,29 @@ class FitImportStorageTest {
             assertTrue(data.database.musicActivities().all().isEmpty())
             data.backupExportPhase = {}
             assertEquals(1, data.commitFitImport(batch, selection).size)
+        }
+    }
+
+    @Test fun legacyFitTombstoneChangesThePreviewWithoutAnInventedIdentity(): Unit = runBlocking {
+        withData { data ->
+            val id = UUID.randomUUID().toString()
+            val details = org.openmetronome.domain.model.MusicActivityDetails(
+                MusicActivityKind.LESSON, org.openmetronome.domain.model.MusicActivitySource.FIT,
+                10_000, 14_000, "UTC", 3_001, null, emptyList())
+            data.database.musicActivities().insert(org.openmetronome.domain.model.MusicActivity(id, details, 1, 1))
+            val batch = listOf(FitImportCandidate("a".repeat(64), complete))
+            val before = data.previewFitImport(batch).single()
+            assertFalse(before.selectedByDefault)
+            assertEquals(id, before.possible.single().activityId)
+            assertNull(before.possible.single().importKey)
+            data.deleteMusicActivity(id)
+            data.awaitWrites()
+            assertTrue(runCatching {
+                data.commitFitImport(batch, listOf(FitImportSelection(0, before, description, confirmPossible = true)))
+            }.exceptionOrNull() is FitImportConflict)
+            val after = data.previewFitImport(batch).single()
+            assertNotNull(after.possible.single().deletedAt)
+            assertNull(after.exact)
         }
     }
 

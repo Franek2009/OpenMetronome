@@ -12,7 +12,7 @@ import org.openmetronome.domain.model.MusicActivitySource
 
 internal data class StoredFitMatch(
     val activityId: String,
-    val importKey: String,
+    val importKey: String?,
     val deletedAt: Long?,
     val updatedAt: Long,
 )
@@ -36,7 +36,14 @@ internal interface FitOriginDao {
           OR (origin.originalStartAt BETWEEN :start - 1000 AND :start + 1000
               AND origin.reportedElapsedMs BETWEEN :elapsed - 1000 AND :elapsed + 1000
               AND origin.reportedTimerMs BETWEEN :timer - 1000 AND :timer + 1000)
-        ORDER BY origin.importKey
+        UNION ALL
+        SELECT activity.id AS activityId, NULL AS importKey, activity.deletedAt, activity.updatedAt
+        FROM music_activities AS activity LEFT JOIN fit_activity_origins AS origin ON activity.id = origin.activityId
+        WHERE activity.source = 'FIT' AND origin.activityId IS NULL
+          AND activity.startAt BETWEEN :start - 1000 AND :start + 1000
+          AND activity.endAt - activity.startAt BETWEEN :elapsed - 1000 AND :elapsed + 1000
+          AND activity.timerDurationMs BETWEEN :timer - 1000 AND :timer + 1000
+        ORDER BY importKey, activityId
     """)
     suspend fun possible(fingerprint: String, start: Long, elapsed: Long, timer: Long): List<StoredFitMatch>
 }
@@ -146,7 +153,8 @@ internal class FitImportRepository(private val origins: FitOriginDao, private va
                     identity.intervalResolutionMs, intervals, description.instrument, description.note), now, now))
                 origins.insert(FitActivityOrigin(id, identity.key, 1, identity.fingerprint, summary.startAt, summary.endAt,
                     summary.reportedEndAt, summary.reportedElapsedMs, summary.reportedTimerMs,
-                    identity.intervalResolutionMs, summary.sport, summary.subSport).also { it.validate() })
+                    identity.intervalResolutionMs, summary.sport, summary.subSport,
+                    (candidate.session as? FitSession.SummaryOnly)?.reason?.fitSummaryCode()).also { it.validate() })
                 id
             }
         }
