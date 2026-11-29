@@ -552,6 +552,70 @@ class SilentFeaturesTest {
         captureUi("music-settings")
     }
 
+    @Test fun fitImportKeepsThePreviewSnapshotThroughRecreationAndSavesOnce() {
+        val assets = InstrumentationRegistry.getInstrumentation().context.assets
+        val fitModel = ViewModelProvider(compose.activity)[FitImportViewModel::class.java]
+        val bytes = assets.open("continuous.fit").use { it.readBytes() }
+        val summaryOnly = assets.open("summary-only.fit").use { it.readBytes() }
+        var mutableFile = bytes
+        val opens = java.util.concurrent.atomic.AtomicInteger()
+        page("Statystyki")
+        compose.onNodeWithText("Cała aktywność").performClick()
+        compose.onNodeWithText("Historia").performClick()
+        compose.onNodeWithText("Importuj FIT").performScrollTo().assertIsDisplayed()
+        compose.runOnIdle {
+            fitModel.load(data, listOf(
+                FitInput("continuity.fit") { opens.incrementAndGet(); mutableFile.inputStream() },
+                FitInput("summary.fit") { summaryOnly.inputStream() },
+                FitInput("broken.fit") { byteArrayOf(0).inputStream() },
+            ))
+        }
+        compose.waitUntil(10000) { fitModel.screen.value is FitImportScreen.Preview }
+        val preview = fitModel.screen.value as FitImportScreen.Preview
+        assertEquals(2, preview.rows.size)
+        assertEquals(1, preview.issues.size)
+        assertTrue(preview.rows[1].match.summaryOnly)
+        assertFalse(preview.rows[1].selected)
+        compose.onNodeWithText("Podgląd importu FIT").assertIsDisplayed()
+        captureUi("fit-preview")
+        compose.runOnIdle {
+            fitModel.update(preview.revision, 0) { it.copy(selected = true, confirmPossible = true) }
+            fitModel.applyDescription(preview.revision, MusicActivityKind.LESSON, "Skrzypce")
+            fitModel.update(preview.revision, 1) { it.copy(selected = true, confirmPossible = true, confirmSummary = true) }
+        }
+        val interval = (preview.rows[0].session as org.openmetronome.domain.fit.FitSession.Complete).intervals.first()
+        val duration = interval.endAt - interval.startAt
+        val playbackDay = java.time.Instant.ofEpochMilli(interval.startAt).atZone(java.time.ZoneOffset.UTC).toLocalDate()
+        runBlocking(Dispatchers.IO) {
+            data.dao.checkpoint(PracticeSession("fit-overlap", interval.startAt, interval.endAt, duration, true, false,
+                "UTC", ConfigCodec.encode(MetronomeConfig())), listOf(PracticeDay("fit-overlap", playbackDay.toString(), duration)))
+        }
+        mutableFile = summaryOnly
+        compose.activityRule.scenario.recreate()
+        compose.waitUntil(10000) { compose.onAllNodesWithText("Zapisz (2)").fetchSemanticsNodes().size == 1 }
+        compose.onNodeWithText("Zapisz (2)").assertIsEnabled().performClick()
+        compose.runOnIdle { fitModel.commit(data, preview.revision) }
+        compose.waitUntil(10000) { fitModel.screen.value is FitImportScreen.Saved }
+        captureUi("fit-saved")
+        val imported = runBlocking { data.musicActivities.first() }
+        assertEquals(2, imported.size)
+        assertEquals(1, opens.get())
+        assertEquals("Skrzypce", imported.single { it.details.intervals.isNotEmpty() }.details.instrument)
+        assertNull(imported.single { it.details.intervals.isEmpty() }.details.instrument)
+        val stats = runBlocking {
+            kotlinx.coroutines.withTimeout(10_000) {
+                data.observeMusicStatistics(kotlinx.coroutines.flow.flowOf(java.time.Instant.now()))
+                    .first { it is MusicStatisticsState.Ready } as MusicStatisticsState.Ready
+            }
+        }
+        val active = imported.single { it.details.intervals.isNotEmpty() }.details.intervals
+        assertEquals(active.sumOf { it.endAt - it.startAt }, stats.summary.totalMs)
+        compose.onNodeWithText("Gotowe").performClick()
+        compose.runOnIdle { fitModel.load(data, List(21) { FitInput("too many") { null } }) }
+        compose.onNodeWithText("Wybierz maksymalnie 20 plików FIT.").assertIsDisplayed()
+        captureUi("fit-error")
+    }
+
     @Test fun widgetLinksCanNavigateRepeatedlyWithoutChangingConfiguration() {
         val scenarioIntent = Intent(compose.activity.intent)
         openFromWidget(scenarioIntent, statistics = true)

@@ -27,7 +27,7 @@ import org.openmetronome.data.*
 import org.openmetronome.domain.model.*
 import org.openmetronome.widget.WidgetShortcut
 
-private fun MusicActivityKind.label() = when (this) {
+internal fun MusicActivityKind.label() = when (this) {
     MusicActivityKind.LESSON -> "Lekcja"
     MusicActivityKind.INDIVIDUAL_PRACTICE -> "Ćwiczenie indywidualne"
     MusicActivityKind.ENSEMBLE_REHEARSAL -> "Próba zespołowa"
@@ -36,7 +36,7 @@ private fun MusicActivityKind.label() = when (this) {
 }
 
 private val historyDateFormat = DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm")
-private fun historyDate(timestamp: Long, zone: ZoneId): String =
+internal fun historyDate(timestamp: Long, zone: ZoneId): String =
     historyDateFormat.format(Instant.ofEpochMilli(timestamp).atZone(zone))
 
 @Composable
@@ -53,6 +53,7 @@ internal fun MusicActivityHistory(data: AppData) {
     var deletingId by rememberSaveable { mutableStateOf<String?>(null) }
     val editing = activities.firstOrNull { it.id == editingId }
     OutlinedButton({ adding = true }) { Text("+ Dodaj aktywność") }
+    FitImportEntry(data)
     when {
         result == null -> Text("Wczytywanie aktywności…")
         result?.isFailure == true -> TextButton({ retry++ }) { Text("Ponów odczyt aktywności") }
@@ -65,6 +66,9 @@ internal fun MusicActivityHistory(data: AppData) {
                 Text(activity.details.kind.label(), style = MaterialTheme.typography.titleMedium)
                 Text(historyDate(activity.details.startAt, ZoneId.of(activity.details.zoneId)))
                 Text(dailyPracticeDuration(activity.details.timerDurationMs))
+                if (activity.details.source == MusicActivitySource.FIT && activity.details.intervals.isEmpty()) {
+                    Text("Podsumowanie FIT • poza łącznym czasem ćwiczeń")
+                }
                 activity.details.instrument?.let { Text(it) }
                 activity.details.note?.let { Text(it) }
                 Row {

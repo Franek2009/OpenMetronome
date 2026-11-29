@@ -71,6 +71,8 @@ android {
         }
     }
 
+    sourceSets.getByName("androidTest").assets.srcDir("src/test/resources/fit")
+
     buildFeatures {
         compose = true
         buildConfig = true
