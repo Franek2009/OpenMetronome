@@ -252,7 +252,7 @@ internal fun GroupingPreviewDialog(preview: PracticeGroupingPreview, close: () -
 }
 
 @Composable
-internal fun GroupedHistory(data: AppData, sessions: List<PracticeSession>, includeMusic: Boolean,
+internal fun GroupedHistory(data: AppData, sessions: List<PracticeSession>,
     grouping: Result<PracticeGroupingSummary>?, retryGrouping: () -> Unit) {
     var expanded by rememberSaveable { mutableStateOf<String?>(null) }
     var preview by remember { mutableStateOf<PracticeGroupingPreview?>(null) }
@@ -266,7 +266,6 @@ internal fun GroupedHistory(data: AppData, sessions: List<PracticeSession>, incl
     }
     if (grouping == null) Text("Wczytywanie sesji…")
     if (grouping?.isFailure == true) TextButton(retryGrouping) { Text("Ponów odczyt sesji") }
-    if (includeMusic) MusicActivityHistory(data)
     val groups = grouping?.getOrNull()?.groups.orEmpty()
     LazyColumn(Modifier.fillMaxWidth().heightIn(max = 420.dp)) {
       items(groups.size, key = { groups[groups.lastIndex - it].playbackIds.first() }) { reverseIndex ->

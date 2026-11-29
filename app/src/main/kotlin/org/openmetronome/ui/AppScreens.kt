@@ -415,7 +415,10 @@ private fun StatisticsScreen(data: AppData, model: MetronomeViewModel,
             } }
         }
         }
-        if (history is StatisticsHistory.Ready && statisticsPage == 1) GroupedHistory(data, sessions, musicScope, groupingState, retryGrouping)
+        if (statisticsPage == 1) {
+            if (musicScope) MusicActivityHistory(data)
+            if (history is StatisticsHistory.Ready) GroupedHistory(data, sessions, groupingState, retryGrouping)
+        }
         if (!musicScope && analytics != null && statisticsPage == 2) PracticeAnalysisPanel(analytics)
         if (!musicScope && history is StatisticsHistory.Ready && sessions.isEmpty()) Text("Rozpocznij ćwiczenie, aby zapisać pierwszą sesję.")
         HorizontalDivider(Modifier.padding(vertical = 4.dp))
