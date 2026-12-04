@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import java.io.InputStream
 import java.time.ZoneId
+import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
@@ -64,13 +65,17 @@ internal class FitImportViewModel : ViewModel() {
     private var batch: Parsed? = null
     private var revision = 0L
     private var work: kotlinx.coroutines.Job? = null
-    private var inputCancellation: List<() -> Unit> = emptyList()
-    private val activeStream = java.util.concurrent.atomic.AtomicReference<InputStream?>(null)
+    private class InputRead(val cancellations: List<() -> Unit>) {
+        val stream = AtomicReference<InputStream?>(null)
+    }
+
+    private var inputRead: InputRead? = null
 
     private fun cancelInputs() {
-        inputCancellation.forEach { it() }
-        inputCancellation = emptyList()
-        val stream = activeStream.getAndSet(null)
+        val read = inputRead ?: return
+        inputRead = null
+        read.cancellations.forEach { it() }
+        val stream = read.stream.getAndSet(null)
         if (stream != null) kotlinx.coroutines.CoroutineScope(Dispatchers.IO).launch {
             runCatching { stream.close() }
         }
@@ -80,7 +85,6 @@ internal class FitImportViewModel : ViewModel() {
         if (inputs.isEmpty() || (screen.value as? FitImportScreen.Preview)?.saving == true) return
         work?.cancel()
         cancelInputs()
-        inputCancellation = inputs.map { it.cancel }
         batch = null
         mutableScreen.value = FitImportScreen.Loading
         val request = ++revision
@@ -89,6 +93,8 @@ internal class FitImportViewModel : ViewModel() {
             mutableScreen.value = FitImportScreen.Failed("Wybierz maksymalnie ${limits.files} plików FIT.")
             return
         }
+        val read = InputRead(inputs.map { it.cancel })
+        inputRead = read
         val zone = ZoneId.systemDefault().id
         work = viewModelScope.launch {
             try {
@@ -105,12 +111,13 @@ internal class FitImportViewModel : ViewModel() {
                         // Bound retained interval data independently of input bytes.
                         try {
                             val stream = requireNotNull(input.open())
-                            activeStream.set(stream)
+                            read.stream.set(stream)
                             val file = try {
                                 ensureActive()
-                                stream.use { FitActivityReader.read(it, budget) { ensureActive() } }
+                                FitActivityReader.read(stream, budget) { ensureActive() }
                             } finally {
-                                activeStream.compareAndSet(stream, null)
+                                // Cancellation can take ownership of closing this stream while read() is blocked.
+                                if (read.stream.compareAndSet(stream, null)) stream.close()
                             }
                             val addedIntervals = file.sessions.sumOf { (it as? FitSession.Complete)?.intervals?.size ?: 0 }
                             if (addedIntervals > limits.timerEventsPerFile - intervals) {
@@ -133,7 +140,7 @@ internal class FitImportViewModel : ViewModel() {
                     }
                     Parsed(candidates.toList(), names.toList(), issues.toList())
                 }
-                inputCancellation = emptyList()
+                if (inputRead === read) inputRead = null
                 val matches = data.previewFitImport(parsed.candidates)
                 if (request != revision) return@launch
                 batch = parsed

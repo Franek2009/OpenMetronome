@@ -714,6 +714,65 @@ class SilentFeaturesTest {
         assertTrue(runBlocking { data.musicActivities.first().isEmpty() })
     }
 
+    @Test fun lateFitOpenClosesItsStreamWithoutLosingTheReplacementStream() {
+        val fitModel = ViewModelProvider(compose.activity)[FitImportViewModel::class.java]
+        val opening = java.util.concurrent.CountDownLatch(1)
+        val returnLateStream = java.util.concurrent.CountDownLatch(1)
+        val lateStreamClosed = java.util.concurrent.CountDownLatch(1)
+        val replacementReading = java.util.concurrent.CountDownLatch(1)
+        val replacementClosed = java.util.concurrent.CountDownLatch(1)
+        val releaseReplacement = java.util.concurrent.CountDownLatch(1)
+        val lateReads = java.util.concurrent.atomic.AtomicInteger()
+        val lateStream = object : java.io.InputStream() {
+            override fun read(): Int {
+                lateReads.incrementAndGet()
+                return -1
+            }
+            override fun close() { lateStreamClosed.countDown() }
+        }
+        val replacementStream = object : java.io.InputStream() {
+            override fun read(): Int {
+                replacementReading.countDown()
+                releaseReplacement.await()
+                return -1
+            }
+            override fun close() {
+                replacementClosed.countDown()
+                releaseReplacement.countDown()
+            }
+        }
+        try {
+            compose.runOnIdle {
+                fitModel.load(data, listOf(FitInput("late.fit") {
+                    opening.countDown()
+                    check(returnLateStream.await(15, java.util.concurrent.TimeUnit.SECONDS))
+                    lateStream
+                }))
+            }
+            assertTrue("The first provider is still in open()", opening.await(5, java.util.concurrent.TimeUnit.SECONDS))
+            compose.runOnIdle {
+                fitModel.load(data, listOf(FitInput("replacement.fit") { replacementStream }))
+            }
+            assertTrue("The replacement is reading", replacementReading.await(5, java.util.concurrent.TimeUnit.SECONDS))
+            returnLateStream.countDown()
+            assertTrue("A stream returned after cancellation must close",
+                lateStreamClosed.await(5, java.util.concurrent.TimeUnit.SECONDS))
+            assertEquals(0, lateReads.get())
+            assertEquals(1L, replacementClosed.count)
+            assertEquals(FitImportScreen.Loading, fitModel.screen.value)
+
+            compose.runOnIdle { fitModel.close() }
+            assertTrue("Cancelling the replacement must close its own stream",
+                replacementClosed.await(5, java.util.concurrent.TimeUnit.SECONDS))
+            assertEquals(FitImportScreen.Closed, fitModel.screen.value)
+            assertTrue(runBlocking { data.musicActivities.first().isEmpty() })
+        } finally {
+            compose.runOnIdle { fitModel.close() }
+            returnLateStream.countDown()
+            releaseReplacement.countDown()
+        }
+    }
+
     @Test fun fitPickerCanBeOpenedAndCancelledWithoutSaving() {
         page("Statystyki")
         compose.onNodeWithText("Cała aktywność").performClick()

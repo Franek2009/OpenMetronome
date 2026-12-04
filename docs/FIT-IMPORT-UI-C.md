@@ -11,7 +11,9 @@ Zapis używa tej samej sparsowanej partii i zaakceptowanych wyników deduplikacj
 Testy CI używają syntetycznych plików. Zrzuty podglądu, błędu i wyniku zapisu są zbierane przez ciche testy na API 35 przy jasnym i ciemnym ustawieniu systemu. Ekran używa palety OpenMetronome, która jest ciemna w obu przypadkach.
 
 
-Ekran historii umożliwia edycję opisu wpisów FIT oraz uzupełnienie podsumowania o ręcznie wskazane przedziały. Ich suma musi odpowiadać raportowanemu czasowi w granicach rozdzielczości. Podgląd prezentuje raportowane czasy i sumę odtworzonych przedziałów. Przerwanie odczytu przekazuje dostawcy SAF sygnał anulowania i próbuje zamknąć strumień w tle. Zachowanie zablokowanego dostawcy zależy od jego implementacji.
+Ekran historii umożliwia edycję opisu wpisów FIT oraz uzupełnienie podsumowania o ręcznie wskazane przedziały. Ich suma musi odpowiadać raportowanemu czasowi w granicach rozdzielczości. Podgląd prezentuje raportowane czasy i sumę odtworzonych przedziałów. Przerwanie odczytu przekazuje dostawcy SAF sygnał anulowania i próbuje zamknąć strumień w tle. Zachowanie zablokowanego dostawcy zależy od jego implementacji. Każdy odczyt ma własną referencję do strumienia. Jeśli dostawca zwróci strumień dopiero po anulowaniu, aplikacja zamknie go bez parsowania i bez wpływu na kolejny import.
 
 
 Automatyczne testy obejmują anulowanie systemowego selektora oraz wynik wieloplikowy dostarczony przez monitor instrumentacji z URI prawdziwego testowego DocumentsProvider. Ten drugi scenariusz sprawdza obsługę zwróconych URI i odczyt dostawcy. Nie stanowi automatycznego potwierdzenia zaznaczania wielu pozycji w interfejsie DocumentsUI. Błąd oraz blokada odczytu są symulowane przez testowy strumień.
+
+Do odbioru pozostają ręczny wybór strefy czasowej oraz próby fizyczne w DocumentsUI, w tym zaznaczanie wielu dokumentów, anulowanie i reakcja na błędy lub blokadę dostawcy.
