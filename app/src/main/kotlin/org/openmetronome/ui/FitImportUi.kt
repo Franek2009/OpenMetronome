@@ -153,7 +153,11 @@ private fun FitCandidateCard(
                     }
                     TextButton({ showMatches = !showMatches }) { Text(if (showMatches) "Ukryj dopasowania" else "Pokaż dopasowania") }
                     matches.forEach { match ->
-                        Text("${match.kind} · ${historyDate(match.startAt, ZoneId.of(match.zoneId))} · ${dailyPracticeDuration(match.timerDurationMs)}${if (match.deletedAt != null) " · usunięta" else ""}")
+                        val category = MusicActivityKind.valueOf(match.kind).label()
+                        val date = historyDate(match.startAt, ZoneId.of(match.zoneId))
+                        val duration = dailyPracticeDuration(match.timerDurationMs)
+                        val deleted = if (match.deletedAt != null) " · usunięta" else ""
+                        Text("$category · $date · $duration$deleted")
                     }
                     val deleted = row.match.possible.count { it.deletedAt != null }
                     Text("W historii: ${row.match.possible.size} · usunięte: $deleted")

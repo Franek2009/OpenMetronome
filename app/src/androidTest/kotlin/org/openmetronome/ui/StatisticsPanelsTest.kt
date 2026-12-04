@@ -1,7 +1,16 @@
 package org.openmetronome.ui
 
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.width
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
@@ -39,5 +48,32 @@ class StatisticsPanelsTest {
         sessionInput.performTextReplacement("30")
         compose.onNodeWithText("Zastosuj progi").performClick()
         compose.runOnIdle { assertEquals(StatisticsPreferences(30, 5), applied) }
+    }
+
+    @Test fun narrowSummaryCardsKeepNumbersWithTheirUnitsAtNormalAndLargeFontSizes() {
+        compose.setContent {
+            OpenMetronomeTheme {
+                Column {
+                    for (scale in listOf(1f, 1.5f)) {
+                        CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, scale)) {
+                            val duration = if (scale == 1f) 197_000L else 2_399_000L
+                            DurationSummaryCard("Łącznie", duration, Modifier.width(135.dp))
+                        }
+                    }
+                }
+            }
+        }
+        listOf("3 min 17 s", "39 min 59 s").forEach { expected ->
+            val layouts = mutableListOf<TextLayoutResult>()
+            val matcher = hasText(expected) or hasText(expected.replace(Regex("(?<=\\d) "), "\u00A0"))
+            compose.onNode(matcher, useUnmergedTree = true)
+                .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+            val layout = layouts.single()
+            assertFalse("Text overflows: $expected", layout.hasVisualOverflow)
+            for (quantity in Regex("\\d+ \\p{L}+").findAll(expected)) {
+                assertEquals("Split quantity: ${quantity.value} in $expected",
+                    layout.getLineForOffset(quantity.range.first), layout.getLineForOffset(quantity.range.last))
+            }
+        }
     }
 }

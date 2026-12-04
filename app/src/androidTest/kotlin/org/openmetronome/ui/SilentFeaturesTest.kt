@@ -863,6 +863,48 @@ class SilentFeaturesTest {
             MusicActivityInterval(start + 60_000, start + 90_000)), updated.details.intervals)
     }
 
+    @Test fun fitMatchDetailsShowAllCategoryLabels() {
+        val assets = InstrumentationRegistry.getInstrumentation().context.assets
+        val bytes = assets.open("continuous.fit").use { it.readBytes() }
+        val fit = org.openmetronome.domain.fit.FitActivityReader.read(bytes.inputStream())
+        val summary = (fit.sessions.single() as org.openmetronome.domain.fit.FitSession.Complete).summary
+        val labels = mapOf(
+            MusicActivityKind.LESSON to "Lekcja",
+            MusicActivityKind.INDIVIDUAL_PRACTICE to "Ćwiczenie indywidualne",
+            MusicActivityKind.ENSEMBLE_REHEARSAL to "Próba zespołowa",
+            MusicActivityKind.CONCERT to "Koncert",
+            MusicActivityKind.OTHER to "Inne",
+        )
+        assertEquals(MusicActivityKind.entries.toSet(), labels.keys)
+        runBlocking(Dispatchers.IO) {
+            for (kind in labels.keys) {
+                data.saveMusicActivity(MusicActivityDetails(
+                    kind = kind, source = MusicActivitySource.FIT, startAt = summary.startAt,
+                    endAt = summary.startAt + summary.reportedElapsedMs, zoneId = "UTC",
+                    timerDurationMs = summary.reportedTimerMs, intervalResolutionMs = null,
+                    intervals = emptyList(), instrument = "Kontrabas",
+                ))
+            }
+        }
+        val fitModel = ViewModelProvider(compose.activity)[FitImportViewModel::class.java]
+        page("Statystyki")
+        compose.onNodeWithText("Cała aktywność").performClick()
+        compose.onNodeWithText("Historia").performClick()
+        compose.onNodeWithText("Importuj FIT").performScrollTo().assertIsDisplayed()
+        compose.runOnIdle { fitModel.load(data, listOf(FitInput("possible.fit") { bytes.inputStream() })) }
+        val showMatches = hasText("Pokaż dopasowania")
+        compose.waitUntil(10000) { compose.onAllNodes(showMatches).fetchSemanticsNodes().size == 1 }
+        compose.onNode(showMatches).performScrollTo().performClick()
+        val matchedDate = " · ${historyDate(summary.startAt, java.time.ZoneOffset.UTC)} · "
+        compose.waitUntil(10000) {
+            compose.onAllNodesWithText(matchedDate, substring = true).fetchSemanticsNodes().size == labels.size
+        }
+        for ((kind, label) in labels) {
+            compose.onNodeWithText("$label · ", substring = true).assertExists()
+            compose.onNodeWithText("${kind.name} · ", substring = true).assertDoesNotExist()
+        }
+    }
+
     @Test fun fitImportRefreshesConflictingPreviewAndRejectsStaleConfirmation() {
         val assets = InstrumentationRegistry.getInstrumentation().context.assets
         val fitModel = ViewModelProvider(compose.activity)[FitImportViewModel::class.java]
