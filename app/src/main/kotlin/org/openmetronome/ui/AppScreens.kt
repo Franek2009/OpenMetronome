@@ -299,11 +299,6 @@ private fun StatisticsScreen(data: AppData, model: MetronomeViewModel,
     val days = analytics?.days ?: emptyList()
     val weeks = remember(days) { days.groupBy { LocalDate.parse(it.date).with(java.time.temporal.TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY)) }
         .mapValues { (_, entries) -> entries.sumOf { it.durationMs } }.toSortedMap(compareByDescending { it }) }
-    fun duration(ms: Long): String = when {
-        ms >= 3_600_000 -> "${ms / 3_600_000} h ${(ms / 60_000) % 60} min"
-        ms >= 60_000 -> "${ms / 60_000} min ${(ms / 1000) % 60} s"
-        else -> "${ms / 1000} s"
-    }
     fun dayCount(value: Int) = if (value == 1) "1 dzień" else "$value dni"
 
     var periodName by rememberSaveable { mutableStateOf(StatisticsPeriod.DAYS_7.name) }
@@ -334,13 +329,13 @@ private fun StatisticsScreen(data: AppData, model: MetronomeViewModel,
                 is MusicStatisticsState.Ready -> if (statisticsPage == 0) {
                     val summary = current.summary
                     if (summary.days.isEmpty()) Text("Brak aktywności.")
-                    SummaryCard("Dzisiaj", duration(summary.todayMs), Modifier.fillMaxWidth())
+                    DurationSummaryCard("Dzisiaj", summary.todayMs, Modifier.fillMaxWidth())
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        SummaryCard("Ten tydzień", duration(summary.weekMs), Modifier.weight(1f))
-                        SummaryCard("Ten miesiąc", duration(summary.monthMs), Modifier.weight(1f))
+                        DurationSummaryCard("Ten tydzień", summary.weekMs, Modifier.weight(1f))
+                        DurationSummaryCard("Ten miesiąc", summary.monthMs, Modifier.weight(1f))
                     }
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        SummaryCard("Łącznie", duration(summary.totalMs), Modifier.weight(1f))
+                        DurationSummaryCard("Łącznie", summary.totalMs, Modifier.weight(1f))
                         SummaryCard("Aktywne dni", summary.activeDays.toString(), Modifier.weight(1f))
                     }
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -358,8 +353,8 @@ private fun StatisticsScreen(data: AppData, model: MetronomeViewModel,
                 } else if (statisticsPage == 2) {
                     val summary = current.summary
                     Text("Analiza całej aktywności", style = MaterialTheme.typography.titleLarge)
-                    Text("Średnia na dzień: ${summary.averageCalendarDayMs?.let(::duration) ?: "—"}")
-                    Text("Średnia na aktywny dzień: ${summary.averageActiveDayMs?.let(::duration) ?: "—"}")
+                    Text("Średnia na dzień: ${summary.averageCalendarDayMs?.let(::statisticsDuration) ?: "—"}")
+                    Text("Średnia na aktywny dzień: ${summary.averageActiveDayMs?.let(::statisticsDuration) ?: "—"}")
                     Text("Najdłuższa seria dni: ${summary.dayStreak.longest}")
                     Text("Najdłuższa seria tygodni: ${summary.weekStreak.longest}")
                     when {
@@ -368,7 +363,7 @@ private fun StatisticsScreen(data: AppData, model: MetronomeViewModel,
                             Text("Nie udało się odczytać średniej sesji.", color = MaterialTheme.colorScheme.error)
                             TextButton(retryGrouping) { Text("Ponów odczyt sesji") }
                         }
-                        else -> Text("Średni czas metronomu na zakończoną sesję: ${grouping?.averageCompletedPlaybackMs?.let(::duration) ?: "—"}")
+                        else -> Text("Średni czas metronomu na zakończoną sesję: ${grouping?.averageCompletedPlaybackMs?.let(::statisticsDuration) ?: "—"}")
                     }
                     val activityDays = summary.days.map { DayTotal(it.date.toString(), it.durationMs) }
                     PracticeBarChart(PracticeStats.chart(activityDays, StatisticsPeriod.DAYS_30, summary.today), "min/dzień")
@@ -382,9 +377,9 @@ private fun StatisticsScreen(data: AppData, model: MetronomeViewModel,
         if (!musicScope && analytics != null && statisticsPage == 0) {
         val summary = analytics.summary
         val qualifiedTotal = analytics.qualifying.sumOf { it.durationMs }
-        Text("Zaliczony czas dzisiaj: ${duration(analytics.todayMs)} · ${if (today in analytics.activeDates) "dzień aktywny" else "próg dnia jeszcze nieosiągnięty"}")
+        Text("Zaliczony czas dzisiaj: ${statisticsDuration(analytics.todayMs)} · ${if (today in analytics.activeDates) "dzień aktywny" else "próg dnia jeszcze nieosiągnięty"}")
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            SummaryCard("Łącznie", duration(qualifiedTotal), Modifier.weight(1f), "Zaliczony czas")
+            DurationSummaryCard("Łącznie", qualifiedTotal, Modifier.weight(1f), "Zaliczony czas")
             SummaryCard("Sesje", analytics.qualifying.size.toString(), Modifier.weight(1f), "Spełniają próg sesji")
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -392,13 +387,13 @@ private fun StatisticsScreen(data: AppData, model: MetronomeViewModel,
             SummaryCard("Najdłuższa", dayCount(summary.longestStreak), Modifier.weight(1f))
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            SummaryCard("Średnia sesja", duration(summary.averageSessionMs), Modifier.weight(1f))
-            SummaryCard("Najlepszy dzień", summary.bestDay?.let { duration(it.durationMs) } ?: "—", Modifier.weight(1f),
+            DurationSummaryCard("Średnia sesja", summary.averageSessionMs, Modifier.weight(1f))
+            DurationSummaryCard("Najlepszy dzień", summary.bestDay?.durationMs, Modifier.weight(1f),
                 summary.bestDay?.date)
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            SummaryCard("Ten tydzień", duration(analytics.weekMs), Modifier.weight(1f))
-            SummaryCard("Ten miesiąc", duration(analytics.monthMs), Modifier.weight(1f))
+            DurationSummaryCard("Ten tydzień", analytics.weekMs, Modifier.weight(1f))
+            DurationSummaryCard("Ten miesiąc", analytics.monthMs, Modifier.weight(1f))
         }
         Text("Aktywność", style = MaterialTheme.typography.titleLarge)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -411,11 +406,14 @@ private fun StatisticsScreen(data: AppData, model: MetronomeViewModel,
         Text("Tygodniowo (od poniedziałku)", style = MaterialTheme.typography.titleLarge)
         weeks.entries.take(8).forEach { (week, value) ->
             Card(Modifier.fillMaxWidth()) { Row(Modifier.fillMaxWidth().padding(14.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text("Od $week", color = MaterialTheme.colorScheme.onSurfaceVariant); Text(duration(value), fontWeight = FontWeight.SemiBold)
+                Text("Od $week", color = MaterialTheme.colorScheme.onSurfaceVariant); Text(statisticsDuration(value), fontWeight = FontWeight.SemiBold)
             } }
         }
         }
-        if (history is StatisticsHistory.Ready && statisticsPage == 1) GroupedHistory(data, sessions, musicScope, groupingState, retryGrouping)
+        if (statisticsPage == 1) {
+            if (musicScope) MusicActivityHistory(data)
+            if (history is StatisticsHistory.Ready) GroupedHistory(data, sessions, groupingState, retryGrouping)
+        }
         if (!musicScope && analytics != null && statisticsPage == 2) PracticeAnalysisPanel(analytics)
         if (!musicScope && history is StatisticsHistory.Ready && sessions.isEmpty()) Text("Rozpocznij ćwiczenie, aby zapisać pierwszą sesję.")
         HorizontalDivider(Modifier.padding(vertical = 4.dp))
@@ -460,6 +458,21 @@ private fun StatisticsScreen(data: AppData, model: MetronomeViewModel,
                 data.importBackup({ checkNotNull(resolver.openInputStream(uri)) }, model::setConfig)
             }, enabled = backupEnabled) { Text("Przywróć") } }, dismissButton = { TextButton({ pendingImportPath = null }) { Text("Anuluj") } })
     }
+}
+
+private fun statisticsDuration(ms: Long, unitSpace: String = " "): String {
+    fun quantity(value: Long, unit: String) = "$value$unitSpace$unit"
+    return when {
+        ms >= 3_600_000 -> "${quantity(ms / 3_600_000, "h")} ${quantity((ms / 60_000) % 60, "min")}"
+        ms >= 60_000 -> "${quantity(ms / 60_000, "min")} ${quantity((ms / 1000) % 60, "s")}"
+        else -> quantity(ms / 1000, "s")
+    }
+}
+
+@Composable
+internal fun DurationSummaryCard(label: String, durationMs: Long?, modifier: Modifier = Modifier, detail: String? = null) {
+    val value = durationMs?.let { statisticsDuration(it, unitSpace = "\u00A0") } ?: "—"
+    SummaryCard(label, value, modifier, detail)
 }
 
 @Composable

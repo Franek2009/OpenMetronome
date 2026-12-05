@@ -22,6 +22,12 @@ internal interface FitOriginDao {
     @Insert
     suspend fun insert(value: FitActivityOrigin)
 
+    @Query("SELECT * FROM fit_activity_origins WHERE activityId = :id")
+    suspend fun origin(id: String): FitActivityOrigin?
+
+    @Query("SELECT * FROM music_activities WHERE id = :id")
+    suspend fun activityRow(id: String): MusicActivityRow?
+
     @Query("""
         SELECT origin.activityId, origin.importKey, activity.deletedAt, activity.updatedAt
         FROM fit_activity_origins AS origin JOIN music_activities AS activity ON activity.id = origin.activityId

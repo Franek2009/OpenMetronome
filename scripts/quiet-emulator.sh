@@ -33,6 +33,26 @@ for quiet_capture in initial landscape sound-controls sound-picker sample-librar
     "${quiet_adb[@]}" exec-out run-as "$quiet_package" cat "cache/ui-v012-$quiet_capture.png" > "$quiet_report/$quiet_capture.png"
 done
 
+# The app keeps its own palette. Capture its actual appearance under both Android night settings.
+if [[ "$quiet_flavor" == prod && "$("${quiet_adb[@]}" shell getprop ro.build.version.sdk | tr -d '\r')" == 35 ]]; then
+    for fit_mode in yes no; do
+        "${quiet_adb[@]}" shell cmd uimode night "$fit_mode"
+        "${quiet_adb[@]}" shell am instrument -w -r -e allowAudio false -e allowHaptics false -e captureUi true \
+            -e class 'org.openmetronome.ui.SilentFeaturesTest#fitImportKeepsThePreviewSnapshotThroughRecreationAndSavesOnce' \
+            "$quiet_package.test/org.openmetronome.OpenMetronomeTestRunner" | tee "$quiet_report/fit-night-$fit_mode.log"
+        awk -f scripts/instrumentation-summary.awk "$quiet_report/fit-night-$fit_mode.log"
+        for fit_state in preview saved error; do
+            "${quiet_adb[@]}" exec-out run-as "$quiet_package" cat "cache/ui-v012-fit-$fit_state.png" > "$quiet_report/fit-$fit_state-night-$fit_mode.png"
+        done
+        "${quiet_adb[@]}" shell am instrument -w -r -e allowAudio false -e allowHaptics false -e captureUi true \
+            -e class 'org.openmetronome.ui.SilentFeaturesTest#fitSummaryCanBeEditedAndCompletedWithoutInventingPauses' \
+            "$quiet_package.test/org.openmetronome.OpenMetronomeTestRunner" | tee "$quiet_report/fit-intervals-night-$fit_mode.log"
+        awk -f scripts/instrumentation-summary.awk "$quiet_report/fit-intervals-night-$fit_mode.log"
+        "${quiet_adb[@]}" exec-out run-as "$quiet_package" cat cache/ui-v012-fit-intervals.png > "$quiet_report/fit-intervals-night-$fit_mode.png"
+    done
+    "${quiet_adb[@]}" shell cmd uimode night auto
+fi
+
 # Exercise the activity flow on a compact screen, including large text and landscape.
 "${quiet_adb[@]}" shell wm size 320x640
 "${quiet_adb[@]}" shell wm density 160
