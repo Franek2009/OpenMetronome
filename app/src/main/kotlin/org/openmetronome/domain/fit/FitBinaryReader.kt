@@ -60,6 +60,7 @@ internal object FitBinaryReader {
     private const val UINT32 = 0x86
     internal const val FILE_ID = 0
     internal const val SESSION = 18
+    private const val RECORD = 20
     internal const val EVENT = 21
     internal const val ACTIVITY = 34
 
@@ -75,7 +76,7 @@ internal object FitBinaryReader {
 
     /** The caller owns the stream. No decoded result is valid until this returns the digest. */
     fun read(input: InputStream, budget: FitReadBudget, checkCancelled: () -> Unit,
-        onMessage: (FitMessage) -> Unit): String {
+        onMessage: (FitMessage) -> Unit, onRecordTimestamp: (Long) -> Unit): String {
         checkCancelled()
         budget.startFile()
         val wire = Wire(input, budget, checkCancelled)
@@ -95,7 +96,7 @@ internal object FitBinaryReader {
         wire.bodyRemaining = bodySize.toInt()
         val unsupported = try {
             if (protocol != 0x10 && protocol != 0x20) unsupported("Unsupported FIT protocol version")
-            readRecords(wire, protocol, budget.limits.recordsPerFile, checkCancelled, onMessage)
+            readRecords(wire, protocol, budget.limits.recordsPerFile, checkCancelled, onMessage, onRecordTimestamp)
             null
         } catch (error: FitReadException) {
             if (error.kind != FitFailureKind.UNSUPPORTED) throw error
@@ -113,7 +114,7 @@ internal object FitBinaryReader {
     }
 
     private fun readRecords(wire: Wire, protocol: Int, maxRecords: Int, checkCancelled: () -> Unit,
-        onMessage: (FitMessage) -> Unit) {
+        onMessage: (FitMessage) -> Unit, onRecordTimestamp: (Long) -> Unit) {
         val definitions = arrayOfNulls<Definition>(16)
         var timestamp: Long? = null
         var recordCount = 0
@@ -135,6 +136,7 @@ internal object FitBinaryReader {
             val definition = definitions[local] ?: corrupt("FIT data record has no definition")
             val selected = selectedTypes[definition.number]
             val values = if (selected != null) mutableMapOf<Int, Long>() else null
+            var messageTimestamp: Long? = null
             if (compressed) {
                 val reference = timestamp ?: corrupt("Compressed FIT timestamp lacks a reference")
                 if (definition.fields.any { it.number == TIMESTAMP }) {
@@ -144,20 +146,30 @@ internal object FitBinaryReader {
                 val unfolded = (reference and -32L) + offset + if (offset < (reference and 31L)) 32 else 0
                 if (unfolded >= 0xFFFF_FFFFL) corrupt("Compressed FIT timestamp overflow")
                 timestamp = unfolded
-                values?.put(TIMESTAMP, unfolded)
+                messageTimestamp = unfolded
             }
             for (field in definition.fields) {
                 if (field.number == TIMESTAMP || (values != null && field.number in selected.orEmpty())) {
                     val raw = wire.bodyNumber(field.size, definition.bigEndian)
                     val invalid = (1L shl (8 * field.size)) - 1
                     if (raw == invalid) continue
-                    if (field.number == TIMESTAMP) timestamp = raw
-                    values?.put(field.number, raw)
+                    if (field.number == TIMESTAMP) {
+                        timestamp = raw
+                        messageTimestamp = raw
+                    } else {
+                        values?.put(field.number, raw)
+                    }
                 } else {
                     wire.skipBody(field.size)
                 }
             }
             wire.skipBody(definition.developerBytes)
+            if (messageTimestamp != null) {
+                when (definition.number) {
+                    RECORD -> onRecordTimestamp(messageTimestamp)
+                    EVENT -> values?.put(TIMESTAMP, messageTimestamp)
+                }
+            }
             // An empty projection also preserves the identity of the first data record.
             if (firstData || values != null) onMessage(FitMessage(definition.number, values.orEmpty()))
             firstData = false

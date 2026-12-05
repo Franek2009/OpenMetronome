@@ -123,9 +123,109 @@ class FitActivityReaderTest {
         assertEquals(FitSessionProblem.TIMER_TOTAL_MISMATCH, incomplete.reason)
         val changedCount = base.copyOf().apply { this[lastIndex - 1] = 2 }
         fails(FitFailureKind.INCONSISTENT, container(changedCount))
-        val contradictoryEnd = base.copyOf().apply { setU32(summary + 1, 1_150_000_200L) }
-        assertEquals(FitSessionProblem.SUMMARY_END_MISMATCH,
-            (read(container(contradictoryEnd)).sessions.single() as FitSession.SummaryOnly).reason)
+    }
+
+    @Test fun summaryTimestampIsMetadataRegardlessOfMessageOrder() {
+        val expected = complete("continuous")
+        val base = body(fixture("continuous"))
+        val summary = sessionRecords(base)
+        for (timestamp in listOf(1_149_999_900L, 1_150_000_200L, 0xFFFF_FFFFL)) {
+            val changed = base.copyOf().apply { setU32(summary + 1, timestamp) }
+            val session = read(container(changed)).sessions.single() as FitSession.Complete
+            assertEquals(expected.intervals, session.intervals)
+            assertEquals(expected.summary.endAt, session.summary.endAt)
+            assertEquals(expected.summary.reportedTimerMs, session.summary.reportedTimerMs)
+            assertNull(session.summary.reportedEndAt)
+        }
+    }
+
+    @Test fun corroboratedLateStopClosesAtSummaryEndAndKeepsRealPausesAndReportedTime() {
+        val continuous = complete("late-stop-continuous")
+        val paused = complete("late-stop-paused")
+        assertEquals(83_310L, continuous.intervals.single().duration())
+        assertEquals(83_310L, continuous.summary.reportedTimerMs)
+        assertEquals(listOf(50_000L, 143_850L), paused.intervals.map { it.duration() })
+        assertEquals(100_000L, paused.intervals[1].startAt - paused.intervals[0].endAt)
+        assertEquals(192_995L, paused.summary.reportedTimerMs)
+        for (session in listOf(continuous, paused)) {
+            assertEquals(session.summary.startAt + session.summary.reportedElapsedMs, session.summary.endAt)
+            assertEquals(session.summary.endAt, session.intervals.last().endAt)
+            assertEquals(1_000L, session.intervalResolutionMs)
+            assertNull(session.summary.reportedEndAt)
+            MusicActivityDetails(MusicActivityKind.LESSON, MusicActivitySource.FIT, session.summary.startAt,
+                session.summary.endAt, "UTC", session.summary.reportedTimerMs, session.intervalResolutionMs, session.intervals)
+        }
+    }
+
+    @Test fun lateStopLimitIncludesTwoSecondsButExcludesAnyGreaterOffset() {
+        val atLimit = read(lateContinuous(elapsed = 83_000)).sessions.single() as FitSession.Complete
+        assertEquals(83_000L, atLimit.intervals.single().duration())
+        assertLateStopRejected(lateContinuous(elapsed = 82_999))
+        assertLateStopRejected(lateContinuous(stop = 950, records = listOf(950)))
+    }
+
+    @Test fun lateStopRequiresExactlyOneTimedRecordBeyondSummaryEndAtStop() {
+        assertLateStopRejected(lateContinuous(records = emptyList()))
+        assertLateStopRejected(lateContinuous(records = listOf(84)))
+        assertLateStopRejected(lateContinuous(records = listOf(85, 84)))
+        assertLateStopRejected(lateContinuous(records = listOf(85, 85)))
+        assertLateStopRejected(lateContinuous(records = listOf(86, 85)))
+        val outOfOrder = read(lateContinuous(records = listOf(85, 83, 10))).sessions.single() as FitSession.Complete
+        assertEquals(83_310L, outOfOrder.intervals.single().duration())
+    }
+
+    @Test fun lateStopRejectsExtraTimerEdgesOtherStopTypesAndMultipleSessions() {
+        assertLateStopRejected(lateContinuous(extraEvents = eventRecord(-1, 0)))
+        assertLateStopRejected(lateContinuous(extraEvents = eventRecord(0, 0)))
+        val extraStart = read(lateContinuous(extraEvents = eventRecord(84, 0))).sessions.single() as FitSession.SummaryOnly
+        assertEquals(FitSessionProblem.AMBIGUOUS_TIMER, extraStart.reason)
+        assertLateStopRejected(lateContinuous(extraEvents = eventRecord(85, 4)))
+        assertLateStopRejected(lateContinuous(extraEvents = eventRecord(86, 8)))
+        assertLateStopRejected(lateContinuous(stopType = 1))
+        val sessions = read(lateContinuous(secondSession = true)).sessions
+        assertEquals(FitSessionProblem.MISSING_TIMER_BOUNDARY, (sessions[0] as FitSession.SummaryOnly).reason)
+        assertEquals(5_000L, (sessions[1] as FitSession.Complete).intervals.single().duration())
+    }
+
+    @Test fun corroboratedLateStopStillRequiresTheExistingTimerTotalTolerance() {
+        val session = read(lateContinuous(reportedTimer = 82_309)).sessions.single() as FitSession.SummaryOnly
+        assertEquals(FitSessionProblem.TIMER_TOTAL_MISMATCH, session.reason)
+        val onBoundary = read(lateContinuous(reportedTimer = 82_310)).sessions.single() as FitSession.Complete
+        assertEquals(83_310L, onBoundary.intervals.single().duration())
+    }
+
+    private fun assertLateStopRejected(bytes: ByteArray) {
+        val session = read(bytes).sessions.single() as FitSession.SummaryOnly
+        assertEquals(FitSessionProblem.MISSING_TIMER_BOUNDARY, session.reason)
+    }
+
+    private fun lateContinuous(elapsed: Long = 83_310, stop: Int = 85, records: List<Int> = listOf(85),
+        extraEvents: ByteArray = byteArrayOf(), stopType: Int = 4, secondSession: Boolean = false,
+        reportedTimer: Long = elapsed): ByteArray {
+        val original = body(fixture("continuous"))
+        val firstEvent = original.indexOf(0x41.toByte()) + 6 + 3 * 3
+        val firstSummary = sessionRecords(original)
+        val summary = original.copyOfRange(firstSummary, firstSummary + 19).apply {
+            setU32(1, 1_150_000_000L)
+            setU32(9, elapsed)
+            setU32(13, reportedTimer)
+        }
+        val recordDefinition = byteArrayOf(0x44, 0, 0, 20, 0, 1, 253.toByte(), 4, 0x86.toByte())
+        val recordBytes = records.fold(byteArrayOf()) { bytes, seconds ->
+            bytes + byteArrayOf(4, 0, 0, 0, 0).apply { setU32(1, 1_150_000_000L + seconds) }
+        }
+        val otherEvents = if (secondSession) eventRecord(100, 0) + eventRecord(105, 4) else byteArrayOf()
+        val otherSummary = if (secondSession) summary.copyOf().apply {
+            setU32(5, 1_150_000_100L)
+            setU32(9, 5_000)
+            setU32(13, 5_000)
+        } else byteArrayOf()
+        val activity = original.copyOfRange(firstSummary + 19, original.size).apply {
+            if (secondSession) this[lastIndex - 1] = 2
+        }
+        return container(original.copyOfRange(0, firstEvent) + eventRecord(0, 0) + extraEvents +
+            eventRecord(stop, stopType) + otherEvents + recordDefinition + recordBytes +
+            original.copyOfRange(firstEvent + 14, firstSummary) + summary + otherSummary + activity)
     }
 
     @Test fun overlappingSessionWindowsDoNotReuseTheSameTimerEvents() {
@@ -193,7 +293,8 @@ class FitActivityReaderTest {
 
     @Test fun deterministicMutationsNeverExposePartialResultsOrUnexpectedFailures() {
         val random = Random(0x117FA)
-        for (name in listOf("continuous", "paused-big-endian", "compressed-developer", "multiple-reordered")) {
+        for (name in listOf("continuous", "paused-big-endian", "compressed-developer", "multiple-reordered",
+            "late-stop-continuous", "late-stop-paused")) {
             val raw = fixture(name)
             for (size in raw.indices) {
                 assertThrows(FitReadException::class.java) { read(raw.copyOf(size)) }

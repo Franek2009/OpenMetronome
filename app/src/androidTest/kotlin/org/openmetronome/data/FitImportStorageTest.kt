@@ -4,6 +4,7 @@ import androidx.room.testing.MigrationTestHelper
 import androidx.test.platform.app.InstrumentationRegistry
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.IOException
 import java.util.UUID
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -107,13 +108,32 @@ class FitImportStorageTest {
 
     @Test fun summaryCompletionDeletionAndBackupPreserveIdentity(): Unit = runBlocking {
         withData { data ->
-            val original = FitImportCandidate("a".repeat(64), FitSession.SummaryOnly(0, time, FitSessionProblem.AMBIGUOUS_TIMER))
+            val original = FitImportCandidate("a".repeat(64), FitSession.SummaryOnly(
+                0, time.copy(reportedEndAt = 18_000), FitSessionProblem.SUMMARY_END_MISMATCH))
+            val reread = original.copy(session = complete.copy(summary = time.copy(reportedEndAt = null)))
             val candidates = listOf(original)
             val preview = data.previewFitImport(candidates).single()
             assertTrue(preview.summaryOnly)
             assertFalse(preview.selectedByDefault)
             val select = FitImportSelection(0, preview, description, confirmSummaryOnly = true)
             val id = data.commitFitImport(candidates, listOf(select)).single()
+            val oldOrigin = requireNotNull(data.fitOrigin(id))
+            val rereadIdentity = FitImportIdentity.from(reread.fileSha256, reread.session)
+            assertEquals(oldOrigin.importKey, rereadIdentity.key)
+            assertNotEquals(oldOrigin.fingerprint, rereadIdentity.fingerprint)
+            val repeated = data.previewFitImport(listOf(reread)).single()
+            assertEquals(id, repeated.exact?.activityId)
+            assertFalse(repeated.selectedByDefault)
+            assertTrue(runCatching {
+                data.commitFitImport(listOf(reread), listOf(FitImportSelection(0, repeated, description)))
+            }.exceptionOrNull() is FitImportConflict)
+            val changedFile = reread.copy(fileSha256 = "b".repeat(64))
+            val possible = data.previewFitImport(listOf(changedFile)).single()
+            assertNull(possible.exact)
+            assertEquals(id, possible.possible.single().activityId)
+            assertFalse(possible.selectedByDefault)
+            assertTrue(data.database.musicActivities().all().single().toDomain().details.intervals.isEmpty())
+
             data.completeFitSummary(id, intervals, 1_000)
             val saved = data.database.musicActivities().all().single().toDomain()
             data.saveMusicActivity(saved.details.copy(note = "Edited", zoneId = "Europe/Warsaw"), id)
@@ -127,7 +147,9 @@ class FitImportStorageTest {
             val archive = BackupArchive.read(bytes.toByteArray().inputStream())
             val origin = archive.fitOrigins.single()
             assertNull(origin.originalResolutionMs)
-            assertEquals(2, origin.summaryReasonCode)
+            assertEquals(4, origin.summaryReasonCode)
+            assertEquals(18_000L, origin.reportedEndAt)
+            assertEquals(oldOrigin, origin)
             assertEquals(3_001L, origin.reportedTimerMs)
             assertEquals(id, origin.activityId)
             assertNotNull(archive.musicActivities.single().deletedAt)
@@ -137,11 +159,75 @@ class FitImportStorageTest {
             data.exportBackup { roundTrip }
             data.awaitBackup()
             assertEquals(origin, BackupArchive.read(roundTrip.toByteArray().inputStream()).fitOrigins.single())
-            val deleted = data.previewFitImport(candidates).single()
+            val deleted = data.previewFitImport(listOf(reread)).single()
             assertEquals(id, deleted.exact?.activityId)
             assertNotNull(deleted.exact?.deletedAt)
-            assertEquals(id, data.commitFitImport(candidates, listOf(select.copy(expected = deleted, restoreDeleted = true))).single())
+            assertNotNull(data.previewFitImport(listOf(changedFile)).single().possible.single().deletedAt)
+            assertEquals(id, data.commitFitImport(listOf(reread),
+                listOf(FitImportSelection(0, deleted, description, restoreDeleted = true))).single())
             assertEquals(edited.details, data.database.musicActivities().all().single().toDomain().details)
+            assertEquals(oldOrigin, data.fitOrigin(id))
+        }
+    }
+
+    @Test fun backupRecoveryKeepsClippedIntervalsAndOriginalTimer(): Unit = runBlocking {
+        val summary = FitSessionSummary(100_000, 393_850, 293_850, 192_995, null, 0, 0)
+        val reconstructed = listOf(MusicActivityInterval(100_000, 150_000), MusicActivityInterval(250_000, 393_850))
+        val candidates = listOf(FitImportCandidate("c".repeat(64), FitSession.Complete(0, summary, reconstructed)))
+        for (committed in listOf(false, true)) {
+            val directory = File(context.cacheDir, "fit-recovery-${UUID.randomUUID()}")
+            try {
+                val data = AppData(context, testDirectory = directory)
+                val archived = try {
+                    data.ready.await()
+                    val preview = data.previewFitImport(candidates).single()
+                    val id = data.commitFitImport(candidates, listOf(FitImportSelection(0, preview, description))).single()
+                    val bytes = ByteArrayOutputStream()
+                    data.exportBackup { bytes }
+                    data.awaitBackup()
+                    val snapshot = BackupArchive.read(bytes.toByteArray().inputStream())
+                    val origin = snapshot.fitOrigins.single()
+                    assertEquals(id, origin.activityId)
+                    assertEquals(192_995L, origin.reportedTimerMs)
+                    assertNull(origin.reportedEndAt)
+                    assertEquals(reconstructed, snapshot.musicActivities.single().details.intervals)
+                    if (committed) {
+                        data.deleteMusicActivity(id)
+                        data.awaitWrites()
+                        data.restoreCheckpoint = {
+                            if (it == RestoreCheckpoint.COMMITTED) throw IOException("keep committed FIT journal")
+                        }
+                    } else {
+                        data.backupFault = {
+                            if (it == BackupStage.SETTINGS || it == BackupStage.ROLLBACK_SETTINGS) {
+                                throw IOException("keep FIT rollback journal")
+                            }
+                        }
+                    }
+                    val incoming = if (committed) bytes.toByteArray() else ByteArrayOutputStream().also {
+                        BackupArchive.writeStored(snapshot.copy(musicActivities = emptyList(), fitOrigins = emptyList()), it)
+                    }.toByteArray()
+                    data.importBackup({ incoming.inputStream() }) {}
+                    data.awaitBackup()
+                    assertTrue(data.recoveryRequired.value)
+                    snapshot
+                } finally {
+                    data.closeTestStorage()
+                }
+
+                val reopened = AppData(context, testDirectory = directory)
+                try {
+                    reopened.ready.await()
+                    assertTrue(reopened.storageReady.value)
+                    assertFalse(reopened.recoveryRequired.value)
+                    assertEquals(archived.musicActivities.single(), reopened.database.musicActivities().all().single().toDomain())
+                    assertEquals(archived.fitOrigins.single(), reopened.fitOrigin(archived.musicActivities.single().id))
+                } finally {
+                    reopened.closeTestStorage()
+                }
+            } finally {
+                directory.deleteRecursively()
+            }
         }
     }
 

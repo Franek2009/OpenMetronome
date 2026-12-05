@@ -45,11 +45,13 @@ internal object FitActivityReader {
     private const val FIT_EPOCH_MS = 631_065_600_000L
     private const val MIN_ABSOLUTE_TIMESTAMP_SECONDS = 0x1000_0000L
     private const val QUANTUM_MS = 1_000L
+    // Compatibility rule for a corroborated final STOP_ALL. FIT does not guarantee this offset.
+    private const val MAX_LATE_STOP_MS = 2_000L
 
     fun read(input: InputStream, budget: FitReadBudget = FitReadBudget(),
         checkCancelled: () -> Unit = {}): FitActivityFile {
         val projection = Projection(budget)
-        val sha = FitBinaryReader.read(input, budget, checkCancelled, projection::accept)
+        val sha = FitBinaryReader.read(input, budget, checkCancelled, projection::accept, projection::acceptRecordTimestamp)
         return FitActivityFile(sha, projection.sessions(checkCancelled))
     }
 
@@ -66,6 +68,8 @@ internal object FitActivityReader {
         private var sessionCount = 0
         private var timerEventCount = 0
         private var unplacedTimerEvent = false
+        private var latestRecordAt = Long.MIN_VALUE
+        private var secondLatestRecordAt = Long.MIN_VALUE
         private val candidates = mutableListOf<Candidate>()
         private val invalid = mutableListOf<FitSession.Invalid>()
         private val events = mutableListOf<TimerEvent>()
@@ -89,6 +93,17 @@ internal object FitActivityReader {
             }
         }
 
+        fun acceptRecordTimestamp(seconds: Long) {
+            val at = absoluteTime(seconds) ?: return
+            // Keep the two greatest timestamps, counting duplicates as separate records.
+            if (at >= latestRecordAt) {
+                secondLatestRecordAt = latestRecordAt
+                latestRecordAt = at
+            } else if (at > secondLatestRecordAt) {
+                secondLatestRecordAt = at
+            }
+        }
+
         private fun addSession(ordinal: Int, message: FitMessage) {
             val start = absoluteTime(message[2])
             val elapsed = message[7]
@@ -98,8 +113,9 @@ internal object FitActivityReader {
             } else if (elapsed <= 0 || timer !in 1..elapsed) {
                 invalid += FitSession.Invalid(ordinal, FitSessionProblem.INVALID_SUMMARY)
             } else {
+                // Session.timestamp dates the message write. The session ends at start + elapsed.
                 val summary = FitSessionSummary(start, start + elapsed, elapsed, timer,
-                    absoluteTime(message[253]), message[5]?.toInt(), message[6]?.toInt())
+                    reportedEndAt = null, message[5]?.toInt(), message[6]?.toInt())
                 candidates += Candidate(ordinal, summary, (message[27] ?: 0L) == 0L)
             }
         }
@@ -146,8 +162,6 @@ internal object FitActivityReader {
                     (nextStart != null && (nextStart == summary.startAt || summary.endAt - QUANTUM_MS > nextStart))
                 when {
                     overlap -> candidate.incomplete(FitSessionProblem.OVERLAPPING_SESSIONS)
-                    summary.reportedEndAt != null && abs(summary.reportedEndAt - summary.endAt) > QUANTUM_MS ->
-                        candidate.incomplete(FitSessionProblem.SUMMARY_END_MISMATCH)
                     !candidate.supportedTimerGroup || unplacedTimerEvent || invalid.isNotEmpty() && sessionCount > 1 ->
                         candidate.incomplete(FitSessionProblem.AMBIGUOUS_TIMER)
                     else -> reconstruct(candidate, previousEnd, nextStart, checkCancelled)
@@ -171,8 +185,9 @@ internal object FitActivityReader {
             var sum = 0L
             while (index < events.size) {
                 checkCancelled()
-                val event = events[index++]
+                val event = events[index]
                 if (event.at > endLimit) break
+                index++
                 val stopping = event.action == TimerAction.STOP || event.action == TimerAction.STOP_ALL
                 // At a shared boundary, stop belongs to the older session and start to the newer.
                 if (sharedStart && event.at == summary.startAt && stopping) continue
@@ -207,7 +222,24 @@ internal object FitActivityReader {
                     TimerAction.UNKNOWN -> return candidate.incomplete(FitSessionProblem.AMBIGUOUS_TIMER)
                 }
             }
-            if (start != null || intervals.isEmpty()) return candidate.incomplete(FitSessionProblem.MISSING_TIMER_BOUNDARY)
+            val openedAt = start
+            if (openedAt != null) {
+                val lateStop = events.getOrNull(index)
+                // A fallback for one complete, unambiguous timer sequence with exactly one
+                // Record beyond the summary end, at the same timestamp as its final STOP_ALL.
+                if (sessionCount != 1 || index != events.lastIndex || index != 2 * intervals.size + 1 ||
+                    lateStop?.action != TimerAction.STOP_ALL || openedAt >= summary.endAt ||
+                    lateStop.at > summary.endAt + MAX_LATE_STOP_MS ||
+                    latestRecordAt != lateStop.at || secondLatestRecordAt > summary.endAt) {
+                    return candidate.incomplete(FitSessionProblem.MISSING_TIMER_BOUNDARY)
+                }
+                if (intervals.size >= MusicActivityDetails.MAX_INTERVALS) {
+                    return candidate.incomplete(FitSessionProblem.TOO_MANY_INTERVALS)
+                }
+                intervals += MusicActivityInterval(openedAt, summary.endAt)
+                sum += summary.endAt - openedAt
+            }
+            if (intervals.isEmpty()) return candidate.incomplete(FitSessionProblem.MISSING_TIMER_BOUNDARY)
             if (abs(summary.reportedTimerMs - sum) > intervals.size * QUANTUM_MS) {
                 return candidate.incomplete(FitSessionProblem.TIMER_TOTAL_MISMATCH)
             }
