@@ -690,7 +690,14 @@ class SilentFeaturesTest {
         val fitModel = ViewModelProvider(compose.activity)[FitImportViewModel::class.java]
         val opened = java.util.concurrent.CountDownLatch(1)
         val closed = java.util.concurrent.CountDownLatch(1)
-        val cancelled = java.util.concurrent.atomic.AtomicBoolean(false)
+        val cancellationEntered = java.util.concurrent.CountDownLatch(1)
+        val allowCancellationReturn = java.util.concurrent.CountDownLatch(1)
+        val signal = android.os.CancellationSignal().apply {
+            setOnCancelListener {
+                cancellationEntered.countDown()
+                check(allowCancellationReturn.await(15, java.util.concurrent.TimeUnit.SECONDS))
+            }
+        }
         val blocking = object : java.io.InputStream() {
             override fun read(): Int {
                 opened.countDown()
@@ -700,18 +707,143 @@ class SilentFeaturesTest {
             override fun close() { closed.countDown() }
         }
         compose.runOnIdle {
-            fitModel.load(data, listOf(FitInput("blocked.fit", cancel = { cancelled.set(true) }) { blocking }))
+            fitModel.load(data, listOf(FitInput("blocked.fit", cancel = signal::cancel) { blocking }))
         }
-        assertTrue(opened.await(10, java.util.concurrent.TimeUnit.SECONDS))
-        compose.runOnIdle { fitModel.close() }
-        assertTrue(closed.await(10, java.util.concurrent.TimeUnit.SECONDS))
-        assertTrue(cancelled.get())
-        assertEquals(FitImportScreen.Closed, fitModel.screen.value)
+        try {
+            assertTrue(opened.await(5, java.util.concurrent.TimeUnit.SECONDS))
+            val main = android.os.Handler(android.os.Looper.getMainLooper())
+            main.post { fitModel.close() }
+            assertTrue("Cancellation callback reached", cancellationEntered.await(5, java.util.concurrent.TimeUnit.SECONDS))
+            val uiHeartbeat = java.util.concurrent.CountDownLatch(1)
+            main.post { uiHeartbeat.countDown() }
+            assertTrue("The main thread must respond while the cancellation callback is stalled",
+                uiHeartbeat.await(3, java.util.concurrent.TimeUnit.SECONDS))
+            assertTrue("An open stream must close independently of the stalled callback",
+                closed.await(5, java.util.concurrent.TimeUnit.SECONDS))
+            assertEquals(FitImportScreen.Closed, fitModel.screen.value)
+        } finally {
+            allowCancellationReturn.countDown()
+        }
         compose.runOnIdle { fitModel.load(data, listOf(FitInput("failed.fit") { throw java.io.IOException("provider") })) }
         compose.waitUntil(10000) { fitModel.screen.value is FitImportScreen.Preview }
         assertEquals("Nie udało się odczytać pliku.", (fitModel.screen.value as FitImportScreen.Preview).issues.single().message)
         compose.runOnIdle { fitModel.close() }
         assertTrue(runBlocking { data.musicActivities.first().isEmpty() })
+    }
+
+    @Test fun fitSafProviderFailuresAndLateOpenKeepImportsIsolated() {
+        val fitModel = ViewModelProvider(compose.activity)[FitImportViewModel::class.java]
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val systemPicker = InstrumentationRegistry.getArguments().getString("fitSystemPicker") == "true"
+        val automation = if (systemPicker) instrumentation.uiAutomation else null
+        val providerTitle = "OpenMetronome test backup (${compose.activity.packageName})"
+        val probe = FitSafDocumentsProbe()
+
+        fun clickInPicker(label: String, predicate: (android.view.accessibility.AccessibilityNodeInfo) -> Boolean) {
+            val picker = checkNotNull(automation)
+            fun find(node: android.view.accessibility.AccessibilityNodeInfo): android.view.accessibility.AccessibilityNodeInfo? {
+                if (node.isVisibleToUser && predicate(node)) {
+                    generateSequence(node) { it.parent }.firstOrNull { it.isClickable }?.let { return it }
+                }
+                return (0 until node.childCount).firstNotNullOfOrNull { node.getChild(it)?.let(::find) }
+            }
+            var found: android.view.accessibility.AccessibilityNodeInfo? = null
+            try {
+                compose.waitUntil(10000) {
+                    val root = picker.rootInActiveWindow
+                    found = root?.takeIf { it.packageName?.endsWith(".documentsui") == true }?.let(::find)
+                    found != null
+                }
+            } catch (error: ComposeTimeoutException) {
+                throw AssertionError("Could not find $label in DocumentsUI", error)
+            }
+            assertTrue("Cannot click $label in DocumentsUI",
+                checkNotNull(found).performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK))
+            picker.waitForIdle(250, 5000)
+        }
+
+        fun chooseDocument(name: String) {
+            showInStatistics(hasText("Importuj FIT"))
+            if (systemPicker) {
+                compose.onNodeWithText("Importuj FIT").performClick()
+                clickInPicker("Show roots") { it.contentDescription?.toString() == "Show roots" }
+                clickInPicker(providerTitle) { it.viewIdResourceName?.endsWith(":id/title") == true && it.text?.toString() == providerTitle }
+                clickInPicker(name) { it.text?.toString() == name }
+            } else {
+                // Inject only the picker result. The application opens this URI through ContentResolver.
+                val uri = android.provider.DocumentsContract.buildDocumentUri("${compose.activity.packageName}.backup-documents", name)
+                val filter = android.content.IntentFilter(Intent.ACTION_OPEN_DOCUMENT).apply {
+                    addCategory(Intent.CATEGORY_OPENABLE)
+                    addDataType("*/*")
+                }
+                val monitor = android.app.Instrumentation.ActivityMonitor(filter,
+                    android.app.Instrumentation.ActivityResult(android.app.Activity.RESULT_OK,
+                        Intent().setData(uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)), true)
+                instrumentation.addMonitor(monitor)
+                try {
+                    compose.onNodeWithText("Importuj FIT").performClick()
+                    compose.waitUntil(10000) { monitor.hits == 1 }
+                } finally {
+                    instrumentation.removeMonitor(monitor)
+                }
+            }
+        }
+
+        fun awaitRead(latch: java.util.concurrent.CountDownLatch) {
+            assertTrue(latch.await(5, java.util.concurrent.TimeUnit.SECONDS))
+            compose.waitUntil(5000) {
+                Thread.getAllStackTraces().values.any { frames ->
+                    frames.any { it.className.endsWith(".FitBinaryReader") } &&
+                        frames.any { it.className == "java.io.FileInputStream" && it.methodName == "read" }
+                }
+            }
+        }
+
+        BackupDocumentsProvider.fitProbe = probe
+        try {
+            page("Statystyki")
+            compose.onNodeWithText("Cała aktywność").performClick()
+            compose.onNodeWithText("Historia").performClick()
+
+            chooseDocument(probe.documents[0])
+            val openError = "01-failure.fit: Nie udało się odczytać pliku."
+            compose.waitUntil(10000) {
+                compose.onAllNodesWithText(openError).fetchSemanticsNodes(atLeastOneRootRequired = false).isNotEmpty()
+            }
+            compose.onNodeWithText(openError).assertIsDisplayed()
+            compose.onNodeWithText("Zapisz (0)").assertIsNotEnabled()
+            compose.onNodeWithText("Anuluj").performClick()
+
+            chooseDocument(probe.documents[1])
+            awaitRead(probe.blockedOpened)
+            compose.onNodeWithText("Anuluj").performClick()
+            // On API 26 a kernel read may still hold the pipe even after the app closes its descriptor.
+            compose.waitUntil(5000) { probe.blockedDescriptorClosed() }
+            assertEquals(FitImportScreen.Closed, fitModel.screen.value)
+
+            chooseDocument(probe.documents[2])
+            assertTrue(probe.lateOpening.await(5, java.util.concurrent.TimeUnit.SECONDS))
+            compose.onNodeWithText("Anuluj").performClick()
+            assertEquals(FitImportScreen.Closed, fitModel.screen.value)
+
+            chooseDocument(probe.documents[3])
+            awaitRead(probe.replacementOpened)
+            probe.allowLateOpenReturn.countDown()
+            assertTrue(probe.lateReturning.await(5, java.util.concurrent.TimeUnit.SECONDS))
+            assertTrue("The descriptor returned after cancellation must close", probe.lateReaderClosed(5000))
+            assertFalse("The old import must leave the new descriptor open", probe.replacementDescriptorClosed())
+            assertEquals(FitImportScreen.Loading, fitModel.screen.value)
+            compose.onNodeWithText("Anuluj").performClick()
+            compose.waitUntil(5000) { probe.replacementDescriptorClosed() }
+            assertEquals(FitImportScreen.Closed, fitModel.screen.value)
+            assertTrue(runBlocking { data.musicActivities.first().isEmpty() })
+        } finally {
+            probe.close()
+            BackupDocumentsProvider.fitProbe = null
+            if (automation?.rootInActiveWindow?.packageName?.endsWith(".documentsui") == true) {
+                automation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK)
+            }
+        }
     }
 
     @Test fun lateFitOpenClosesItsStreamWithoutLosingTheReplacementStream() {
@@ -902,6 +1034,13 @@ class SilentFeaturesTest {
         for ((kind, label) in labels) {
             compose.onNodeWithText("$label · ", substring = true).assertExists()
             compose.onNodeWithText("${kind.name} · ", substring = true).assertDoesNotExist()
+        }
+        compose.onNodeWithText("Ukryj dopasowania").performScrollTo().performClick()
+        compose.onNodeWithText("Pokaż dopasowania").assertExists()
+        compose.onAllNodesWithText(matchedDate, substring = true).assertCountEquals(0)
+        compose.onNode(showMatches).performScrollTo().performClick()
+        compose.waitUntil(10000) {
+            compose.onAllNodesWithText(matchedDate, substring = true).fetchSemanticsNodes().size == labels.size
         }
     }
 

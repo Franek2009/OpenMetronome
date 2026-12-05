@@ -22,6 +22,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import java.time.ZoneId
 import org.openmetronome.data.AppData
+import org.openmetronome.data.MusicActivityRow
 import org.openmetronome.data.dailyPracticeDuration
 import org.openmetronome.domain.fit.FitReadLimits
 import org.openmetronome.domain.fit.FitSession
@@ -148,16 +149,18 @@ private fun FitCandidateCard(
                 Text("Możliwy duplikat · zgodne czasy lub dane FIT")
                 if (row.match.possible.isNotEmpty()) {
                     var showMatches by remember { mutableStateOf(false) }
-                    val matches by produceState<List<org.openmetronome.data.MusicActivityRow>>(emptyList(), row.match.possible, showMatches) {
-                        if (showMatches) value = runCatching { data.fitMatchDetails(row.match.possible.map { it.activityId }) }.getOrDefault(emptyList())
-                    }
                     TextButton({ showMatches = !showMatches }) { Text(if (showMatches) "Ukryj dopasowania" else "Pokaż dopasowania") }
-                    matches.forEach { match ->
-                        val category = MusicActivityKind.valueOf(match.kind).label()
-                        val date = historyDate(match.startAt, ZoneId.of(match.zoneId))
-                        val duration = dailyPracticeDuration(match.timerDurationMs)
-                        val deleted = if (match.deletedAt != null) " · usunięta" else ""
-                        Text("$category · $date · $duration$deleted")
+                    if (showMatches) {
+                        val matches by produceState(emptyList<MusicActivityRow>(), row.match.possible) {
+                            value = runCatching { data.fitMatchDetails(row.match.possible.map { it.activityId }) }.getOrDefault(emptyList())
+                        }
+                        matches.forEach { match ->
+                            val category = MusicActivityKind.valueOf(match.kind).label()
+                            val date = historyDate(match.startAt, ZoneId.of(match.zoneId))
+                            val duration = dailyPracticeDuration(match.timerDurationMs)
+                            val deleted = if (match.deletedAt != null) " · usunięta" else ""
+                            Text("$category · $date · $duration$deleted")
+                        }
                     }
                     val deleted = row.match.possible.count { it.deletedAt != null }
                     Text("W historii: ${row.match.possible.size} · usunięte: $deleted")

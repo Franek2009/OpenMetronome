@@ -6,6 +6,7 @@ import java.io.InputStream
 import java.time.ZoneId
 import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -74,10 +75,14 @@ internal class FitImportViewModel : ViewModel() {
     private fun cancelInputs() {
         val read = inputRead ?: return
         inputRead = null
-        read.cancellations.forEach { it() }
         val stream = read.stream.getAndSet(null)
-        if (stream != null) kotlinx.coroutines.CoroutineScope(Dispatchers.IO).launch {
+        // A provider callback can stall. Closing the detached stream must not wait for it.
+        val cleanup = CoroutineScope(Dispatchers.IO)
+        if (stream != null) cleanup.launch {
             runCatching { stream.close() }
+        }
+        cleanup.launch {
+            read.cancellations.forEach { cancel -> runCatching { cancel() } }
         }
     }
 
