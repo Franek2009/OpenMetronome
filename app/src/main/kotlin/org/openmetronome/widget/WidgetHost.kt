@@ -10,6 +10,8 @@ import android.view.View
 import android.widget.RemoteViews
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import org.openmetronome.MainActivity
 import org.openmetronome.OpenMetronomeApplication
 import org.openmetronome.R
@@ -33,6 +35,7 @@ object WidgetHost {
     private var statisticsJob: Job? = null
     private val clockRevision = MutableStateFlow(0L)
     private val statisticsRetry = MutableStateFlow(0L)
+    private val statisticsDelivery = Mutex()
     @Volatile private var statistics = "Ładowanie statystyk…"
     @Volatile private var metronomeStatistics: Result<WidgetStatistics>? = null
     @Volatile private var musicStatistics: Result<WidgetStatistics>? = null
@@ -46,17 +49,16 @@ object WidgetHost {
     fun publish(context: Context, state: MetronomeState) = publishSnapshot(context, WidgetModel.playback(state))
     fun publishSnapshot(context: Context, snapshot: WidgetPlayback) {
         playback.value = snapshot
-        try {
-            if (hasWidgets(context)) observe(context.applicationContext)
-        } catch (error: RuntimeException) {
-            Log.w("OpenMetronomeWidget", "Launcher unavailable", error)
-        }
+        widgetsChanged(context)
     }
 
+    // Called on Main so concurrent entry points cannot start duplicate observers.
     @OptIn(ExperimentalCoroutinesApi::class)
     private fun observe(context: Context) {
         if (!hasWidgets(context)) {
-            scope.coroutineContext.cancelChildren()
+            controlsJob?.cancel()
+            dateJob?.cancel()
+            statisticsJob?.cancel()
             controlsJob = null
             dateJob = null
             statisticsJob = null
@@ -118,17 +120,24 @@ object WidgetHost {
     }
 
     fun widgetsChanged(context: Context) {
-        try { observe(context.applicationContext) }
-        catch (error: RuntimeException) { Log.w("OpenMetronomeWidget", "Launcher unavailable", error) }
+        val app = context.applicationContext
+        scope.launch {
+            try { observe(app) }
+            catch (error: RuntimeException) { Log.w("OpenMetronomeWidget", "Launcher unavailable", error) }
+        }
     }
 
     fun clockChanged() { clockRevision.value += 1 }
 
     suspend fun refresh(context: Context) {
         val app = context.applicationContext as OpenMetronomeApplication
-        if (!hasWidgets(app)) return
-        statisticsRetry.value += 1
-        observe(app)
+        val shouldRefresh = withContext(Dispatchers.Main.immediate) {
+            if (!hasWidgets(app)) return@withContext false
+            statisticsRetry.value += 1
+            observe(app)
+            true
+        }
+        if (!shouldRefresh) return
         drawActivityWidgets(app)
         withContext(Dispatchers.IO) {
             try {
@@ -278,7 +287,9 @@ object WidgetHost {
         return views
     }
 
-    private fun drawStatistics(context: Context) {
+    // Read the cached projection inside the lock. A resize must not deliver an older
+    // RemoteViews after the observer publishes a newer result.
+    private suspend fun drawStatistics(context: Context) = statisticsDelivery.withLock {
         val manager = AppWidgetManager.getInstance(context)
         val configStore = WidgetConfigurationStore(context)
         for (id in ids(context, StatisticsWidget::class.java)) {

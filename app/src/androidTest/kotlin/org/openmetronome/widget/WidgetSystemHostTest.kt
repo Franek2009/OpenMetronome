@@ -12,6 +12,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.openmetronome.TestApplication
+import org.openmetronome.data.MusicStatisticsPreferences
 import org.openmetronome.domain.model.MusicActivityDetails
 import org.openmetronome.domain.model.MusicActivityKind
 
@@ -22,43 +23,50 @@ class WidgetSystemHostTest {
         val context = instrumentation.targetContext
         val application = context.applicationContext as TestApplication
         val data = application.data
-        val priorSettings = runBlocking(Dispatchers.IO) { data.ready.await(); data.settings.musicStatistics.first() }
         val offset = java.time.ZoneOffset.ofHours(12 - java.time.ZonedDateTime.now(java.time.ZoneOffset.UTC).hour)
-        runBlocking(Dispatchers.IO) {
+        val priorSettings = runBlocking(Dispatchers.IO) {
+            data.ready.await()
+            data.awaitWrites()
+            val saved = data.settings.musicStatistics.first()
             data.database.clearAllTables()
-            data.settings.saveMusicStatistics(org.openmetronome.data.MusicStatisticsPreferences(zone = offset))
+            data.settings.saveMusicStatistics(MusicStatisticsPreferences(zone = offset))
+            saved
         }
         val manager = AppWidgetManager.getInstance(context)
         val host = AppWidgetHost(context, (UUID.randomUUID().hashCode() and 0x3fffffff) + 1)
         val id = host.allocateAppWidgetId()
         val store = WidgetConfigurationStore(context)
         try {
-            assertTrue(manager.bindAppWidgetIdIfAllowed(id, ComponentName(context, StatisticsWidget::class.java)))
             store.put(id, WidgetConfiguration(scope = WidgetStatisticsScope.MUSIC))
+            assertTrue(manager.bindAppWidgetIdIfAllowed(id, ComponentName(context, StatisticsWidget::class.java)))
             lateinit var view: android.appwidget.AppWidgetHostView
             instrumentation.runOnMainSync {
-                host.startListening()
                 view = host.createView(context, id, manager.getAppWidgetInfo(id))
-                view.setAppWidget(id, manager.getAppWidgetInfo(id))
+                host.startListening()
             }
-            runBlocking { WidgetHost.refresh(context) }
             fun waitForText(expected: String) {
                 val deadline = android.os.SystemClock.uptimeMillis() + 10_000
-                var found = false
-                while (!found && android.os.SystemClock.uptimeMillis() < deadline) {
+                var displayed: String? = null
+                do {
                     instrumentation.runOnMainSync {
-                        found = view.findViewById<android.widget.TextView>(org.openmetronome.R.id.widget_stats)?.text?.contains(expected) == true
+                        displayed = view.findViewById<android.widget.TextView>(org.openmetronome.R.id.widget_stats)?.text?.toString()
                     }
-                    if (!found) android.os.SystemClock.sleep(50)
-                }
-                assertTrue("Widget did not display $expected", found)
+                    if (displayed == expected) return
+                    android.os.SystemClock.sleep(50)
+                } while (android.os.SystemClock.uptimeMillis() < deadline)
+                assertEquals("Widget displayed a different duration", expected, displayed)
             }
+            waitForText("0 min 00 s")
+            // Exercise a system refresh and a Room change without forcing either publication.
+            manager.updateAppWidgetOptions(id, Bundle().apply {
+                putInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 250)
+            })
             val now = System.currentTimeMillis()
             val zone = offset.id
             val details = MusicActivityDetails.manual(MusicActivityKind.LESSON, now - 600_000, now - 300_000, zone)
             data.addMusicActivity(details)
             runBlocking { data.awaitWrites() }
-            waitForText("5 min")
+            waitForText("5 min 00 s")
             val activity = runBlocking { data.musicActivities.first().single() }
             val backup = java.io.ByteArrayOutputStream()
             data.exportBackup { backup }
@@ -66,18 +74,18 @@ class WidgetSystemHostTest {
             assertTrue(backup.size() > 0)
             data.editMusicActivity(activity.id, MusicActivityDetails.manual(MusicActivityKind.LESSON, now - 900_000, now - 300_000, zone))
             runBlocking { data.awaitWrites() }
-            waitForText("10 min")
+            waitForText("10 min 00 s")
             data.importBackup({ java.io.ByteArrayInputStream(backup.toByteArray()) }, {})
             runBlocking { data.awaitWrites() }
-            waitForText("5 min")
+            waitForText("5 min 00 s")
             data.deleteMusicActivity(activity.id)
             runBlocking { data.awaitWrites() }
-            waitForText("0 s")
+            waitForText("0 min 00 s")
         } finally {
             instrumentation.runOnMainSync { host.stopListening() }
             host.deleteAppWidgetId(id)
             store.remove(intArrayOf(id))
-            runBlocking(Dispatchers.IO) { data.settings.saveMusicStatistics(priorSettings ?: org.openmetronome.data.MusicStatisticsPreferences()) }
+            runBlocking(Dispatchers.IO) { data.settings.saveMusicStatistics(priorSettings ?: MusicStatisticsPreferences()) }
         }
     }
 
