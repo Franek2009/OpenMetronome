@@ -54,11 +54,68 @@ class WidgetResourcesTest {
             WidgetShortcut(org.openmetronome.domain.model.MusicActivityKind.CONCERT, "", 60)))
         instrumentation.runOnMainSync {
             val mini = WidgetHost.activityViews(context, 1001, AddActivityWidget::class.java, config).apply(context, FrameLayout(context))
-            assertNotNull(mini.findViewById<View>(R.id.widget_activity_add))
+            val add = mini.findViewById<View>(R.id.widget_activity_add)
+            assertTrue(add.isClickable)
+            assertEquals("Dodaj aktywność", add.contentDescription.toString())
             val bar = WidgetHost.activityViews(context, 1002, ActivityShortcutsWidget::class.java, config).apply(context, FrameLayout(context))
             assertTrue(bar.findViewById<TextView>(R.id.widget_shortcut_1).text.contains("45"))
             assertTrue(bar.findViewById<TextView>(R.id.widget_shortcut_2).contentDescription.contains("Koncert"))
             assertTrue(bar.findViewById<TextView>(R.id.widget_shortcut_1).contentDescription.contains("Kontrabas"))
+        }
+    }
+
+    @Test fun streakTextUsesTheCorrectPolishDayForm() {
+        val expected = mapOf(
+            0 to "0 dni", 1 to "1 dzień", 2 to "2 dni", 5 to "5 dni",
+            11 to "11 dni", 12 to "12 dni", 21 to "21 dni", 22 to "22 dni",
+        )
+        instrumentation.runOnMainSync {
+            val config = WidgetConfiguration(showWeek = false, showActiveDays = false)
+            for ((count, days) in expected) {
+                val sample = WidgetStatistics(60_000, count, 60_000, 1, null, emptyList())
+                val view = WidgetHost.statisticsViews(context, 1012, config, Result.success(sample), false)
+                    .apply(context, FrameLayout(context))
+                assertEquals("Streak $count", "Seria: $days", view.findViewById<TextView>(R.id.widget_streak).text.toString())
+            }
+        }
+    }
+
+    @Test fun weeklyGoalUsesTheCorrectPolishDayCases() {
+        instrumentation.runOnMainSync {
+            val config = WidgetConfiguration(showStreak = false, showWeek = false)
+            for (goal in listOf(1, 2, 5)) {
+                val sample = WidgetStatistics(60_000, 1, 60_000, 1, goal, emptyList())
+                val view = WidgetHost.statisticsViews(context, 1013, config, Result.success(sample), false)
+                    .apply(context, FrameLayout(context))
+                val visibleUnit = if (goal == 1) "dzień" else "dni"
+                val spokenUnit = if (goal == 1) "dnia" else "dni"
+                assertEquals("Cel: 1/$goal $visibleUnit", view.findViewById<TextView>(R.id.widget_streak).text.toString())
+                assertEquals("Cel tygodniowy: 1 z $goal $spokenUnit",
+                    view.findViewById<View>(R.id.widget_goal_progress).contentDescription.toString())
+            }
+        }
+    }
+
+    @Test fun shortcutDescriptionsUseTheCorrectPolishMinuteForm() {
+        val expected = mapOf(
+            1 to "minuta", 2 to "minuty", 5 to "minut", 11 to "minut",
+            12 to "minut", 21 to "minut", 22 to "minuty", 112 to "minut",
+        )
+        instrumentation.runOnMainSync {
+            for ((count, unit) in expected) {
+                val shortcut = WidgetShortcut(org.openmetronome.domain.model.MusicActivityKind.LESSON, "Kontrabas", count)
+                val config = WidgetConfiguration(shortcuts = listOf(shortcut), durationMinutes = count)
+                val bar = WidgetHost.activityViews(context, 1014, ActivityShortcutsWidget::class.java, config)
+                    .apply(context, FrameLayout(context))
+                val entry = bar.findViewById<TextView>(R.id.widget_shortcut_1)
+                assertEquals("Shortcut $count", "Dodaj: Lekcja, Kontrabas, $count $unit", entry.contentDescription.toString())
+                val template = WidgetHost.activityViews(context, 1015, ActivityTemplateWidget::class.java, config)
+                    .apply(context, FrameLayout(context))
+                val templateOpen = template.findViewById<TextView>(R.id.widget_activity_open)
+                assertTrue(templateOpen.isClickable)
+                assertTrue(templateOpen.text.endsWith("$count min"))
+            }
+            assertThrows(IllegalArgumentException::class.java) { WidgetShortcut(durationMinutes = 0) }
         }
     }
 
@@ -85,18 +142,42 @@ class WidgetResourcesTest {
             val sized = context.createConfigurationContext(configuration)
             val density = sized.resources.displayMetrics.density
             val monday = java.time.LocalDate.of(2026, 11, 23)
-            val sample = WidgetStatistics(600_000, 3, 3_600_000, 4, 5, (0L..6L).map { WidgetDay(monday.plusDays(it), 0, false) })
+            val sample = WidgetStatistics(600_000, 1, 3_600_000, 1, 1, (0L..6L).map { WidgetDay(monday.plusDays(it), 0, false) })
             val view = WidgetHost.statisticsViews(sized, 1010, WidgetConfiguration(scope = WidgetStatisticsScope.MUSIC), Result.success(sample), false)
                 .apply(sized, FrameLayout(sized))
             val width = (250 * density).toInt(); val height = (160 * density).toInt()
             view.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY))
             view.layout(0, 0, width, height)
-            val detail = view.findViewById<TextView>(R.id.widget_streak)
-            assertTrue(detail.text.contains("Seria") && detail.text.contains("Tydzień") && detail.text.contains("4/5"))
-            for (line in 0 until detail.lineCount) assertEquals("Clipped statistics", 0, detail.layout.getEllipsisCount(line))
-            val bounds = android.graphics.Rect(); detail.getDrawingRect(bounds)
-            (view as android.view.ViewGroup).offsetDescendantRectToMyCoords(detail, bounds)
-            assertTrue("Clipped statistics bounds: $bounds", bounds.bottom <= height)
+            if (InstrumentationRegistry.getArguments().getString("captureUi") == "true") {
+                val bitmap = android.graphics.Bitmap.createBitmap(width, height, android.graphics.Bitmap.Config.ARGB_8888)
+                try {
+                    view.draw(android.graphics.Canvas(bitmap))
+                    java.io.File(context.cacheDir, "ui-v012-widget-statistics-compact-large-font.png").outputStream().use {
+                        assertTrue(bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it))
+                    }
+                } finally {
+                    bitmap.recycle()
+                }
+            }
+            assertEquals(View.GONE, view.findViewById<View>(R.id.widget_week).visibility)
+            assertEquals("Seria: 1 dzień · Tydzień: 1 h 00 min 00 s · Cel: 1/1 dzień",
+                view.findViewById<TextView>(R.id.widget_streak).text.toString())
+            for (id in listOf(R.id.widget_statistics_title, R.id.widget_stats, R.id.widget_streak)) {
+                val label = view.findViewById<TextView>(id)
+                val layout = label.layout
+                assertEquals("Clipped text $id", label.text.length, layout.getLineEnd(layout.lineCount - 1))
+                for (line in 0 until layout.lineCount) assertEquals("Ellipsized label $id", 0, layout.getEllipsisCount(line))
+                val textHeight = layout.height + label.totalPaddingTop + label.totalPaddingBottom
+                assertTrue("Clipped height $id: $textHeight px in ${label.height} px", textHeight <= label.height)
+                val bounds = android.graphics.Rect()
+                label.getDrawingRect(bounds)
+                (view as android.view.ViewGroup).offsetDescendantRectToMyCoords(label, bounds)
+                assertTrue("Statistics label $id outside widget: $bounds", bounds.left >= 0 && bounds.right <= width && bounds.bottom <= height)
+            }
+            val configure = view.findViewById<View>(R.id.widget_configure)
+            assertTrue(view.isClickable && configure.isClickable)
+            assertEquals("Konfiguruj widget", configure.contentDescription.toString())
+            assertEquals("Cel tygodniowy: 1 z 1 dnia", view.findViewById<View>(R.id.widget_goal_progress).contentDescription.toString())
         }
     }
 

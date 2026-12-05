@@ -238,11 +238,23 @@ object WidgetHost {
                 val duration = if (shortcut.durationMinutes % 60 == 0) "${shortcut.durationMinutes / 60}h" else "${shortcut.durationMinutes}m"
                 setTextViewText(view, "${shortcut.category.compactWidgetLabel()}\n$duration")
                 val instrument = shortcut.instrument.takeIf { it.isNotBlank() }?.let { ", $it" }.orEmpty()
-                setContentDescription(view, "Dodaj: ${shortcut.category.widgetLabel()}$instrument, ${shortcut.durationMinutes} minut")
+                setContentDescription(view, "Dodaj: ${shortcut.category.widgetLabel()}$instrument, ${minuteCount(shortcut.durationMinutes)}")
                 setOnClickPendingIntent(view, activityIntent(context, id, index))
             }
             setOnClickPendingIntent(R.id.widget_activity_configure, configureIntent(context, id))
         }
+    }
+
+    private fun dayCount(days: Int) = if (days == 1) "1 dzień" else "$days dni"
+
+    private fun minuteCount(minutes: Int): String {
+        val unit = when {
+            minutes == 1 -> "minuta"
+            minutes % 100 in 12..14 -> "minut"
+            minutes % 10 in 2..4 -> "minuty"
+            else -> "minut"
+        }
+        return "$minutes $unit"
     }
 
     private fun drawControls(context: Context, value: WidgetPlayback?, error: String? = null) {
@@ -308,15 +320,16 @@ object WidgetHost {
             views.setTextViewText(R.id.widget_stats, when { value == null -> "Ładowanie statystyk…"; value.isFailure -> "Statystyki niedostępne"; else -> dailyPracticeDuration(summary!!.todayMs) })
             views.setTextViewText(R.id.widget_streak, summary?.let {
                 listOfNotNull(if (!it.hasData) "Brak danych" else null,
-                    if (config.showStreak) "Seria: ${it.streakDays} dni" else null,
+                    if (config.showStreak) "Seria: ${dayCount(it.streakDays)}" else null,
                     if (config.showWeek) "Tydzień: ${dailyPracticeDuration(it.weekMs)}" else null,
-                    if (config.showActiveDays) it.weeklyGoal?.let { goal -> "Cel: ${it.activeDays}/$goal dni" } ?: "Aktywne dni: ${it.activeDays}" else null).joinToString(" · ")
+                    if (config.showActiveDays) it.weeklyGoal?.let { goal -> "Cel: ${it.activeDays}/${dayCount(goal)}" } ?: "Aktywne dni: ${it.activeDays}" else null).joinToString(" · ")
             }.orEmpty())
             val goal = summary?.weeklyGoal?.takeIf { config.showActiveDays && it > 0 }
             views.setViewVisibility(R.id.widget_goal_progress, if (goal != null) View.VISIBLE else View.GONE)
             if (goal != null) {
                 views.setProgressBar(R.id.widget_goal_progress, goal, summary.activeDays.coerceIn(0, goal), false)
-                views.setContentDescription(R.id.widget_goal_progress, "Cel tygodniowy: ${summary.activeDays} z $goal dni")
+                val goalDays = if (goal == 1) "1 dnia" else "$goal dni"
+                views.setContentDescription(R.id.widget_goal_progress, "Cel tygodniowy: ${summary.activeDays} z $goalDays")
             }
             val showChart = expanded && config.showChart && summary != null
             views.setViewVisibility(R.id.widget_week, if (showChart) View.VISIBLE else View.GONE)
