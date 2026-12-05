@@ -106,6 +106,12 @@ zimne wczytanie konfiguracji, blokadę backupu i pojedynczy Start na atrapie sil
 Ciche testy API26/35 zapisują screeny UI oraz renderowane podglądy widgetów
 z przykładowymi danymi. Te podglądy nie zastępują odbioru w launcherze telefonu.
 
+W [PR #54](https://github.com/Franek2009/OpenMetronome/pull/54) kontrolowana próba
+na API 26 DEV odtworzyła nadpisanie świeżego czasu przez spóźnione RemoteViews
+po zmianie rozmiaru. Po poprawce host otrzymał aktualny wynik jako ostatni.
+Na A14 sprawdzono poprawny wynik po zapisie i bezpośrednio następującym resize.
+Dokładna kolejność publikacji pozostaje pokryta próbą emulatorową.
+
 Do odbioru użytkownika: dodanie/usunięcie i resize w używanym launcherze,
 wspólne sterowanie z aplikacją i powiadomieniem, czytelność z dużą czcionką,
 zimny proces, zatrzymanie po utracie focus i zachowanie po ponownym uruchomieniu.
