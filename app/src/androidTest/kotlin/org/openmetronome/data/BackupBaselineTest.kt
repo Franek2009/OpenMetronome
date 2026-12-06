@@ -4,6 +4,8 @@ import android.content.Intent
 import android.os.Build
 import android.os.Debug
 import android.os.SystemClock
+import android.system.ErrnoException
+import android.system.Os
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isSelected
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
@@ -56,6 +58,31 @@ class BackupBaselineTest {
 
     @Test
     @BackupBaselineQualification
+    fun productionByteLimitsAreInclusive() {
+        assumeTrue("Explicit qualification only", args.getString("backupQualification") == "true")
+        val production = BackupStreamLimits()
+        assertEquals(16L * 1024 * 1024, production.expanded)
+        assertEquals(17L * 1024 * 1024, production.compressed)
+        val block = ByteArray(8192)
+        for (limit in listOf(production.expanded, production.compressed)) {
+            var accepted = 0L
+            val destination = object : java.io.OutputStream() {
+                override fun write(value: Int) { accepted++ }
+                override fun write(bytes: ByteArray, offset: Int, length: Int) { accepted += length }
+            }
+            val counted = BackupOutputLimit(destination, limit) {}
+            repeat((limit / block.size).toInt() - 1) { counted.write(block) }
+            counted.write(block, 0, block.size - 1)
+            assertEquals(limit - 1, accepted)
+            counted.write(0)
+            assertEquals(limit, accepted)
+            assertThrows(IllegalArgumentException::class.java) { counted.write(0) }
+            assertEquals(limit, accepted)
+        }
+    }
+
+    @Test
+    @BackupBaselineQualification
     fun capture(): Unit = runBlocking {
         assumeTrue("Explicit benchmark only", args.getString("backupBaseline") == "true")
         check(args.getString("allowAudio") == "false" && args.getString("allowHaptics") == "false")
@@ -66,13 +93,20 @@ class BackupBaselineTest {
         val app = context.applicationContext as TestApplication
         val dir = File(context.cacheDir, "backup-baseline-${UUID.randomUUID()}").also { check(it.mkdir()) }
         val reportPath = File(context.cacheDir, "backup-baseline-$count-$profile.json")
+        val qualification = args.getString("backupQualification") == "true"
         val results = JSONArray()
         val report = JSONObject().put("api", Build.VERSION.SDK_INT).put("playbacks", count)
-            .put("profile", profile).put("maxHeapBytes", Runtime.getRuntime().maxMemory()).put("phases", results)
+            .put("profile", profile).put("qualification", qualification).put("maxHeapBytes", Runtime.getRuntime().maxMemory())
+            .put("abi", Build.SUPPORTED_ABIS.first()).put("gaugeDelayMs", Gauge.DELAY_MS).put("phases", results)
         fun saveReport() = reportPath.writeText(report.toString(2))
         fun add(value: JSONObject) { results.put(value); saveReport() }
+        fun starting(phase: String) {
+            report.put("activePhase", phase)
+            saveReport()
+            android.util.Log.i("BackupQualification", "$count/$profile: $phase")
+        }
         report.put("status", "running")
-        saveReport()
+        starting("startup")
         val data = AppData(context, dir)
         try {
             val config = MetronomeConfig(tempo = Tempo(123), sound = SoundConfig(customSampleId = id(3, 0)))
@@ -80,6 +114,7 @@ class BackupBaselineTest {
             val fallback = File(dir, "small-incoming.ombak")
             data.ready.await()
             val sampleHashes = linkedMapOf<String, String>()
+            starting("fixture")
             measure(dir, "fixture", ::add) { _, result ->
                 seed(data, dir, count, profile == "dense", config, sampleHashes)
                 result.put("rows", rowCounts(data))
@@ -92,7 +127,16 @@ class BackupBaselineTest {
             val experimentOnly = args.getString("backupExperimentOnly") == "true"
             val experiment = args.getString("backupExperiment") == "true"
             require(!experimentOnly || experiment)
-            for (visible in if (experimentOnly) emptyList() else listOf(false, true)) {
+            val captureModes = when {
+                experimentOnly -> emptyList()
+                qualification -> listOf(false)
+                else -> listOf(false, true)
+            }
+            val initialRows = if (qualification) {
+                starting("initial-fingerprint")
+                fingerprint(data).also { report.put("before", it) }
+            } else null
+            for (visible in captureModes) {
                 val mode = if (visible) "statistics" else "closed"
                 var activity: ActivityScenario<MainActivity>? = null
                 try {
@@ -110,8 +154,10 @@ class BackupBaselineTest {
                             }
                         }
                     }
+                    starting("$mode-preflight")
                     measure(dir, "$mode-preflight", ::add) { _, result -> result.put("estimate", preflight(data)) }
                     if (archive.exists()) check(archive.delete())
+                    starting("$mode-export")
                     measure(dir, "$mode-export", ::add) { gauge, result ->
                         val start = now()
                         var opened = false
@@ -160,9 +206,43 @@ class BackupBaselineTest {
                         add(JSONObject().put("phase", "$mode-validate-archive").put("outcome", "no-archive-after-limit"))
                     }
                     val full = archive.isFile
+                    if (qualification && !full) {
+                        starting("verify-public-refusal")
+                        assertEquals(initialRows, fingerprint(data))
+                        assertEquals(config, data.settings.load())
+                        assertEquals(sampleHashes, sampleHashes.keys.associateWith { digest(File(dir, "samples/$it.wav").readBytes()) })
+                        val proof = playback(count, ConfigCodec.encode(config), emptyList())
+                        assertTrue(data.reservePlayback())
+                        try { data.recordSession(proof) } finally { data.playbackFinished() }
+                        data.awaitWrites()
+                        assertEquals(count + 1L, data.dao.total().first().sessions)
+                        assertFalse(data.sessionWriteFailed.value)
+                        if (count == BackupStreamLimits().items) {
+                            val isolation = BackupStreamLimits(expanded = 256L * 1024 * 1024)
+                            val failure = runCatching {
+                                data.samples.backup {
+                                    data.database.withTransaction {
+                                        StreamingBackupWriter(data.database.openHelper.writableDatabase, isolation) {}
+                                            .write(archive, 3, ConfigCodec.encode(config), null, ::backupSample)
+                                    }
+                                }
+                            }.exceptionOrNull()
+                            assertEquals("Backup row limit exceeded: practice_sessions", failure?.message)
+                            report.put("publicSessionRowLimitRefusal", failure?.message)
+                        }
+                        // Remove only the test's probe playback to restore the 100,000-row fixture.
+                        data.database.withTransaction {
+                            data.database.openHelper.writableDatabase.execSQL("DELETE FROM practice_sessions WHERE id = ?", arrayOf(proof.id))
+                        }
+                        assertEquals(count.toLong(), data.dao.total().first().sessions)
+                        report.put("publicRefusalPreservedDataAndAllowedNextPlayback", true)
+                        saveReport()
+                        continue
+                    }
                     val source = if (full) archive else fallback
                     val expectedRows = if (full) fingerprint(data) else null
                     data.settings.save(config.copy(tempo = Tempo(79)))
+                    starting("$mode-restore")
                     measure(dir, "$mode-restore", ::add) { gauge, result ->
                         result.put("source", if (full) "same-history" else "small-valid-archive")
                         restore(data, dir, source, BackupStreamLimits(), gauge, result)
@@ -193,6 +273,40 @@ class BackupBaselineTest {
                     items = 150_000, activities = 30_000, intervals = 120_000, corrections = 100_000)
                 val owner = currentCoroutineContext()
                 BackupStaging.create(File(dir, "backup-staging")).use { stage ->
+                    val expectedPreferences = data.settings.preferencesSnapshot()
+                    if (qualification && profile == "dense") {
+                        starting("qualification-row-limits")
+                        measure(dir, "qualification-row-limits", ::add) { _, result ->
+                            val rows = rowCounts(data)
+                            val defaults = BackupStreamLimits()
+                            val ceiling = limits.copy(items = defaults.items)
+                            val attempts = listOf(
+                                "activities" to limits.copy(activities = defaults.activities),
+                                "intervals" to limits.copy(intervals = defaults.intervals),
+                                "normalizedDays" to ceiling,
+                            )
+                            for ((name, guarded) in attempts) {
+                                val failure = runCatching {
+                                    data.samples.backup {
+                                        data.database.withTransaction {
+                                            StreamingBackupWriter(data.database.openHelper.writableDatabase, guarded, owner::ensureActive)
+                                                .write(stage.archive, 3, ConfigCodec.encode(data.settings.load()), expectedPreferences, ::backupSample)
+                                        }
+                                    }
+                                }.exceptionOrNull()
+                                val reason = requireNotNull(failure?.message) { "$name unexpectedly passed" }
+                                val expected = when (name) {
+                                    "activities" -> "Backup row limit exceeded: music_activities"
+                                    "intervals" -> "Backup row limit exceeded: music_activity_intervals"
+                                    else -> "Session timeline exceeds supported backup size"
+                                }
+                                assertTrue("$name: $reason", reason.contains(expected, ignoreCase = true))
+                                result.put(name, reason)
+                            }
+                            result.put("rows", rows)
+                        }
+                    }
+                    starting("experiment-export")
                     measure(dir, "experiment-export", ::add) { gauge, result ->
                         val start = now()
                         val phases = JSONObject()
@@ -212,15 +326,50 @@ class BackupBaselineTest {
                         result.put("archiveBytes", stage.archive.length())
                         phases.put("VALIDATION", ms(now() - start))
                         StreamingBackupValidator(limits, owner::ensureActive).validate(stage.archive, stage.index)
+                        result.put("expandedBytes", java.util.zip.ZipFile(stage.archive).use { zip ->
+                            zip.entries().asSequence().sumOf { it.size }
+                        })
                         result.put("outcome", "validated")
                     }
-                    val expectedRows = fingerprint(data)
-                    val expectedPreferences = data.settings.preferencesSnapshot()
+                    val delivered = if (qualification) File(dir, "delivered.ombak").also { file ->
+                        starting("experiment-delivery")
+                        measure(dir, "experiment-delivery", ::add) { _, result ->
+                            stage.deliver(file.outputStream(), owner::ensureActive)
+                            assertEquals(stage.archive.length(), file.length())
+                            assertEquals(fileDigest(stage.archive), fileDigest(file))
+                            result.put("archiveBytes", file.length())
+                        }
+                    } else stage.archive
+                    val expectedRows = initialRows ?: fingerprint(data)
                     data.settings.save(config.copy(tempo = Tempo(79)))
+                    starting("experiment-restore")
                     measure(dir, "experiment-restore", ::add) { gauge, result ->
-                        restore(data, dir, stage.archive, limits, gauge, result)
+                        restore(data, dir, delivered, limits, gauge, result)
                     }
-                    assertEquals(expectedRows, fingerprint(data))
+                    starting("verify-restored-data")
+                    val restoredRows = fingerprint(data)
+                    assertEquals(expectedRows, restoredRows)
+                    report.put("after", restoredRows)
+                    if (qualification) {
+                        if (args.getString("backupEmptyRestore") == "true") {
+                            starting("experiment-empty-restore")
+                            val emptyDir = File(dir, "empty-restore")
+                            val empty = AppData(context, emptyDir)
+                            try {
+                                empty.ready.await()
+                                measure(dir, "experiment-empty-restore", ::add) { gauge, result ->
+                                    restore(empty, emptyDir, delivered, limits, gauge, result)
+                                }
+                                assertEquals(expectedRows, fingerprint(empty))
+                                assertEquals(config, empty.settings.load())
+                                assertEquals(expectedPreferences, empty.settings.preferencesSnapshot())
+                                assertEquals(sampleHashes, sampleHashes.keys.associateWith { digest(File(emptyDir, "samples/$it.wav").readBytes()) })
+                            } finally {
+                                empty.closeTestStorage()
+                                emptyDir.deleteRecursively()
+                            }
+                        }
+                    }
                     assertEquals(expectedPreferences, data.settings.preferencesSnapshot())
                     assertEquals(config, data.settings.load())
                     assertEquals(sampleHashes, sampleHashes.keys.associateWith { digest(File(dir, "samples/$it.wav").readBytes()) })
@@ -231,7 +380,25 @@ class BackupBaselineTest {
             try { data.recordSession(next) } finally { data.playbackFinished() }
             assertEquals(count + 1L, data.dao.total().first().sessions)
             assertFalse(data.sessionWriteFailed.value)
-            report.put("postBackupSessionPersisted", true).put("status", "complete")
+            if (qualification) {
+                starting("verify-reopen")
+                val beforeClose = fingerprint(data)
+                val beforeClosePreferences = data.settings.preferencesSnapshot()
+                data.closeTestStorage()
+                val reopened = AppData(context, dir)
+                try {
+                    reopened.ready.await()
+                    assertEquals(beforeClose, fingerprint(reopened))
+                    assertEquals(config, reopened.settings.load())
+                    assertEquals(beforeClosePreferences, reopened.settings.preferencesSnapshot())
+                    assertEquals(sampleHashes, sampleHashes.keys.associateWith { digest(File(dir, "samples/$it.wav").readBytes()) })
+                    report.put("reopenPreservedData", true)
+                } finally { reopened.closeTestStorage() }
+            }
+            report.put("postBackupSessionPersisted", true).put("status", "complete").remove("activePhase")
+        } catch (failure: Throwable) {
+            report.put("status", "failed").put("error", failure.javaClass.simpleName + ": " + failure.message)
+            throw failure
         } finally {
             saveReport()
             data.closeTestStorage()
@@ -293,27 +460,43 @@ class BackupBaselineTest {
     private fun fingerprint(data: AppData): String {
         val queries = mapOf("practice_sessions" to "id", "practice_days" to "sessionId,date",
             "presets" to "id", "custom_samples" to "id", "music_activities" to "id",
-            "music_activity_intervals" to "activityId,startAt", "grouping_corrections" to "id")
+            "music_activity_intervals" to "activityId,startAt", "grouping_corrections" to "id",
+            "fit_activity_origins" to "activityId")
         val digest = MessageDigest.getInstance("SHA-256")
         val discard = object : java.io.OutputStream() { override fun write(value: Int) = Unit }
-        val out = java.io.DataOutputStream(java.security.DigestOutputStream(discard, digest))
+        val out = java.io.DataOutputStream(java.security.DigestOutputStream(discard, digest).buffered())
         for ((table, key) in queries) {
             out.writeString(table)
-            data.database.openHelper.readableDatabase.query("SELECT * FROM $table ORDER BY $key").use { cursor ->
-                while (cursor.moveToNext()) {
-                    for (column in 0 until cursor.columnCount) {
-                        val type = cursor.getType(column)
-                        out.writeByte(type)
-                        when (type) {
-                            android.database.Cursor.FIELD_TYPE_INTEGER -> out.writeLong(cursor.getLong(column))
-                            android.database.Cursor.FIELD_TYPE_STRING -> out.writeString(cursor.getString(column))
-                            android.database.Cursor.FIELD_TYPE_NULL -> Unit
-                            else -> error("Unexpected fixture column type")
+            val columns = key.split(',')
+            val bound = columns.joinToString(",") { "?" }
+            var last: Array<Any>? = null
+            do {
+                val where = if (last == null) "" else "WHERE ($key) > ($bound)"
+                val args = last ?: emptyArray()
+                last = null
+                val query = androidx.sqlite.db.SimpleSQLiteQuery("SELECT * FROM $table $where ORDER BY $key LIMIT 128", args)
+                data.database.openHelper.readableDatabase.query(query).use { cursor ->
+                    while (cursor.moveToNext()) {
+                        for (column in 0 until cursor.columnCount) {
+                            val type = cursor.getType(column)
+                            out.writeByte(type)
+                            when (type) {
+                                android.database.Cursor.FIELD_TYPE_INTEGER -> out.writeLong(cursor.getLong(column))
+                                android.database.Cursor.FIELD_TYPE_STRING -> out.writeString(cursor.getString(column))
+                                android.database.Cursor.FIELD_TYPE_NULL -> Unit
+                                else -> error("Unexpected fixture column type")
+                            }
+                        }
+                        last = Array(columns.size) { i ->
+                            val column = cursor.getColumnIndexOrThrow(columns[i])
+                            if (cursor.getType(column) == android.database.Cursor.FIELD_TYPE_INTEGER) cursor.getLong(column)
+                            else cursor.getString(column)
                         }
                     }
                 }
-            }
+            } while (last != null)
         }
+        out.flush()
         return digest.digest().joinToString("") { "%02x".format(it) }
     }
 
@@ -344,7 +527,7 @@ class BackupBaselineTest {
 
     private fun rowCounts(data: AppData): JSONObject {
         val tables = listOf("practice_sessions", "practice_days", "presets", "custom_samples", "music_activities",
-            "music_activity_intervals", "grouping_corrections")
+            "music_activity_intervals", "grouping_corrections", "fit_activity_origins")
         return JSONObject().apply {
             for (table in tables) data.database.openHelper.readableDatabase.query("SELECT count(*) FROM $table").use {
                 check(it.moveToFirst())
@@ -392,7 +575,16 @@ class BackupBaselineTest {
                     intervals.size * 60_000L, if (fit) 1_000L else 1L, intervals,
                     instrument = if (i % 5 == 0) "Test instrument" else null,
                     note = if (i % 3 == 0) "Syntetyczna notatka ♪ ".repeat(if (dense) 10 else 4).trim() else null)
-                activityDao.insert(MusicActivity(id(2, i), details, START, START + 1, if (i % 10 == 0) START + 1 else null))
+                val activityId = id(2, i)
+                activityDao.insert(MusicActivity(activityId, details, START, START + 1, if (i % 10 == 0) START + 1 else null))
+                if (fit) {
+                    val summary = org.openmetronome.domain.fit.FitSessionSummary(anchor, last, last - anchor,
+                        details.timerDurationMs, null, 0, 0)
+                    val identity = FitImportIdentity.from(digest("B1.4 synthetic activity $i".toByteArray()),
+                        org.openmetronome.domain.fit.FitSession.Complete(0, summary, intervals))
+                    data.database.fitOrigins().insert(FitActivityOrigin(activityId, identity.key, 1, identity.fingerprint,
+                        anchor, last, null, last - anchor, details.timerDurationMs, 1_000L, 0, 0).also { it.validate() })
+                }
             }
         }
         data.database.grouping().insert(List(count / 100) { i ->
@@ -442,7 +634,7 @@ class BackupBaselineTest {
         gauge.capture()
         val start = now()
         val sampler = launch(Dispatchers.Default) {
-            while (isActive) { delay(50); gauge.capture() }
+            while (isActive) { delay(Gauge.DELAY_MS); gauge.capture() }
         }
         try { action(gauge, result) }
         finally {
@@ -455,37 +647,61 @@ class BackupBaselineTest {
     }
 
     private data class Reading(val heap: Long, val pss: Long, val db: Long, val wal: Long,
-        val archive: Long, val temporary: Long, val staging: Long, val fixtureBytes: Long)
+        val archive: Long, val temporary: Long, val staging: Long, val fixtureBytes: Long,
+        val allocatedBytes: Long)
 
     private class Gauge(private val dir: File) {
         private var first: Reading? = null
         private var last: Reading? = null
         private var max: Reading? = null
         private var samples = 0
+        private var firstAt = 0L
+        private var lastAt = 0L
+        private var longestGap = 0L
 
         @Synchronized fun capture() {
+            val at = now()
+            if (samples == 0) firstAt = at else longestGap = maxOf(longestGap, at - lastAt)
+            lastAt = at
             val runtime = Runtime.getRuntime()
+            val files = dir.walkTopDown().filter { it.isFile }.toList()
+            var logical = 0L
+            var allocated = 0L
+            for (file in files) {
+                try {
+                    val info = Os.stat(file.absolutePath)
+                    logical += info.st_size
+                    allocated += info.st_blocks * 512L
+                } catch (failure: ErrnoException) {
+                    // A concurrent checkpoint may have retired this file.
+                    if (failure.errno != android.system.OsConstants.ENOENT) throw failure
+                }
+            }
             val reading = Reading(runtime.totalMemory() - runtime.freeMemory(), Debug.getPss() * 1024,
                 File(dir, "practice.db").length(), File(dir, "practice.db-wal").length(),
                 File(dir, "export.ombak").length(),
                 File(dir, "restore-journal").walkTopDown().filter { it.isFile }.sumOf { it.length() },
                 File(dir, "backup-staging").walkTopDown().filter { it.isFile }.sumOf { it.length() },
-                dir.walkTopDown().filter { it.isFile }.sumOf { it.length() })
+                logical, allocated)
             if (first == null) first = reading
             last = reading
             max = max?.let { previous ->
                 Reading(maxOf(previous.heap, reading.heap), maxOf(previous.pss, reading.pss), maxOf(previous.db, reading.db),
                     maxOf(previous.wal, reading.wal), maxOf(previous.archive, reading.archive), maxOf(previous.temporary, reading.temporary),
-                    maxOf(previous.staging, reading.staging), maxOf(previous.fixtureBytes, reading.fixtureBytes))
+                    maxOf(previous.staging, reading.staging), maxOf(previous.fixtureBytes, reading.fixtureBytes),
+                    maxOf(previous.allocatedBytes, reading.allocatedBytes))
             } ?: reading
             samples++
         }
 
         fun result() = JSONObject().put("first", fields(first!!)).put("last", fields(last!!))
             .put("peak", fields(max!!)).put("samples", samples)
+            .put("meanSpacingMs", if (samples > 1) ms(lastAt - firstAt) / (samples - 1) else 0)
+            .put("longestGapMs", ms(longestGap))
         private fun fields(r: Reading) = JSONObject().put("heapBytes", r.heap).put("pssBytes", r.pss)
             .put("dbBytes", r.db).put("walBytes", r.wal).put("archiveBytes", r.archive).put("restoreWorkBytes", r.temporary).put("validationStagingBytes", r.staging)
-            .put("fixtureBytes", r.fixtureBytes)
+            .put("fixtureBytes", r.fixtureBytes).put("allocatedBytes", r.allocatedBytes)
+        companion object { const val DELAY_MS = 500L }
     }
 
     companion object {
@@ -495,6 +711,18 @@ class BackupBaselineTest {
         private fun id(kind: Int, n: Int) = UUID(kind.toLong(), n + 1L).toString()
         private fun now() = SystemClock.elapsedRealtimeNanos()
         private fun ms(nanos: Long) = nanos / 1_000_000.0
+        private fun fileDigest(file: File): String {
+            val digest = MessageDigest.getInstance("SHA-256")
+            file.inputStream().use { input ->
+                val buffer = ByteArray(64 * 1024)
+                while (true) {
+                    val read = input.read(buffer)
+                    if (read < 0) break
+                    digest.update(buffer, 0, read)
+                }
+            }
+            return digest.digest().joinToString("") { "%02x".format(it) }
+        }
         private fun digest(bytes: ByteArray) = MessageDigest.getInstance("SHA-256").digest(bytes)
             .joinToString("") { "%02x".format(it) }
     }
