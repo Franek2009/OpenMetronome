@@ -1,6 +1,7 @@
 package org.openmetronome.data
 
 import java.time.Instant
+import java.time.LocalDate
 import java.time.ZoneId
 
 /** Uses anchored elapsed audio duration, not a possibly adjusted wall clock. */
@@ -12,18 +13,23 @@ object PracticeTimeline {
     }
 
     internal fun visitDays(sessionId: String, startedAt: Long, durationMs: Long, zone: ZoneId,
-        maxDays: Int, visit: (PracticeDay) -> Unit): Int {
+        maxDays: Int, visit: (PracticeDay) -> Unit): Int = visitDates(startedAt, durationMs, zone, maxDays) { date, ms ->
+        visit(PracticeDay(sessionId, date.toString(), ms))
+    }
+
+    internal fun visitDates(startedAt: Long, durationMs: Long, zone: ZoneId,
+        maxDays: Int, visit: (LocalDate, Long) -> Unit): Int {
         require(durationMs >= 0)
         val end = Math.addExact(startedAt, durationMs)
         var cursor = startedAt
         var count = 0
         while (cursor < end) {
             require(count < maxDays) { "Session timeline exceeds supported backup size" }
-            val local = Instant.ofEpochMilli(cursor).atZone(zone)
-            val midnight = local.toLocalDate().plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
+            val day = Instant.ofEpochMilli(cursor).atZone(zone).toLocalDate()
+            val midnight = day.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
             val until = minOf(end, midnight)
             require(until > cursor)
-            visit(PracticeDay(sessionId, local.toLocalDate().toString(), until - cursor))
+            visit(day, until - cursor)
             count++
             cursor = until
         }

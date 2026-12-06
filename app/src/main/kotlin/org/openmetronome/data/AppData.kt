@@ -208,6 +208,7 @@ class AppData private constructor(
     val dao = database.practice()
     private val musicDao = database.musicActivities()
     private val groupingDao = database.grouping()
+    private val practiceStatistics = PracticeStatisticsReader(database)
 
     val musicActivities: Flow<List<MusicActivity>> = flow {
         ready.await()
@@ -371,10 +372,10 @@ class AppData private constructor(
         ready.await()
         emitAll(dao.durationOn(date.toString()))
     })
-    fun statisticsHistory(): Flow<StatisticsHistory> = flow {
+    internal fun statisticsHistory(): Flow<StatisticsHistory> = flow {
         emit(StatisticsHistory.Loading)
         ready.await()
-        emitAll(dao.statisticsSessions().map<List<PracticeSession>, StatisticsHistory> { StatisticsHistory.Ready(it) })
+        emitAll(dao.statisticsSessions().map<List<PracticeHistoryPlayback>, StatisticsHistory> { StatisticsHistory.Ready(it) })
     }.catch { error -> if (error is CancellationException) throw error else emit(StatisticsHistory.Unavailable) }
     @OptIn(ExperimentalCoroutinesApi::class)
     fun observeMusicStatistics(now: Flow<Instant>, retry: Flow<Unit> = emptyFlow()): Flow<MusicStatisticsState> = flow {
@@ -403,18 +404,36 @@ class AppData private constructor(
         if (error is CancellationException) throw error
         emit(MusicStatisticsState.Unavailable)
     }
-    suspend fun calculateAnalytics(sessions: List<PracticeSession>, preferences: StatisticsPreferences, today: java.time.LocalDate): PracticeAnalytics = withContext(Dispatchers.IO) {
-        val owner = currentCoroutineContext()
-        PracticeAnalyticsCalculator.calculate(sessions, preferences, today) { session ->
-            owner.ensureActive()
-            dao.timelineForStatistics(session.id, session.durationMs, session.checkpointAt)?.let {
-                runCatching { SessionTimelineCodec.decode(it, session.durationMs) }.getOrNull()
-            }
+    internal fun practiceChanges() = flow {
+        ready.await()
+        emitAll(database.invalidationTracker.createFlow("practice_sessions"))
+    }
+
+    internal suspend fun practiceSummary(preferences: StatisticsPreferences, today: java.time.LocalDate): PracticeSummary {
+        ready.await()
+        return practiceStatistics.summary(preferences, today)
+    }
+
+    internal fun observePracticeSummary(preferences: StatisticsPreferences, today: java.time.LocalDate) =
+        observePracticeStatistics { practiceStatistics.summary(preferences, today) }
+
+    internal fun observePracticeAnalysis(preferences: StatisticsPreferences) =
+        observePracticeStatistics { practiceStatistics.analysis(preferences) }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private fun <T> observePracticeStatistics(read: suspend () -> T): Flow<Result<T>?> = practiceChanges()
+        .transformLatest {
+            emit(null)
+            val result = try { Result.success(read()) }
+            catch (cancelled: CancellationException) { throw cancelled }
+            catch (error: Exception) { Result.failure(error) }
+            emit(result)
         }
-    }
-    suspend fun sessionTimeline(session: PracticeSession): String? = withContext(Dispatchers.IO) {
-        dao.timelineForStatistics(session.id, session.durationMs, session.checkpointAt)
-    }
+        .catch { error -> if (error is CancellationException) throw error else emit(Result.failure(error)) }
+
+    internal suspend fun practiceDetails(session: PracticeHistoryPlayback) =
+        dao.statisticsDetails(session.id, session.durationMs, session.checkpointAt)
+
     val total = dao.total().catch { error.value = "Nie udało się odczytać statystyk"; emit(PracticeTotal(0, 0)) }
     val displayPreferences = settings.display.catch { error.value = "Nie udało się odczytać ustawień ekranu"; emit(PracticeDisplayPreferences()) }
     fun statisticsPreferences(): Flow<Result<StatisticsPreferences>?> = settings.statistics
@@ -433,8 +452,8 @@ class AppData private constructor(
     fun observePracticeGrouping(): Flow<Result<PracticeGroupingSummary>> = flow {
         ready.await()
         val storageAvailability = combine(backupReservation, recoveryRequired) { reserved, recovery -> reserved to recovery }
-        emitAll(combine(dao.statisticsSessions(), groupingDao.observeCorrections(), settings.groupingGap,
-            storageAvailability) { _, _, gap, _ -> gap }.flatMapLatest { gap ->
+        emitAll(combine(database.invalidationTracker.createFlow("practice_sessions", "grouping_corrections"),
+            settings.groupingGap, storageAvailability) { _, gap, _ -> gap }.flatMapLatest { gap ->
             flow {
                 while (currentCoroutineContext().isActive) {
                     val now = System.currentTimeMillis()

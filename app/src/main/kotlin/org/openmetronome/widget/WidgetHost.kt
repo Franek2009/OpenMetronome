@@ -93,7 +93,11 @@ object WidgetHost {
                     if (error is CancellationException) throw error else emit(false)
                 }
             }
-            val historyChanges = statisticsRetry.flatMapLatest { data.statisticsHistory() }
+            val historyChanges = statisticsRetry.flatMapLatest {
+                data.practiceChanges().map { true }.catch { error ->
+                    if (error is CancellationException) throw error else emit(false)
+                }
+            }
             val preferenceChanges = statisticsRetry.flatMapLatest { data.statisticsPreferences() }
             val musicSettings = statisticsRetry.flatMapLatest { data.settings.musicStatistics.catch { error ->
                 if (error is CancellationException) throw error else emit(null)
@@ -102,11 +106,11 @@ object WidgetHost {
                 musicSettings) { history, preferences, musicReadable, _ -> Triple(history, preferences, musicReadable) }
                 .conflate().collectLatest { (history, preferences, musicReadable) ->
                     try {
-                        if (history is StatisticsHistory.Ready && preferences != null) {
-                            updateStatistics(context, data, history, preferences.getOrThrow(), musicReadable)
+                        if (history && preferences != null) {
+                            updateStatistics(context, data, preferences.getOrThrow(), musicReadable)
                         } else {
-                            statistics = if (history is StatisticsHistory.Unavailable) "Statystyki niedostępne" else "Ładowanie statystyk…"
-                            if (history is StatisticsHistory.Unavailable || preferences?.isFailure == true) {
+                            statistics = if (!history) "Statystyki niedostępne" else "Ładowanie statystyk…"
+                            if (!history || preferences?.isFailure == true) {
                                 metronomeStatistics = Result.failure(IllegalStateException(statistics))
                                 musicStatistics = Result.failure(IllegalStateException(statistics))
                             } else { metronomeStatistics = null; musicStatistics = null }
@@ -157,15 +161,15 @@ object WidgetHost {
         }
     }
 
-    private suspend fun updateStatistics(context: Context, data: AppData, history: StatisticsHistory.Ready, preferences: StatisticsPreferences, musicReadable: Boolean = true) {
+    private suspend fun updateStatistics(context: Context, data: AppData, preferences: StatisticsPreferences, musicReadable: Boolean = true) {
         if (ids(context, StatisticsWidget::class.java).isEmpty()) return
         val today = LocalDate.now()
         metronomeStatistics = try {
             val daily = data.dailyPractice(today).first { it !is DailyPractice.Loading }
             check(daily is DailyPractice.Ready) { "Practice statistics unavailable" }
             // Short sessions still contribute to today's saved total.
-            val analytics = PracticeAnalyticsCalculator.calculate(history.sessions, preferences, today) { null }
-            Result.success(WidgetStatisticsProjector.metronome(today, daily.durationMs, analytics))
+            val summary = data.practiceSummary(preferences, today)
+            Result.success(WidgetStatisticsProjector.metronome(today, daily.durationMs, summary))
         } catch (cancelled: CancellationException) { throw cancelled }
         catch (error: Exception) { Result.failure(error) }
         musicStatistics = if (!musicReadable) Result.failure(IllegalStateException("Music activities unavailable")) else try {

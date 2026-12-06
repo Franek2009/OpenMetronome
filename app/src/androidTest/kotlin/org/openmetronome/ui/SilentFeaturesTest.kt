@@ -1305,6 +1305,28 @@ class SilentFeaturesTest {
         compose.waitUntil(5000) { compose.onAllNodesWithText("Zakończ sesję").fetchSemanticsNodes().isEmpty() }
     }
 
+    @Test fun metronomeAnalysisRefreshesAndLeavingItReturnsToCurrentSummary() {
+        val start = java.time.LocalDate.now().atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+        val config = ConfigCodec.encode(MetronomeConfig())
+        val timeline = SessionTimelineCodec.encode(SessionTimeline(true, listOf(SessionConfiguration(0, config))))
+        val session = PracticeSession(java.util.UUID.randomUUID().toString(), start, start + 60_000, 60_000,
+            true, false, java.time.ZoneId.systemDefault().id, config, timeline)
+        runBlocking { data.dao.saveSession(session) }
+        fun waitForText(value: String) = compose.waitUntil(10000) {
+            compose.onAllNodesWithText(value, substring = true).fetchSemanticsNodes().isNotEmpty()
+        }
+        page("Statystyki")
+        waitForText("Zaliczony czas dzisiaj: 1 min 0 s")
+        compose.onNodeWithText("Znany przebieg", substring = true).assertDoesNotExist()
+        compose.onNodeWithText("Analiza").performClick()
+        waitForText("Znany przebieg: 1 min 00 s")
+        runBlocking { data.dao.saveSession(session.copy(durationMs = 120_000, checkpointAt = start + 120_000)) }
+        waitForText("Znany przebieg: 2 min 00 s")
+        compose.onNodeWithText("Podsumowanie").performClick()
+        waitForText("Zaliczony czas dzisiaj: 2 min 0 s")
+        compose.onNodeWithText("Znany przebieg", substring = true).assertDoesNotExist()
+    }
+
     @Test fun groupingCorrectionRefreshesSessionAverageWithoutNavigation() {
         val now = System.currentTimeMillis()
         val start = now - 14_400_000

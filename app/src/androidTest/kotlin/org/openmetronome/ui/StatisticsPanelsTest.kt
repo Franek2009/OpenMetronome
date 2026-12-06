@@ -31,7 +31,7 @@ class StatisticsPanelsTest {
         300000, true, interrupted, "UTC", ConfigCodec.encode(MetronomeConfig()))
 
     @Test fun legacyPracticeIsUnknownAnalysisRatherThanInventedZeroTempo() {
-        val stats = PracticeAnalyticsCalculator.calculate(listOf(session("old")), StatisticsPreferences(), today)
+        val stats = PracticeAnalysisAccumulator().result(session("old").durationMs, hasHistory = true)
         compose.setContent { OpenMetronomeTheme { PracticeAnalysisPanel(stats) } }
         compose.onNodeWithText("Znany przebieg: 0 min 00 s").assertIsDisplayed()
         compose.onNodeWithText("Bez pełnego przebiegu: 5 min 00 s").assertIsDisplayed()

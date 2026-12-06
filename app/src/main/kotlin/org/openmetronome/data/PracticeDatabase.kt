@@ -20,6 +20,10 @@ data class PracticeDay(val sessionId: String, val date: String, val durationMs: 
 data class DayTotal(val date: String, val durationMs: Long)
 data class PracticeTotal(val sessions: Long, val durationMs: Long)
 
+internal data class PracticeHistoryPlayback(val id: String, val startedAt: Long, val durationMs: Long,
+    val zoneId: String, val checkpointAt: Long)
+internal data class PracticeHistoryDetails(val config: String, val timeline: String?)
+
 @Entity(tableName = "custom_samples")
 data class CustomSampleRecord(@PrimaryKey val id: String, val name: String, val createdAt: Long)
 
@@ -34,8 +38,10 @@ abstract class PracticeDao {
     @Upsert abstract suspend fun savePreset(preset: Preset)
     @Query("DELETE FROM presets WHERE id = :id") abstract suspend fun deletePreset(id: String)
     @Query("SELECT * FROM practice_sessions ORDER BY startedAt DESC LIMIT 100") abstract fun sessions(): Flow<List<PracticeSession>>
-    @Query("SELECT id,startedAt,checkpointAt,durationMs,finished,interrupted,zoneId,config,NULL AS timeline FROM practice_sessions ORDER BY startedAt DESC,id")
-    abstract fun statisticsSessions(): Flow<List<PracticeSession>>
+    @Query("SELECT id, startedAt, durationMs, zoneId, checkpointAt FROM practice_sessions ORDER BY startedAt DESC, id")
+    internal abstract fun statisticsSessions(): Flow<List<PracticeHistoryPlayback>>
+    @Query("SELECT config, timeline FROM practice_sessions WHERE id=:id AND durationMs=:duration AND checkpointAt=:checkpoint")
+    internal abstract suspend fun statisticsDetails(id: String, duration: Long, checkpoint: Long): PracticeHistoryDetails?
     @Query("SELECT id,startedAt,checkpointAt,durationMs,finished,interrupted,zoneId,config,NULL AS timeline FROM practice_sessions ORDER BY startedAt ASC,id")
     abstract suspend fun csvSessions(): List<PracticeSession>
     @Query("SELECT timeline FROM practice_sessions WHERE id=:id AND durationMs=:duration AND checkpointAt=:checkpoint")

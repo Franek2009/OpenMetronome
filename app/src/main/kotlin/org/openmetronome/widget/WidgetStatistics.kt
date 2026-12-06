@@ -2,7 +2,7 @@ package org.openmetronome.widget
 
 import java.time.LocalDate
 import org.openmetronome.data.MusicStatisticsSummary
-import org.openmetronome.data.PracticeAnalytics
+import org.openmetronome.data.PracticeSummary
 
 /** A projection of the existing statistics, not an independent statistics calculator. */
 internal data class WidgetDay(val date: LocalDate, val durationMs: Long, val active: Boolean)
@@ -18,16 +18,16 @@ internal data class WidgetStatistics(
 )
 
 internal object WidgetStatisticsProjector {
-    fun metronome(today: LocalDate, savedTodayMs: Long, analytics: PracticeAnalytics): WidgetStatistics {
+    fun metronome(today: LocalDate, savedTodayMs: Long, summary: PracticeSummary): WidgetStatistics {
         val monday = today.minusDays((today.dayOfWeek.value - 1).toLong())
-        val values = analytics.days.associate { LocalDate.parse(it.date) to it.durationMs }
+        val values = summary.days.associate { LocalDate.parse(it.date) to it.durationMs }
         val days = (0L..6L).map { offset ->
             val date = monday.plusDays(offset)
             WidgetDay(date, if (date <= today) values[date] ?: 0L else 0L,
-                date <= today && date in analytics.activeDates)
+                date <= today && date in summary.activeDates)
         }
-        return WidgetStatistics(savedTodayMs, analytics.summary.currentStreak, analytics.weekMs,
-            days.count { it.active }, null, days, analytics.days.isNotEmpty() || savedTodayMs > 0)
+        return WidgetStatistics(savedTodayMs, summary.summary.currentStreak, summary.weekMs,
+            days.count { it.active }, null, days, summary.days.isNotEmpty() || savedTodayMs > 0)
     }
 
     fun music(summary: MusicStatisticsSummary): WidgetStatistics {
