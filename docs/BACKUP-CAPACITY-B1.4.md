@@ -41,6 +41,23 @@ uwzględnia zmienioną zawartość fixture i odczyt przez bieżący dekoder.
   przerywa proces sondy przed zatwierdzeniem, po zatwierdzeniu oraz
   podczas recovery. Środowisko testowe nie wymaga zapełniania dysku.
 
+### Identyfikacja APK oraz izolacja
+
+Obie zmierzone macierze użyły tych samych binariów. SHA-256 APK
+debug PROD to `a936be6ce87c78e3871fbac88aba9b162523064cc1e9ecb8d147c3db3f712870`.
+SHA-256 APK instrumentacji to `e27e9bfc35529e75e7ef8ddc1495dff27d58a27def981c8477eae67914548d18`.
+Przebudowany APK instrumentacji nie zastępuje identyfikacji tych
+artefaktów. Dane źródłowe porównania zachowano w raportach API 26 i 35.
+
+Podwyższone wartości `BackupStreamLimits` są przekazywane w
+`app/src/androidTest`, wyłącznie po podaniu flagi instrumentacji.
+Publiczne wejścia eksportu i importu tworzą produkcyjne domyślne
+limity. Obie metody pomiarowe mają adnotację
+`BackupBaselineQualification`. Standardowy [cichy zestaw CI](../scripts/quiet-emulator.sh)
+wyklucza tę adnotację, a dodatkowe zestawy UI i aktualizacji wybierają
+konkretne klasy lub metody. Zwykła kompilacja APK instrumentacji
+nie uruchamia pomiarów.
+
 ### Powtórzenie pomiaru
 
 Zbuduj i zainstaluj `assembleProdDebug` i `assembleProdDebugAndroidTest`
@@ -194,3 +211,128 @@ identyczne APK PROD i instrumentacji w obu zmierzonych macierzach.
 Końcowa lokalna kompilacja ponownie dała identyczny APK PROD. SHA-256
 przebudowanego APK instrumentacji różni się od zmierzonego egzemplarza,
 więc ten plik nie stanowi dowodu z przebiegów.
+
+## Pojemność w codziennym użyciu
+
+### Co zmierzono i co policzono
+
+- Pomiar 100 tys. odtworzeń nie jest pomiarem rzeczywistego użytkownika.
+  Syntetyczny prosty profil wygenerował ok. 656 B zapisu odtworzenia
+  przed dniówkami, a gęsty ok. 1 653 B. Jedna dniówka zajmuje 62 B przy
+  UUID i dacie ISO. Przy 1,021 dniówki na odtworzenie daje to w przybliżeniu
+  720 B i 1 720 B na odtworzenie. Pełne rozmiary z sekcją FIT1, długimi
+  notatkami i korektami podaje tabela pomiarowa.
+- Szacunek dla odtworzenia bez zapisu zmian konfiguracji to ok. 520 B.
+  Domyślną konfigurację zmierzono z kodeka jako 373 B UTF-8. Pozostałe
+  bajty to UUID, strefa, znaczniki czasu, długości pól i typowa dniówka.
+  Liczba zdarzeń konfiguracji, strefa i granice dni zmieniają ten koszt.
+- Ręczna aktywność z jednym przedziałem bez opisu to ok. 150 B.
+  FIT z trzema przedziałami i pochodzeniem to ok. 430 B bez opisu,
+  w tym ok. 250 B na rekord FIT1 przy krótkim ordinalu. Każdy dodatkowy
+  przedział zajmuje 16 B. Pole notatki dokłada także 44 B narzutu
+  rekordu notatki i jej rzeczywiste bajty UTF-8. Do scenariuszy
+  przyjmujemy 250 B na wpis ręczny i 580 B na FIT z umiarkowanym
+  opisem. Długie notatki i tombstones również wchodzą do kopii.
+- Typowy preset z krótką nazwą i domyślną konfiguracją to ok. 450 B.
+  Własny WAV jest normalizowany do maks. 3 884 B PCM z nagłówkiem,
+  plus zwykle kilkadziesiąt bajtów metadanych. Do szacunku odkładamy
+  ok. 140 KiB na 32 maksymalne sample, 32 typowe presety, preferencje
+  i nagłówki. To założenie o rozmiarze metadanych. Liczba 32 presetów
+  opisuje model, a aplikacja dopuszcza inne rozmiary kolekcji.
+
+Jeśli odtworzenia dominują, 16 MiB daje orientacyjnie **32 tys. prostych
+odtworzeń bez historii zmian**, **23 tys. przy profilu lekkich zmian**
+albo **9,7 tys. przy profilu gęstych zmian** po zarezerwowaniu powyższych
+metadanych. Te wartości liczą dane rozwinięte. Stopień kompresji ZIP-a
+nie powiększa tego budżetu.
+
+| Scenariusz szacunkowy | Odtworzenia / tydz. | Ręczne / FIT na tydz. | Koszt odtworzenia | Orientacyjny czas do granicy |
+| --- | ---: | ---: | ---: | ---: |
+| Lekki, po jednym przez 5 dni | 5 | 1 / 1 | 520–720 B | 72–93 lata |
+| Regularny, po 3 przez 6 dni | 18 | 3 / 2 | 520–720 B | 22–28 lat |
+| Intensywny, po 7 przez 6 dni | 42 | 4 / 4 | 520–720 B | 9,5–13 lat |
+| Bardzo częsty Start/Stop, po 12 codziennie | 84 | 5 / 7 | 720–1 720 B | 2,1–4,9 roku |
+
+To iloraz dostępnych bajtów i tygodniowego kosztu, przy 52 tygodniach
+na rok, skorygowany o najwcześniejszą bramkę liczby rekordów. Długie
+horyzonty pokazują skalę zapasu przy stałym obciążeniu. To nie jest
+prognoza żywotności instalacji. Masowy import i częsta automatyzacja
+tempa mogą przesunąć granicę znacznie wcześniej. Dla bazy z samymi FIT
+średnio po 7 przedziałów limit 65 536 zostawia najwyżej ok. 9,3 tys.
+takich aktywności, nawet jeśli zmieszczą się w bajtach. Przy
+2 000-znakowych notatkach lub wielu korektach koszt z tabeli zaniża
+zajętość. Ręczne usunięcie aktywności zachowuje tombstone i może nie
+odzyskać miejsca.
+
+### Porównanie z publicznym 1.2.1 i zachowanie przy odmowie
+
+Na tagu `v1.2.1` (`f63088045057e8bfa74d65e61f7f34935c8b6490`)
+publiczny format to v2 z 16 MiB po rozwinięciu, 17 MiB ZIP-a,
+100 000 elementów na kolekcję historii i maks. 32 samplami.
+Porównanie kodeka i strumieniowego zapisu wykazuje ten sam budżet
+bajtów pól wspólnych v2 dla prawidłowych danych. Kodek konfiguracji,
+timeline i kanoniczny WAV zachowują ten sam zapis. Obecny v2 pomija
+aktywności, FIT1 i korekty. Jego wstępna kontrola historii liczy
+rzeczywiste pola i nie używa starego wstępnego oszacowania opartego na
+stałej 64 B na wiersz. Produkcyjny encoder i walidator nadal
+egzekwują pełne 16/17 MiB. Odczyt starych, poprawnych v1/v2 jest
+zachowany. To porównanie kodu i danych pomiarowych, bez ponawiania
+benchmarku starego APK.
+
+**Brak obniżenia limitu wspólnego zakresu.** Przy pełnym v3 te same
+odtworzenia i sample mogą się przestać mieścić przez nowe dane,
+co oznacza mniejszy realny zapas dla odtworzeń. Na gęstym profilu
+oba dotychczasowe i nowe wydanie odrzucają już samą historię ponad
+16 MiB. Strumieniowanie zmniejsza koszt pamięci i pozwala
+przywrócić małą kopię nad większą bieżącą bazą przy dostępnej rezerwie.
+
+`AppData` pokazuje ogólne „Nie udało się zapisać kopii zapasowej.
+Plik może być niepełny; dane aplikacji nie zostały zmienione”.
+Przy odmowie pojemności selektor docelowy jeszcze się nie otwiera.
+Komunikat nie wskazuje przekroczonego limitu, stopnia zapełnienia
+ani sposobu wyjścia. Import FIT ma osobny ogólny komunikat o miejscu
+i limicie kopii, a przy niespełnionej kontroli pojemności nie zapisuje
+rozszerzającej historii partii. Zwykłe odtworzenia mogą zapisywać się
+dalej także po przekroczeniu budżetu backupu.
+
+Użytkownik może spróbować jawnego eksportu zgodności v2 dla danych
+metronomu, presetów i sampli. V1 może dodatkowo pominąć timeline oraz
+nowsze preferencje i odmawia dla niektórych konfiguracji. CSV może
+zabezpieczyć listę odtworzeń do odczytu, jeśli eksport się powiedzie.
+CSV pomija aktywności muzyczne, FIT, presety i sample, a aplikacja
+nie przywraca z niego backupu. Gdy pełne v3 odmawia, aplikacja nie
+oferuje podziału, eksportu według dat ani innej pełnej ścieżki
+przeniesienia nowych danych. Starsza sprawdzona kopia v3 zabezpiecza
+wyłącznie stan z chwili jej wykonania. Należy zachować oryginalne FIT
+i źródła sampli. Brak uprzedzenia oraz pełnej ścieżki po odmowie
+pozostaje ryzykiem dla intensywnych użytkowników.
+
+### Decyzja
+
+**GO dla pojemności 1.3 przy obecnych limitach 16/17 MiB** i jawnej
+informacji o ograniczeniu. Wyniki nie uzasadniają podniesienia limitów
+przed 1.3 ani gwarancji pełnej kopii 100 tys. odtworzeń w produkcji.
+Czytelniejszy powód odmowy i kontrola pojemności na żądanie pozostają
+oddzielnym zadaniem. Wersja aplikacji oraz format i kod produkcyjny
+pozostają bez zmian.
+
+## Kwalifikacja Statystyk i dużych partii FIT
+
+1. **Statystyki.** Na API 26/35 porównać 10/50/100 tys. odtworzeń i
+   gęstą historię aktywności. Mierzyć pierwszy poprawny widok na
+   zimno i ciepło, czas interakcji oraz odświeżenia po zapisie,
+   edycji, usunięciu, zmianie strefy i restore. Zbierać czas zapytań
+   i kalkulatora, klatki UI, stertę/PSS oraz timeouty. Porównać zakres
+   Metronom i Cała aktywność i sprawdzić wyniki względem referencyjnej
+   unii przedziałów, w tym przy DST.
+2. **FIT.** Wykorzystać syntetyczne partie małe, przy limicie i ponad
+   limitem. Rozdzielić odczyt SAF, parsowanie, budowę podglądu,
+   deduplikację i transakcyjny zapis z dokładną kontrolą pojemności
+   backupu. Mierzyć czasy, responsywność i anulowanie, pamięć i dysk.
+   Uwzględnić 20 plików, 8 MiB na plik i 32 MiB na partię,
+   100 sesji, wiele przedziałów, duplikaty, usunięte wpisy i historię
+   blisko budżetu v3. Sprawdzić brak częściowego zapisu po odmowie.
+3. **Bramka.** Uzyskać powtarzalną bazę pomiarową i osobno wskazać
+   pierwsze wąskie gardło. Uzgodnić akceptowalne czasy i budżet
+   pamięci przed zmianą algorytmów. Próby pozostają opt-in, bez
+   publicznych danych i bez obciążania rutynowego CI.
