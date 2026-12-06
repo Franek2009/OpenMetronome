@@ -23,3 +23,12 @@ Po anulowaniu UI może przyjąć kolejne polecenie od razu. Aplikacja odłącza 
 - **Odbiór fizyczny lokalnych plików.** APK DEV z commita `79ab12a78e18959bef268f804d8bb15612127c46` i CI `47448301378` uzyskał **14 PASS, 0 FAIL, 0 BLOCKED** na Samsungu Galaxy A14 z Androidem 15. Sprawdzono rzeczywisty DocumentsUI, oba anulowania, partię mieszaną, opisy, zapis, dwa dokładne duplikaty, polską etykietę w dopasowaniu, czytelność kart i trwałość po zimnym uruchomieniu. Łączny czas pozostał 3 min 17 s, logcat DEV bez awarii ani ANR, a APK produkcyjne pozostało identyczne. Raport i zrzuty znajdują się w `.tooling/fit-c-phone-reception/`.
 - **Końcowy odbiór zgodności z Garmin Forerunner 55.** Podpisany trwały DEV z commita `9004a59a08e7e140cf1d281063fd4445e408b1a1` uzyskał na Samsungu Galaxy A14 **11 PASS, 0 FAIL, 0 BLOCKED**. Użytkownik zaakceptował odbiór poprawki P1. W rzeczywistym DocumentsUI zaimportowano dwa urządzeniowe pliki Activity jako kompletne sesje z jednym i dwoma przedziałami. Porównanie kopii v3 potwierdziło raportowany timer, dokładne przedziały, poprawny przyrost unii czasu na niepokrywającej się historii oraz zachowanie metadanych FIT po restarcie i przywróceniu pełnej kopii. Sprawdzono deduplikację, aktualizację widgetu oraz zachowanie wcześniejszych danych i sześciu przypiętych widgetów po aktualizacji DEV w miejscu. Instalacje PROD i DEV Debug pozostały bez zmian. Tymczasowe pliki FIT usunięto z telefonu. Dowody i oryginały pozostają prywatne. [Poprawka P1](https://github.com/Franek2009/OpenMetronome/pull/56) · [CI testowanego kodu](https://github.com/Franek2009/OpenMetronome/actions/runs/47569495777).
 - **Backlog i ograniczenia.** Ręczny wybór strefy czasowej importu pozostaje poza etapem C. Podgląd pokazuje strefę systemową, a strefę statystyk można ustawić osobno. Próby konkretnego problematycznego dostawcy na fizycznym telefonie pozostają otwarte. Odbiór wymuszonych awarii dotyczy kontrolowanego dostawcy na emulatorze.
+
+### Dodatkowa próba DocumentsUI na API 26
+
+Podczas kwalifikacji wydajności 1.3 automatyzacja systemowego selektora nie
+odnalazła syntetycznej pozycji `01-failure.fit`. Wynik próby pozostaje
+nierozstrzygnięty. Brakuje dowodu błędu aplikacji lub dekodera. Kontrolowana
+próba z podanym wynikiem selektora, rzeczywistym ContentResolver i tym samym
+DocumentsProvider potwierdziła obsługę błędu i anulowania. Odbiór fizyczny
+lokalnych plików ma osobne wyniki.
