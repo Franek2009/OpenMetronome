@@ -65,13 +65,30 @@ zachowują tylko podsumowania. Powtórzenie tej samej krawędzi w tej samej
 sekundzie jest pomijane. Sprzeczne powtórzenia i nieznane zdarzenia timera
 powodują przejście do podsumowania.
 
-Przedział ma rozdzielczość 1 s. Dopuszczamy różnicę między raportowanym timerem
-a sumą przedziałów do 1 s na przedział. Okno sesji jest wyznaczane przez
-raportowany start i elapsed. Może objąć rzeczywisty znacznik stop późniejszy
-o co najwyżej sekundę, bez zmiany znacznika i raportowanych sum. Większe
-rozbieżności z podanym znacznikiem końca lub nakładające się okna uniemożliwiają
-wiarygodne przypisanie przedziałów. Brak pary zdarzeń nie zastępuje się początkiem
-ani końcem podsumowania.
+Znaczniki timera mają rozdzielczość 1 s. Raportowany koniec sesji to
+`start_time + total_elapsed_time`. `Session.timestamp` jest czasem zapisania
+komunikatu i nie wyznacza ani nie weryfikuje okna, w obu kolejnościach zapisu
+podsumowania (Summary First i Summary Last).
+[Wyjaśnienie Garmin FIT SDK](https://forums.garmin.com/developer/fit-sdk/b/news-announcements/posts/important-fit-activity-file-message-change)
+
+Dotychczasowa ścieżka może zachować rzeczywisty STOP do 1000 ms po
+raportowanym końcu. Jeżeli w tym oknie brakuje zamknięcia, importer może
+uwzględnić ostatni `STOP_ALL` oddalony od raportowanego końca o maksymalnie
+2000 ms. Wymaga jednej sesji, kompletnego ciągu bez dodatkowych krawędzi
+i dokładnie jednego znacznika `Record` po raportowanym końcu, o czasie równym
+temu `STOP_ALL`. Dodatkowe `Record` o tym samym czasie również wyłączają tę
+ścieżkę. Limit 2000 ms to reguła kompatybilności, bez gwarancji ze specyfikacji
+FIT. W tym przypadku ostatni przedział kończy się na
+`start_time + total_elapsed_time`, wcześniejsze granice pozostają zgodne
+ze zdarzeniami, a raportowane sumy zostają zachowane.
+Z `Record` odczytujemy wyłącznie timestamp i trzymamy dwa największe znaczniki
+w pamięci, niezależnie od liczby rekordów.
+
+W obu ścieżkach dopuszczamy różnicę między raportowanym timerem a sumą
+przedziałów do 1 s na przedział. Brak pary zdarzeń, nakładające się okna
+i niejednoznaczne przypisanie pozostają przyczynami wyniku bez przedziałów.
+Statystyki nadal obliczają unię przedziałów aktywności, a podgląd pokazuje
+osobno czas raportowany przez urządzenie.
 
 | Przypadek | Elapsed | Timer | Przedziały |
 | --- | ---: | ---: | --- |
@@ -99,7 +116,7 @@ zablokowanego wywołania dostawcy dokumentów będzie częścią integracji SAF.
 Fixture'y w `app/src/test/resources/fit` są syntetyczne. Generator to
 `python3 scripts/generate-fit-fixtures.py`. Niezależne sprawdzenie wykonano
 przez `python3 scripts/verify-fit-fixtures.py` z dostępnym na ścieżce Pythona
-pakietem `fitdecode==0.11.0`. Potwierdzono pięć plików, CRC, typ Activity,
+pakietem `fitdecode==0.11.0`. Potwierdzono siedem plików, CRC, typ Activity,
 sumy i timestampy sesji, kolejność zdarzeń oraz wartość pola developerskiego
 w skompresowanym rekordzie. Pakiet nie jest zależnością aplikacji ani CI.
 

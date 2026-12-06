@@ -32,8 +32,13 @@ jest wydaniem stabilnym. Obejmuje poprawki widgetów i edycji presetów;
   [B2](FIT-PERSISTENCE-B2.md) zakończono. [PR #52](https://github.com/Franek2009/OpenMetronome/pull/52)
   dostarczył migrację Room, trwałą deduplikację FIT i backup metadanych.
   Zatwierdzony HEAD przeszedł CI 7/7 oraz 12/12 aktualizacji APK z dziennikami v1–v3.
-  Wybór plików, podgląd i integracja należą do etapu C. Automatyczna
-  synchronizacja pozostaje osobnym tematem.
+  [Etap C](FIT-IMPORT-UI-C.md) zakończył integrację lokalnego importu.
+  [PR #56](https://github.com/Franek2009/OpenMetronome/pull/56) domyka poprawkę
+  P1 zgodności z Garmin Forerunner 55. Użytkownik zaakceptował końcowy odbiór
+  rzeczywistych plików na Samsungu A14 (11 PASS, 0 FAIL, 0 BLOCKED).
+  Ręczny wybór strefy importu i próby problematycznych dostawców na
+  fizycznym telefonie pozostają otwarte. Automatyczna synchronizacja jest
+  osobnym tematem.
 - **1.4:** rozważana opcjonalna synchronizacja local-first, z możliwością
   samodzielnego hostowania serwera i pełną pracą offline. Architektura nie jest
   jeszcze zatwierdzona.

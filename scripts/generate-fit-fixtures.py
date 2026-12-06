@@ -72,12 +72,23 @@ def main():
     multiple = (start + event(120, 4) + event(0, 0) + event(60, 1) + event(60, 0) + event(60, 0)
                 + summary + session(60, 120, 60000, 60000) + session(0, 60, 60000, 60000) + activity(2))
     incomplete = start + event(0, 0) + summary + session(0, 130, 130051, 130051) + activity(1)
+    sample_time_definition = definition(4, 20, ((253, 4, U32), (3, 1, 2)))
+    def sample(seconds):
+        return record(4, 'IB', ANCHOR + seconds, 99)
+
+    late_continuous = (start + sample_time_definition + event(0, 0) + sample(55) + event(85, 4)
+                       + sample(85) + summary + session(0, 92, 83_310, 83_310) + activity(1))
+    late_paused = (file_id() + summary + session(0, 0, 293_850, 192_995) + definition(1, 21, EVENT)
+                   + sample_time_definition + event(0, 0) + event(50, 1) + event(150, 0) + sample(293)
+                   + sample(295) + event(295, 4) + activity(1))
     fixtures = {
         'continuous': container(continuous),
         'paused-big-endian': container(paused, 12, protocol=0x10),
         'compressed-developer': container(compressed),
         'multiple-reordered': container(multiple, with_header_crc=False),
         'summary-only': container(incomplete),
+        'late-stop-continuous': container(late_continuous),
+        'late-stop-paused': container(late_paused),
     }
     for name, data in fixtures.items():
         (ROOT / f'{name}.fit').write_bytes(data)
