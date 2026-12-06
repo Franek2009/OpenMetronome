@@ -27,7 +27,7 @@ class WidgetStatisticsTest {
 
     @Test fun metronomeRetainsSavedTodayEvenWhenShortSessionsAreExcludedFromStatistics() {
         val today = LocalDate.of(2026, 11, 25)
-        val analytics = PracticeAnalyticsCalculator.calculate(emptyList(), StatisticsPreferences(), today) { null }
+        val analytics = PracticeSummaryAccumulator(StatisticsPreferences()).result(today)
         val result = WidgetStatisticsProjector.metronome(today, 10_000, analytics)
         assertEquals(10_000L, result.todayMs)
         assertTrue(result.hasData)

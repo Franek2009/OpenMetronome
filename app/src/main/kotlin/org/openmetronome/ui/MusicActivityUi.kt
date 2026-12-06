@@ -252,7 +252,7 @@ internal fun GroupingPreviewDialog(preview: PracticeGroupingPreview, close: () -
 }
 
 @Composable
-internal fun GroupedHistory(data: AppData, sessions: List<PracticeSession>,
+internal fun GroupedHistory(data: AppData, sessions: List<PracticeHistoryPlayback>,
     grouping: Result<PracticeGroupingSummary>?, retryGrouping: () -> Unit) {
     var expanded by rememberSaveable { mutableStateOf<String?>(null) }
     var preview by remember { mutableStateOf<PracticeGroupingPreview?>(null) }
@@ -297,18 +297,22 @@ internal fun GroupedHistory(data: AppData, sessions: List<PracticeSession>,
     }
     if (groups.isEmpty() && grouping?.isSuccess == true) Text("Brak odtworzeń.")
     sessions.firstOrNull { it.id == selectedId }?.let { session ->
-        val config = remember(session.config) { runCatching { ConfigCodec.decode(session.config) }.getOrNull() }
-        val timeline by produceState<Result<SessionTimeline?>?>(null, session) {
-            value = try { Result.success(data.sessionTimeline(session)?.let { SessionTimelineCodec.decode(it, session.durationMs) }) }
+        val details by produceState<Result<PracticeHistoryDetails?>?>(null, session) {
+            value = try { Result.success(data.practiceDetails(session)) }
             catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
             catch (error: Exception) { Result.failure(error) }
+        }
+        val stored = details?.getOrNull()
+        val config = remember(stored?.config) { stored?.config?.let { runCatching { ConfigCodec.decode(it) }.getOrNull() } }
+        val timeline = remember(stored?.timeline, session.durationMs) {
+            stored?.timeline?.let { runCatching { SessionTimelineCodec.decode(it, session.durationMs) } }
         }
         AlertDialog(onDismissRequest = { selectedId = null }, title = { Text("Szczegóły odtworzenia") }, text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 Text(dailyPracticeDuration(session.durationMs))
                 Text("Strefa: ${session.zoneId}")
                 config?.let { Text("${it.effectiveBpmLabel} BPM · ${it.timeSignature.numerator}/${it.timeSignature.denominator}") }
-                Text(when { timeline == null -> "Wczytywanie przebiegu…"; timeline?.isFailure == true -> "Nie udało się odczytać przebiegu."
+                Text(when { details == null -> "Wczytywanie przebiegu…"; details?.isFailure == true || timeline?.isFailure == true -> "Nie udało się odczytać przebiegu."
                     timeline?.getOrNull()?.complete == true -> "Pełny zapis zmian konfiguracji"; else -> "Brak pełnego przebiegu konfiguracji." })
                 timeline?.getOrNull()?.changes?.take(50)?.forEach { change ->
                     val item = ConfigCodec.decode(change.config)

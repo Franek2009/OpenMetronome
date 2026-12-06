@@ -30,8 +30,11 @@ jest wydaniem stabilnym. Obejmuje poprawki widgetów i edycji presetów;
   [Kwalifikacja B1.4](BACKUP-CAPACITY-B1.4.md) potwierdziła pełny
   round-trip dwóch profili 100 tys. odtworzeń na obu API w obwiedni
   eksperymentalnej. Rekomendacja utrzymuje limity 16/17 MiB przed 1.3.
-  Kontrola pojemności na żądanie i wydajność Statystyk pozostają
-  osobnymi zadaniami.
+  Kontrola pojemności na żądanie pozostaje osobnym zadaniem. Wyraźny
+  komunikat o limicie eksportu ma priorytet [P2 przed RC](https://github.com/Franek2009/OpenMetronome/issues/58).
+  [Optymalizacja Statystyk Metronomu](STATISTICS-PERFORMANCE-1.3.md) jest
+  bramką P1 przed RC. Kwalifikacja FIT potwierdziła limity, anulowanie
+  i atomowość zapisu. Optymalizacja dekodera FIT zostaje w backlogu.
   [B2](FIT-PERSISTENCE-B2.md) zakończono. [PR #52](https://github.com/Franek2009/OpenMetronome/pull/52)
   dostarczył migrację Room, trwałą deduplikację FIT i backup metadanych.
   Zatwierdzony HEAD przeszedł CI 7/7 oraz 12/12 aktualizacji APK z dziennikami v1–v3.
