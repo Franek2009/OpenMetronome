@@ -27,8 +27,11 @@ jest wydaniem stabilnym. Obejmuje poprawki widgetów i edycji presetów;
   B1.3 zakończył implementację [skalowalnego przywracania i odzyskiwania](BACKUP-RESTORE-B1.3.md)
   przy publicznych limitach 16/17 MiB. [PR #51](https://github.com/Franek2009/OpenMetronome/pull/51)
   scalono po audycie, CI 7/7 i 622/622 testach emulatorowych.
-  Otwarte B1.4 obejmuje kwalifikację większych limitów, pomiary zasobów
-  i kontrolę pojemności backupu. Wydajność Statystyk pozostaje osobnym zadaniem.
+  [Kwalifikacja B1.4](BACKUP-CAPACITY-B1.4.md) potwierdziła pełny
+  round-trip dwóch profili 100 tys. odtworzeń na obu API w obwiedni
+  eksperymentalnej. Rekomendacja utrzymuje limity 16/17 MiB przed 1.3.
+  Kontrola pojemności na żądanie i wydajność Statystyk pozostają
+  osobnymi zadaniami.
   [B2](FIT-PERSISTENCE-B2.md) zakończono. [PR #52](https://github.com/Franek2009/OpenMetronome/pull/52)
   dostarczył migrację Room, trwałą deduplikację FIT i backup metadanych.
   Zatwierdzony HEAD przeszedł CI 7/7 oraz 12/12 aktualizacji APK z dziennikami v1–v3.

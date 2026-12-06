@@ -116,10 +116,9 @@ agregaty SQL na żądanie i licznik enkodera, a miejsce potrzebne do restore
 przez rozmiar bazy, WAL, staging, obie migawki i alokację rezerwy.
 Decyzja o podniesieniu limitów zależy od pomiaru pełnego gęstego round-trip
 i oceny budżetu dysku na obu API.
-W B1.4 trzeba potwierdzić ten round-trip bez otwartych Statystyk,
-zmierzyć czas, stertę, PSS, miejsce na obie migawki, szczyt WAL-a
-i fizyczną alokację rezerwy oraz zweryfikować kontrolę pojemności
-przy odmowie i blisko granicy. Pomiary czekają na stabilne środowisko.
+[Raport B1.4](BACKUP-CAPACITY-B1.4.md) zawiera późniejsze pełne próby
+profili prostego i gęstego na obu API, wykonane bez otwartych
+Statystyk. Limity publiczne pozostają bez zmian.
 
 ### Ograniczenia pomiaru gęstego profilu 100 tys.
 
