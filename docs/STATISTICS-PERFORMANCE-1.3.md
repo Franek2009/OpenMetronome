@@ -105,7 +105,7 @@ w Analizie pokazywało wynik w czasie 0,23–1,73 s. Próbki FrameMetrics rozdzi
 od rysowania w surowym JSON. Niewielka liczba klatek podczas oczekiwania na
 dane ogranicza wnioski o rozkładzie czasu renderowania.
 
-Wyniki uzasadniają dalszy odbiór poprawki P1 po pełnym CI. Limity kopii
+Wyniki były podstawą końcowego odbioru poprawki P1. Limity kopii
 zapasowych i format danych pozostają bez zmian. P2 eksportu i odbiór
 wibracji mają osobne zadania.
 
@@ -159,5 +159,15 @@ dotychczasowe dwie kwerendy Analizy i brak odczytów timeline w Podsumowaniu.
 
 Regresja lokalna przeszła 260/260 JVM, 12/12 standardowej instrumentacji
 na każdym API oraz 4/4 celowanych prób historii 100 tys. odtworzeń. Próby
-weryfikacyjne wykonywano wyłącznie na emulatorach z cichą atrapą. Schemat, wersja i limity zachowują
-wartości z main.
+weryfikacyjne wykonywano wyłącznie na emulatorach z cichą atrapą. Schemat,
+wersja i limity zachowują wartości z main.
+
+## Zamknięcie P1
+
+Użytkownik zaakceptował końcowy odbiór. Zatwierdzony HEAD `c11ca3e` uzyskał
+[7/7 PASS](https://github.com/Franek2009/OpenMetronome/actions/runs/47912218424).
+[PR #59](https://github.com/Franek2009/OpenMetronome/pull/59) scalono w
+`46aaa762dc8f33ff71aee2c65187d7cc55769442`. Raporty i instrumentacja
+pozostają dostępne do celowanych regresji. Prace nad komunikatem kopii
+zapasowej ([#58](https://github.com/Franek2009/OpenMetronome/issues/58))
+i odczuwalnością wibracji mają oddzielny zakres.

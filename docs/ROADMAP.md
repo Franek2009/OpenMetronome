@@ -32,8 +32,11 @@ jest wydaniem stabilnym. Obejmuje poprawki widgetów i edycji presetów;
   eksperymentalnej. Rekomendacja utrzymuje limity 16/17 MiB przed 1.3.
   Kontrola pojemności na żądanie pozostaje osobnym zadaniem. Wyraźny
   komunikat o limicie eksportu ma priorytet [P2 przed RC](https://github.com/Franek2009/OpenMetronome/issues/58).
-  [Optymalizacja Statystyk Metronomu](STATISTICS-PERFORMANCE-1.3.md) jest
-  bramką P1 przed RC. Kwalifikacja FIT potwierdziła limity, anulowanie
+  [Optymalizacja Statystyk Metronomu](STATISTICS-PERFORMANCE-1.3.md)
+  zamknęła P1 przed RC. [PR #59](https://github.com/Franek2009/OpenMetronome/pull/59)
+  jest na main po akceptacji i CI 7/7. Przy 100 tys. odtworzeń na obu API
+  lokalna regresja potwierdziła trwały zapis i gotowość do Startu po Stop
+  w Analizie w czasie poniżej 1 s. Kwalifikacja FIT potwierdziła limity, anulowanie
   i atomowość zapisu. Optymalizacja dekodera FIT zostaje w backlogu.
   [B2](FIT-PERSISTENCE-B2.md) zakończono. [PR #52](https://github.com/Franek2009/OpenMetronome/pull/52)
   dostarczył migrację Room, trwałą deduplikację FIT i backup metadanych.
