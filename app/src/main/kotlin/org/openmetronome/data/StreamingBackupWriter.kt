@@ -22,6 +22,8 @@ internal data class BackupStreamLimits(
 
 internal enum class BackupExportPhase { PREPARATION, ENCODING, VALIDATION, DELIVERY }
 
+internal class BackupCapacityExceeded(message: String) : IllegalArgumentException(message)
+
 /** The caller pins one Room transaction and the sample library for the entire write. */
 internal class StreamingBackupWriter(
     private val db: SupportSQLiteDatabase,
@@ -164,12 +166,12 @@ internal class StreamingBackupWriter(
         fun scalar(sql: String): Long = db.query(sql).use { check(it.moveToFirst()); it.getLong(0) }
         fun count(table: String, limit: Int, filter: String = "1"): Int =
             scalar("SELECT count(*) FROM $table WHERE $filter").also {
-                require(it <= limit) { "Backup row limit exceeded: $table" }
+                if (it > limit) throw BackupCapacityExceeded("Backup row limit exceeded: $table")
             }.toInt()
         val sessionBytes = "(38 + length(CAST(id AS BLOB)) + length(CAST(zoneId AS BLOB)) + length(CAST(config AS BLOB))" +
             (if (version >= 2) " + 1 + COALESCE(4 + length(CAST(timeline AS BLOB)), 0)" else "") + ")"
         val history = scalar("SELECT COALESCE(sum($sessionBytes),0) FROM practice_sessions")
-        require(history <= limits.expanded) { "Backup history exceeds archive limit" }
+        if (history > limits.expanded) throw BackupCapacityExceeded("Backup history exceeds archive limit")
         val sessions = count("practice_sessions", limits.items)
         val presets = count("presets", limits.items)
         val samples = count("custom_samples", 32)
@@ -178,7 +180,7 @@ internal class StreamingBackupWriter(
         val intervals = count("music_activity_intervals", limits.intervals)
         val notes = count("music_activities", limits.activities, "note IS NOT NULL")
         val corrections = count("grouping_corrections", limits.corrections)
-        require(history + 16L * intervals <= limits.expanded) { "Backup data exceeds archive limit" }
+        if (history + 16L * intervals > limits.expanded) throw BackupCapacityExceeded("Backup data exceeds archive limit")
         val fitOrigins = count("fit_activity_origins", limits.activities)
         return Counts(sessions, presets, samples, activities, notes, corrections, fitOrigins)
     }
@@ -227,7 +229,7 @@ internal class BackupOutputLimit(private val out: OutputStream, private val limi
     override fun close() = out.close()
     private fun count(size: Int) {
         if (written / 8192 != (written + size) / 8192) checkActive()
-        require(size <= limit - written) { "Backup byte limit exceeded" }
+        if (size > limit - written) throw BackupCapacityExceeded("Backup byte limit exceeded")
         written += size
     }
 }

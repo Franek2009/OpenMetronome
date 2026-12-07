@@ -669,7 +669,7 @@ class AppData private constructor(
                     retrySessionWrites()
                     val prepared = prepare()
                     if (prepared != null) {
-                        validateAndDeliver(prepared, failureNotice)
+                        validateAndDeliver(prepared)
                         handedOff = true
                     }
                 } catch (_: BackupRecoveryException) {
@@ -695,14 +695,16 @@ class AppData private constructor(
         backupSnapshotDetached.value = false
     }
 
-    private fun validateAndDeliver(prepared: PreparedBackup, failureNotice: String) {
+    private fun validateAndDeliver(prepared: PreparedBackup) {
         synchronized(admission) { backupSnapshotDetached.value = true }
         val job = scope.launch(start = CoroutineStart.LAZY) {
+            var failureNotice = "Nie udało się zweryfikować kopii zapasowej. Dane aplikacji pozostały bez zmian."
             try {
                 val owner = currentCoroutineContext()
                 backupExportPhase(BackupExportPhase.VALIDATION)
                 StreamingBackupValidator(prepared.limits, owner::ensureActive).validate(prepared.staging.archive, prepared.staging.index)
                 backupExportPhase(BackupExportPhase.DELIVERY)
+                failureNotice = "Nie udało się zapisać kopii zapasowej. Plik może być niepełny; dane aplikacji nie zostały zmienione."
                 prepared.openOutput()?.let { output ->
                     prepared.staging.deliver(output, owner::ensureActive)
                     backupNotice.value = "Kopia zapasowa została zapisana."
@@ -748,7 +750,7 @@ class AppData private constructor(
     internal suspend fun awaitBackup() { backupWorking.first { !it } }
 
     private fun exportBackupVersion(version: Int, openOutput: suspend () -> OutputStream?) = startBackup(
-        "Nie udało się zapisać kopii zapasowej. Plik może być niepełny; dane aplikacji nie zostały zmienione."
+        "Nie udało się przygotować kopii zapasowej. Dane aplikacji pozostały bez zmian."
     ) {
         val staging = BackupStaging.create(backupStagingRoot)
         try {
@@ -764,7 +766,14 @@ class AppData private constructor(
             PreparedBackup(staging, limits, openOutput)
         } catch (error: Throwable) {
             staging.close()
-            throw error
+            if (error !is BackupCapacityExceeded) throw error
+            backupNotice.value = buildString {
+                append("Kopia przekracza limit pojemności. Dane aplikacji pozostały bez zmian.")
+                if (version == 3) append("\n\nMożesz spróbować utworzyć kopię zgodną z 1.1–1.2 (v2). " +
+                    "Pomija aktywności muzyczne (w tym FIT), ich ustawienia i korekty grupowania. Może również przekroczyć limit.")
+                append("\n\nEksport CSV zachowuje tylko historię odtworzeń do odczytu. Z CSV nie można przywrócić danych aplikacji.")
+            }
+            null
         }
     }
 
