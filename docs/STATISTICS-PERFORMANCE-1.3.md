@@ -97,13 +97,67 @@ Orientacyjne cele 1/2/3 s dla pierwszego otwarcia spełniono przy 10 tys.
 na API 26 oraz 50 tys. na API 35. Pozostałe wejścia były wolniejsze o
 0,17–0,93 s. Oba API obsłużyły odświeżenie nawet przy 100 tys. w mniej niż
 2 s. W pomiarze Analizy koszt przetwarzania istniejących timeline nadal
-rośnie z historią. Spójny odczyt trwa w transakcji Room, więc może opóźniać
-inne transakcje, dopóki użytkownik nie opuści zakładki lub odczyt się nie
-zakończy. Przejście do Podsumowania po zmianie danych w Analizie pokazywało
-wynik w czasie 0,23–1,73 s. Próbki FrameMetrics rozdzielają pomiar i układ
+rośnie z historią. W tej pierwszej wersji poprawki Analiza trzymała
+transakcję Room aż do zakończenia dekodowania. Celowana próba wykazała,
+że opóźnia to końcowy zapis odtworzenia. Wyniki po nadaniu zapisom
+pierwszeństwa są poniżej. Przejście do Podsumowania po zmianie danych
+w Analizie pokazywało wynik w czasie 0,23–1,73 s. Próbki FrameMetrics rozdzielają pomiar i układ
 od rysowania w surowym JSON. Niewielka liczba klatek podczas oczekiwania na
 dane ogranicza wnioski o rozkładzie czasu renderowania.
 
 Wyniki uzasadniają dalszy odbiór poprawki P1 po pełnym CI. Limity kopii
 zapasowych i format danych pozostają bez zmian. P2 eksportu i odbiór
 wibracji mają osobne zadania.
+
+## Pierwszeństwo checkpointów odtwarzania
+
+Próba RED na `52a9d4a` odtworzyła oczekiwanie 18,02 s na trwały Room po
+Stop przy otwartej Analizie 100 tys. odtworzeń. Osobny test wykazał brak
+kontrolki „Zapisywanie sesji…” podczas kończenia zapisu.
+
+`AppData` sygnalizuje checkpoint przed rozpoczęciem zapisu i zlicza
+oczekujące operacje do zakończenia kolejki oraz synchronizacji plików.
+Analiza i Podsumowanie anulują wcześniejszy odczyt. Weryfikacja generacji
+zapobiega odczytowi na podstawie opóźnionego sygnału i odrzuca
+wynik obliczony dla poprzedniego zapisu. Dotyczy również jednorazowego
+odczytu Podsumowania używanego przez widget. Aktualnie obserwowana
+zakładka wznawia odczyt po obsłużeniu wszystkich checkpointów. Regresja
+sprawdza, że wynik po pierwszym checkpoincie nie pojawia się, gdy drugi
+wciąż czeka. Room zachowuje spójność odczytu w jednej transakcji.
+
+Przy Stop kontrolka informuje o zapisie sesji i jest nieaktywna do
+zwolnienia rezerwacji przez usługę. Dziennik wyprzedza transakcję Room.
+Powrót kontroli po błędzie zapisu korzysta z istniejącej ścieżki ponowień.
+
+Próby GREEN używają rzeczywistej usługi i zapisu oraz cichej atrapy
+silnika. Każda buduje 100 000 odtworzeń z 25 000 timeline. W scenariuszu
+Analizy wykonano odtwarzanie z checkpointem po 24 s, trzy końcowe
+zapisy po 60 s i kontrolowaną zmianę zakładki przy trzecim zapisie.
+Scenariusz Podsumowania zapisuje odtworzenie podczas jego aktywnego
+odczytu. Kontrola po ponownym otwarciu bazy obejmuje liczbę i sumę
+odtworzeń, pełne pola nowych rekordów, timeline oraz dniówki.
+
+| API | Checkpoint podczas gry do trwałego Room | Stop w Analizie do trwałego Room | Stop w Analizie do gotowości Startu | Stop w Podsumowaniu do gotowości Startu |
+| --- | ---: | ---: | ---: | ---: |
+| 26 | 65 ms | 567 / 486 ms | 592 / 509 ms | 129 ms |
+| 35 | 78 ms | 553 / 488 ms | 595 / 552 ms | 102 ms |
+
+Dwie próby Stop w Analizie w tabeli nie mają kontrolowanego wstrzymania
+zapisu. Przy trzeciej sprawdzono komunikat o zapisie, zwolnienie
+transakcji i brak samoczynnego wznowienia Analizy po opuszczeniu
+zakładki. Po zwolnieniu rezerwacji następny Start uruchamiał atrapę po
+28–125 ms od naciśnięcia. Analiza i Podsumowanie pokazały oczekiwane
+wyniki po zmianie danych. Zakończone odtworzenia przetrwały ponowne
+otwarcie bazy bez duplikatów. Żadna próba nie zgłosiła OOM, ANR ani awarii.
+
+Celowane ponowne otwarcie widoków po ostatnim zapisie trwało na API 26
+1,39 s dla Podsumowania i 16,13 s dla Analizy, a na API 35 odpowiednio
+1,45 s i 11,59 s. Pomiary pokazują, że priorytetyzacja zachowała efekt
+optymalizacji na dużej historii. To próby po odświeżaniu, bez powtarzania
+pełnej macierzy pierwszych otwarć. Test zapytań i zgodności danych potwierdził
+dotychczasowe dwie kwerendy Analizy i brak odczytów timeline w Podsumowaniu.
+
+Regresja lokalna przeszła 260/260 JVM, 12/12 standardowej instrumentacji
+na każdym API oraz 4/4 celowanych prób historii 100 tys. odtworzeń. Próby
+weryfikacyjne wykonywano wyłącznie na emulatorach z cichą atrapą. Schemat, wersja i limity zachowują
+wartości z main.

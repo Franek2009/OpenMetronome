@@ -9,7 +9,16 @@ import java.time.ZoneId
 import java.util.UUID
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.Executor
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.async
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -57,4 +66,50 @@ class PracticeStatisticsStorageTest {
                 assertTrue(queries.none { "WHERE id" in it })
         } finally { database.close() }
     }
+
+    @Test fun analysisWaitsForEveryQueuedCheckpoint(): Unit = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val data = AppData(context, isolatedTestStorage = true)
+        val results = Channel<PracticeAnalysis>(Channel.UNLIMITED)
+        val entered = Channel<String>(Channel.UNLIMITED)
+        val firstRelease = CompletableDeferred<Unit>()
+        val secondRelease = CompletableDeferred<Unit>()
+        val config = ConfigCodec.encode(MetronomeConfig())
+        val timeline = SessionTimelineCodec.encode(SessionTimeline(true, listOf(SessionConfiguration(0, config))))
+        val firstId = UUID(1, 0).toString()
+        val secondId = UUID(1, 1).toString()
+        val writeToRoom = data.sessionCheckpoint
+        data.sessionCheckpoint = { snapshot, days ->
+            entered.send(snapshot.id)
+            if (snapshot.id == firstId) firstRelease.await() else secondRelease.await()
+            writeToRoom(snapshot, days)
+        }
+        val observer = launch {
+            data.observePracticeAnalysis(StatisticsPreferences()).filterNotNull().collect { results.send(it.getOrThrow()) }
+        }
+        try {
+            assertEquals(0L, withTimeout(5_000) { results.receive().knownMs })
+            val first = async(start = CoroutineStart.UNDISPATCHED) {
+                data.recordSession(PracticeSession(firstId, 0, 60_000, 60_000, true, false, "UTC", config, timeline))
+            }
+            assertEquals(firstId, withTimeout(5_000) { entered.receive() })
+            val second = async(start = CoroutineStart.UNDISPATCHED) {
+                data.recordSession(PracticeSession(secondId, 60_000, 120_000, 60_000, true, false, "UTC", config, timeline))
+            }
+            firstRelease.complete(Unit)
+            assertEquals(secondId, withTimeout(5_000) { entered.receive() })
+            first.await()
+            assertNull("No intermediate result while the second checkpoint is pending",
+                withTimeoutOrNull(400) { results.receive() })
+            secondRelease.complete(Unit)
+            second.await()
+            assertEquals(120_000L, withTimeout(5_000) { results.receive().knownMs })
+        } finally {
+            firstRelease.complete(Unit)
+            secondRelease.complete(Unit)
+            observer.cancelAndJoin()
+            data.closeTestStorage()
+        }
+    }
+
 }

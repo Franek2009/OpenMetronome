@@ -61,6 +61,7 @@ fun OpenMetronomeApp(model: MetronomeViewModel, data: AppData, widgetStatistics:
     val storageReady by data.storageReady.collectAsStateWithLifecycle()
     val historyExporting by data.exporting.collectAsStateWithLifecycle()
     val playbackBusy by data.playbackBusy.collectAsStateWithLifecycle()
+    val playbackFinalizing by data.playbackFinalizing.collectAsStateWithLifecycle()
     val sessionWriteFailed by data.sessionWriteFailed.collectAsStateWithLifecycle()
     val activityEditorVisible by data.activityEditorVisible.collectAsStateWithLifecycle()
     val latestSessions by data.sessions.collectAsStateWithLifecycle(initialValue = emptyList())
@@ -117,12 +118,12 @@ fun OpenMetronomeApp(model: MetronomeViewModel, data: AppData, widgetStatistics:
     }
     val canStart = storageReady && !sampleWorking && !backupReserved && !recoveryRequired && !historyExporting
     if (fullscreen) {
-        FullscreenPractice(state, model::start, model::stop, { fullscreen = false }, canStart, display.reduceMotion)
+        FullscreenPractice(state, model::start, model::stop, { fullscreen = false }, canStart, display.reduceMotion, playbackFinalizing)
         return
     }
     BackHandler(enabled = page != "Metronom" && report == null) { page = "Metronom" }
     val diagnosticsTitle = stringResource(R.string.diagnostics_title)
-    Scaffold(modifier = Modifier.imePadding(), bottomBar = { PlaybackControls(state, model::start, model::stop, startEnabled = canStart) }) { padding ->
+    Scaffold(modifier = Modifier.imePadding(), bottomBar = { PlaybackControls(state, model::start, model::stop, startEnabled = canStart, savingSession = playbackFinalizing) }) { padding ->
         Column(Modifier.fillMaxSize().padding(padding)) {
             AppNavigation(page) { page = it }
             error?.let { message ->

@@ -1,5 +1,7 @@
 package org.openmetronome.ui
 
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.lifecycle.ViewModelProvider
 import androidx.room.withTransaction
@@ -59,6 +61,7 @@ class BackupPlaybackTest {
             compose.runOnIdle { model.stop() }
             compose.waitUntil(10000) { model.state.value.audio.status == PlaybackStatus.STOPPED }
             assertTrue("Final checkpoint is still waiting for the database", data.playbackBusy.value)
+            compose.onNodeWithText("Zapisywanie sesji…").assertIsNotEnabled()
             var opened = false
             data.exportBackup { opened = true; ByteArrayOutputStream() }
             assertFalse(opened)

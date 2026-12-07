@@ -227,6 +227,7 @@ open class MetronomeService : Service() {
         val state = controller.state.value
         val sessionId = state.audio.diagnostics?.sessionId ?: audioEngine.diagnosticSessionId
         val data = (application as OpenMetronomeApplication).data
+        if (reserved) data.markPlaybackFinalizing()
         // This finite job belongs to the application, so onDestroy cannot cancel the checkpoint.
         finishing = data.launchSessionWork {
             try {

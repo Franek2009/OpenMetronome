@@ -66,7 +66,7 @@ class PlaybackClient(context: Context) : MetronomePort {
         }
     }
     override fun start() {
-        if (closed || mutableState.value.keepsScreenOn || data.backupLiveReserved || data.recoveryRequired.value) return
+        if (closed || mutableState.value.keepsScreenOn || data.backupLiveReserved || data.recoveryRequired.value || data.playbackFinalizing.value) return
         waitingForEngine = true
         mutableState.update { it.copy(audio = AudioEngineState(PlaybackStatus.STARTING)) }
         pendingStart = controller == null
@@ -76,7 +76,14 @@ class PlaybackClient(context: Context) : MetronomePort {
         }
         dispatchStart()
     }
-    private fun dispatchStart() { try { if (startRemote?.invoke() != true) fail() } catch (_: RuntimeException) { fail() } }
+    private fun dispatchStart() {
+        if (data.playbackFinalizing.value) {
+            waitingForEngine = false
+            mutableState.update { it.copy(audio = controller?.state?.value?.audio ?: AudioEngineState()) }
+            return
+        }
+        try { if (startRemote?.invoke() != true) fail() } catch (_: RuntimeException) { fail() }
+    }
     private fun fail() {
         pendingStart = false
         waitingForEngine = false

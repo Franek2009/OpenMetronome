@@ -74,6 +74,7 @@
   <string name="tempo_quarter">BPM · ćwierćnuta</string>
   <string name="tempo_eighth">BPM · ósemka</string>
   <string name="audio_focus_denied">Nie można teraz uzyskać dostępu do dźwięku. Spróbuj ponownie.</string>
+  <string name="saving_session">Zapisywanie sesji…</string>
   <string name="audio_initialization_failed">Nie udało się uruchomić wyjścia audio. Spróbuj ponownie.</string>
   <string name="audio_device_lost">Utracono wyjście audio. Sprawdź połączenie i uruchom metronom ponownie.</string>
   <string name="audio_playback_failed">Odtwarzanie zostało przerwane przez błąd audio. Spróbuj ponownie.</string>

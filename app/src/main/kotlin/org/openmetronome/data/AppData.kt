@@ -125,6 +125,8 @@ class AppData private constructor(
     private val admission = Any()
     val storageReady = MutableStateFlow(false)
     val playbackBusy = MutableStateFlow(false)
+    private val finalizingPlayback = MutableStateFlow(false)
+    internal val playbackFinalizing = finalizingPlayback.asStateFlow()
     internal var restoreCheckpoint: (RestoreCheckpoint) -> Unit = initialCheckpoint
     internal var restoreReserveAllocator: (File, Long) -> Unit = ::allocateRestoreReserve
     val recoveryRequired = MutableStateFlow(false)
@@ -141,7 +143,11 @@ class AppData private constructor(
         if (!storageReady.value || backupLiveReserved || exporting.value || recoveryRequired.value || sampleWorking.value || playbackBusy.value) false
         else { playbackBusy.value = true; true }
     }
-    fun playbackFinished() = synchronized(admission) { playbackBusy.value = false }
+    internal fun markPlaybackFinalizing() = synchronized(admission) { finalizingPlayback.value = true }
+    fun playbackFinished() = synchronized(admission) {
+        playbackBusy.value = false
+        finalizingPlayback.value = false
+    }
     private fun submit(action: suspend () -> Unit): Boolean = synchronized(admission) {
         if (!storageReady.value || backupLiveReserved || recoveryRequired.value) false else actions.trySend(action).isSuccess
     }
@@ -345,21 +351,33 @@ class AppData private constructor(
         "session-writes-${UUID.randomUUID()}" else "session-writes"), ::syncDirectory) { session, days -> sessionCheckpoint(session, days) }
     val sessionWriteFailed = MutableStateFlow(false)
 
+    private data class SessionWriteActivity(val pending: Int = 0, val generation: Long = 0)
+    private val sessionWriteActivity = MutableStateFlow(SessionWriteActivity())
+
+    private suspend fun prioritizeSessionWrite(write: suspend () -> Unit) {
+        // A generation makes even a quick write visible when StateFlow conflates start and finish.
+        sessionWriteActivity.update { it.copy(pending = it.pending + 1, generation = it.generation + 1) }
+        try { write() }
+        finally { sessionWriteActivity.update { it.copy(pending = it.pending - 1) } }
+    }
+
     /** An accepted snapshot stays in process memory even if both journal and database are unwritable. */
     internal suspend fun recordSession(session: PracticeSession) = withContext(NonCancellable) {
-        scope.async {
-            ready.await()
-            try { sessionWrites.record(session); sessionWriteFailed.value = false }
-            catch (_: Exception) {
-                sessionWriteFailed.value = true
-                error.value = "Nie udało się zapisać całej sesji. Zapis zostanie ponowiony; eksport pozostaje zablokowany. Nie usuwaj danych aplikacji."
-            }
-        }.await()
+        prioritizeSessionWrite {
+            scope.async {
+                ready.await()
+                try { sessionWrites.record(session); sessionWriteFailed.value = false }
+                catch (_: Exception) {
+                    sessionWriteFailed.value = true
+                    error.value = "Nie udało się zapisać całej sesji. Zapis zostanie ponowiony; eksport pozostaje zablokowany. Nie usuwaj danych aplikacji."
+                }
+            }.await()
+        }
     }
 
     internal fun launchSessionWork(action: suspend CoroutineScope.() -> Unit): Job = scope.launch(Dispatchers.Main.immediate, block = action)
 
-    private suspend fun retrySessionWrites(recovering: Boolean = false) {
+    private suspend fun retrySessionWrites(recovering: Boolean = false) = prioritizeSessionWrite {
         try { sessionWrites.retry(recovering); sessionWriteFailed.value = false }
         catch (error: Exception) { sessionWriteFailed.value = true; throw error }
     }
@@ -409,27 +427,35 @@ class AppData private constructor(
         emitAll(database.invalidationTracker.createFlow("practice_sessions"))
     }
 
-    internal suspend fun practiceSummary(preferences: StatisticsPreferences, today: java.time.LocalDate): PracticeSummary {
-        ready.await()
-        return practiceStatistics.summary(preferences, today)
-    }
+    internal suspend fun practiceSummary(preferences: StatisticsPreferences, today: java.time.LocalDate): PracticeSummary =
+        observePracticeSummary(preferences, today).filterNotNull().first().getOrThrow()
 
     internal fun observePracticeSummary(preferences: StatisticsPreferences, today: java.time.LocalDate) =
-        observePracticeStatistics { practiceStatistics.summary(preferences, today) }
+        observePracticeStatistics { checkWritePriority -> practiceStatistics.summary(preferences, today, checkWritePriority) }
 
     internal fun observePracticeAnalysis(preferences: StatisticsPreferences) =
-        observePracticeStatistics { practiceStatistics.analysis(preferences) }
+        observePracticeStatistics { checkWritePriority -> practiceStatistics.analysis(preferences, checkWritePriority) }
 
     @OptIn(ExperimentalCoroutinesApi::class)
-    private fun <T> observePracticeStatistics(read: suspend () -> T): Flow<Result<T>?> = practiceChanges()
-        .transformLatest {
+    private fun <T> observePracticeStatistics(read: suspend (() -> Unit) -> T): Flow<Result<T>?> =
+        combine(practiceChanges(), sessionWriteActivity) { _, writes -> writes }.transformLatest { observed ->
             emit(null)
-            val result = try { Result.success(read()) }
-            catch (cancelled: CancellationException) { throw cancelled }
-            catch (error: Exception) { Result.failure(error) }
+            if (observed.pending != 0) return@transformLatest
+            // A writer can arrive before the collecting coroutine processes the new StateFlow value.
+            fun checkWritePriority() {
+                if (sessionWriteActivity.value != observed) throw CancellationException("Session write takes priority")
+            }
+            val result = try {
+                checkWritePriority()
+                Result.success(read(::checkWritePriority))
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                Result.failure(error)
+            }
+            checkWritePriority()
             emit(result)
-        }
-        .catch { error -> if (error is CancellationException) throw error else emit(Result.failure(error)) }
+        }.buffer(0).catch { error -> if (error is CancellationException) throw error else emit(Result.failure(error)) }
 
     internal suspend fun practiceDetails(session: PracticeHistoryPlayback) =
         dao.statisticsDetails(session.id, session.durationMs, session.checkpointAt)
