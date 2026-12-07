@@ -286,11 +286,12 @@ oba dotychczasowe i nowe wydanie odrzucają już samą historię ponad
 16 MiB. Strumieniowanie zmniejsza koszt pamięci i pozwala
 przywrócić małą kopię nad większą bieżącą bazą przy dostępnej rezerwie.
 
-`AppData` pokazuje ogólne „Nie udało się zapisać kopii zapasowej.
-Plik może być niepełny; dane aplikacji nie zostały zmienione”.
-Przy odmowie pojemności selektor docelowy jeszcze się nie otwiera.
-Komunikat nie wskazuje przekroczonego limitu, stopnia zapełnienia
-ani sposobu wyjścia. Import FIT ma osobny ogólny komunikat o miejscu
+Podczas kwalifikacji `AppData` pokazywał ten sam komunikat przy odmowie
+pojemności i przy błędzie zapisu docelowego. Poprawka [#58](https://github.com/Franek2009/OpenMetronome/issues/58)
+rozpoznaje limit bajtów lub liczby rekordów przed otwarciem selektora,
+potwierdza zachowanie danych i opisuje zakres dostępnych alternatyw.
+Ostrzeżenie o możliwym niepełnym pliku pojawia się przy błędzie dostarczenia
+kopii. Import FIT ma osobny ogólny komunikat o miejscu
 i limicie kopii, a przy niespełnionej kontroli pojemności nie zapisuje
 rozszerzającej historii partii. Zwykłe odtworzenia mogą zapisywać się
 dalej także po przekroczeniu budżetu backupu.
@@ -304,17 +305,16 @@ nie przywraca z niego backupu. Gdy pełne v3 odmawia, aplikacja nie
 oferuje podziału, eksportu według dat ani innej pełnej ścieżki
 przeniesienia nowych danych. Starsza sprawdzona kopia v3 zabezpiecza
 wyłącznie stan z chwili jej wykonania. Należy zachować oryginalne FIT
-i źródła sampli. Brak uprzedzenia oraz pełnej ścieżki po odmowie
-pozostaje ryzykiem dla intensywnych użytkowników.
+i źródła sampli. Brak ostrzeżenia przed osiągnięciem limitu i pełnej
+ścieżki po odmowie pozostaje ryzykiem dla intensywnych użytkowników.
 
 ### Decyzja
 
 **GO dla pojemności 1.3 przy obecnych limitach 16/17 MiB** i jawnej
 informacji o ograniczeniu. Wyniki nie uzasadniają podniesienia limitów
 przed 1.3 ani gwarancji pełnej kopii 100 tys. odtworzeń w produkcji.
-Czytelniejszy powód odmowy i kontrola pojemności na żądanie pozostają
-oddzielnym zadaniem. Wersja aplikacji oraz format i kod produkcyjny
-pozostają bez zmian.
+Kontrola pojemności na żądanie pozostaje osobnym zadaniem. Kwalifikacja
+B1.4 pozostawiła wersję aplikacji, format i kod produkcyjny bez zmian.
 
 ## Kwalifikacja Statystyk i dużych partii FIT
 

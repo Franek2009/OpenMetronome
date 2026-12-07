@@ -108,8 +108,9 @@ class BackupUiTest {
         data.backupExportPhase = { if (it == BackupExportPhase.VALIDATION) throw java.io.IOException("local validation") }
         try {
             compose.onNodeWithText("Kopia zapasowa").performScrollTo().performClick()
-            compose.waitUntil(10000) { !data.backupWorking.value && data.backupNotice.value?.contains("Nie udało się zapisać") == true }
+            compose.waitUntil(10000) { !data.backupWorking.value && data.backupNotice.value?.contains("Nie udało się zweryfikować kopii") == true }
             assertEquals(0, monitor.hits)
+            compose.onNodeWithText("Nie udało się zweryfikować kopii", substring = true).performScrollTo().assertIsDisplayed()
             compose.onNodeWithText("Start").assertIsEnabled()
         } finally {
             data.backupExportPhase = {}

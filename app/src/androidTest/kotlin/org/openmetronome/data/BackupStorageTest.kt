@@ -1,5 +1,6 @@
 package org.openmetronome.data
 
+import androidx.room.withTransaction
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import kotlinx.coroutines.*
@@ -36,18 +37,58 @@ class BackupStorageTest {
     }
 
     @Test fun oversizedHistoryIsRejectedBeforeLoadingWholePayloadOrOpeningDestination(): Unit = runBlocking {
-        fixture { data, _ ->
+        fixture { data, dir ->
             val config = ConfigCodec.encode(MetronomeConfig())
             val payload = SessionTimelineCodec.encode(SessionTimeline(true, List(500) { SessionConfiguration(it.toLong(), config) }))
             val count = BackupArchive.MAX_ARCHIVE_BYTES / payload.toByteArray().size + 2
             check(count <= 100)
-            data.dao.insertSessions(List(count) { PracticeSession("size-$it", 0, 1000, 1000, true, false, "UTC", config, payload) })
+            val history = List(count) { PracticeSession("size-$it", 0, 1000, 1000, true, false, "UTC", config, payload) }
+            data.dao.insertSessions(history)
             assertTrue(data.dao.backupSessionBytes() > BackupArchive.MAX_ARCHIVE_BYTES)
-            var opened = false
-            data.exportBackup { opened = true; ByteArrayOutputStream() }; data.awaitWrites()
-            assertFalse(opened); assertFalse(data.backupWorking.value)
-            assertTrue(data.backupNotice.value!!.startsWith("Nie udało się zapisać"))
-            assertTrue(data.reservePlayback()); data.playbackFinished()
+            data.prepareBackupDocument(3)
+            awaitBackup(data)
+            assertNull(data.takeBackupDocumentRequest())
+            val notice = data.backupNotice.value.orEmpty()
+            assertTrue(notice, notice.contains("przekracza limit pojemności"))
+            assertTrue(notice.contains("Dane aplikacji pozostały bez zmian"))
+            assertTrue(notice, notice.contains("v2") && notice.contains("Pomija aktywności muzyczne (w tym FIT)"))
+            assertTrue(notice.contains("CSV") && notice.contains("nie można przywrócić danych"))
+            assertFalse(notice.contains("niepełny"))
+            assertTrue(File(dir, "backup-staging").listFiles().orEmpty().isEmpty())
+
+            data.prepareBackupDocument(2)
+            awaitBackup(data)
+            assertNull(data.takeBackupDocumentRequest())
+            val v2Notice = data.backupNotice.value.orEmpty()
+            assertTrue(v2Notice, v2Notice.contains("przekracza limit pojemności") && v2Notice.contains("CSV"))
+            assertFalse(v2Notice.contains("v2"))
+            val next = PracticeSession(UUID.randomUUID().toString(), 10_000, 12_000, 2_000, true, false, "UTC", config)
+            assertTrue(data.reservePlayback())
+            try { data.recordSession(next) } finally { data.playbackFinished() }
+            assertEquals((history + next).toSet(), data.dao.sessionsForExport().toSet())
+        }
+    }
+
+    @Test fun streamingWriterClassifiesByteAndRecordLimits(): Unit = runBlocking {
+        fixture { data, dir ->
+            val config = ConfigCodec.encode(MetronomeConfig())
+            suspend fun limited(limits: BackupStreamLimits, detail: String) {
+                val failure = runCatching {
+                    data.database.withTransaction {
+                        StreamingBackupWriter(data.database.openHelper.writableDatabase, limits) {}
+                            .write(File(dir, "limit.ombak"), 3, config, null, { error("No samples") })
+                    }
+                }.exceptionOrNull()
+                assertTrue(failure.toString(), failure is BackupCapacityExceeded)
+                assertEquals(detail, failure?.message)
+            }
+            limited(BackupStreamLimits(expanded = 4), "Backup byte limit exceeded")
+            limited(BackupStreamLimits(compressed = 16), "Backup byte limit exceeded")
+
+            val midnight = PracticeSession("midnight", 86_399_999, 86_400_001, 2, true, false, "UTC", config)
+            data.dao.insertSessions(listOf(midnight))
+            limited(BackupStreamLimits(items = 0), "Backup row limit exceeded: practice_sessions")
+            limited(BackupStreamLimits(items = 1), "Session timeline exceeds supported backup size")
         }
     }
     private val context get() = InstrumentationRegistry.getInstrumentation().targetContext
@@ -297,8 +338,10 @@ class BackupStorageTest {
                 assertTrue(File(dir, "backup-staging").listFiles().orEmpty().isEmpty())
                 assertTrue(data.reservePlayback())
                 data.playbackFinished()
-                val expectedNotice = if (cancelled) "anulowana" else "Nie udało się zapisać"
-                assertTrue(data.backupNotice.value.orEmpty().contains(expectedNotice))
+                val notice = data.backupNotice.value.orEmpty()
+                val expectedNotice = if (cancelled) "anulowana" else "Nie udało się zweryfikować kopii"
+                assertTrue(notice, notice.contains(expectedNotice))
+                assertFalse(notice.contains("niepełny"))
             }
         }
     }
@@ -315,7 +358,9 @@ class BackupStorageTest {
             data.exportBackup { opened = true; ByteArrayOutputStream() }
             awaitBackup(data)
             assertFalse(opened)
-            assertTrue(data.backupNotice.value!!.contains("Plik może być niepełny"))
+            val notice = data.backupNotice.value.orEmpty()
+            assertTrue(notice, notice.contains("Nie udało się przygotować kopii"))
+            assertFalse(notice.contains("niepełny") || notice.contains("limit pojemności"))
             assertTrue(staging.listFiles().orEmpty().isEmpty())
 
             data.backupExportPhase = {}

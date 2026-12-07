@@ -24,7 +24,7 @@ object PracticeTimeline {
         var cursor = startedAt
         var count = 0
         while (cursor < end) {
-            require(count < maxDays) { "Session timeline exceeds supported backup size" }
+            if (count >= maxDays) throw BackupCapacityExceeded("Session timeline exceeds supported backup size")
             val day = Instant.ofEpochMilli(cursor).atZone(zone).toLocalDate()
             val midnight = day.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
             val until = minOf(end, midnight)
