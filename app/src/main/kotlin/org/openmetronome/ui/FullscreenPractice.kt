@@ -22,14 +22,14 @@ import org.openmetronome.audio.MetronomeState
 /** Pure presentation of the existing session. Enter/exit never sends engine commands. */
 @Composable
 internal fun FullscreenPractice(state: MetronomeState, onStart: () -> Unit, onStop: () -> Unit,
-    onExit: () -> Unit, startEnabled: Boolean, reduceMotion: Boolean) {
+    onExit: () -> Unit, startEnabled: Boolean, reduceMotion: Boolean, savingSession: Boolean = false) {
     var locked by rememberSaveable { mutableStateOf(false) }
     BackHandler { if (locked) locked = false else onExit() }
     val config = state.audio.activeConfig.takeIf { state.keepsScreenOn } ?: state.config
     val pulse = state.audio.pulse.takeIf { state.keepsScreenOn }
     Scaffold(bottomBar = {
         // Stop must remain operable while locked. A locked stopped screen cannot start.
-        PlaybackControls(state, onStart, onStop, startEnabled && !locked)
+        PlaybackControls(state, onStart, onStop, startEnabled && !locked, savingSession)
     }) { padding ->
         BoxWithConstraints(Modifier.fillMaxSize().padding(padding).safeDrawingPadding()) {
             val bpmSize = minOf(maxWidth.value * .38f, maxHeight.value * .27f, 180f,

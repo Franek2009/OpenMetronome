@@ -127,7 +127,7 @@ internal fun StatisticsHistoryPanel(sessions: List<PracticeSession>, activeDates
 }
 
 @Composable
-internal fun PracticeAnalysisPanel(value: PracticeAnalytics) {
+internal fun PracticeAnalysisPanel(value: PracticeAnalysis) {
     Text("Analiza zaliczonych sesji", style = MaterialTheme.typography.titleLarge)
     Text("Znany przebieg: ${dailyPracticeDuration(value.knownMs)}")
     Text("Bez pełnego przebiegu: ${dailyPracticeDuration(value.unknownMs)}")

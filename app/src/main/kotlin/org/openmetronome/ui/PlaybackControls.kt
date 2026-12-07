@@ -14,24 +14,26 @@ import org.openmetronome.audio.*
 
 /** Outside scrolling settings; the same actions remain available on every tab. */
 @Composable
-fun PlaybackControls(state: MetronomeState, onStart: () -> Unit, onStop: () -> Unit, startEnabled: Boolean = true) {
+fun PlaybackControls(state: MetronomeState, onStart: () -> Unit, onStop: () -> Unit,
+    startEnabled: Boolean = true, savingSession: Boolean = false) {
+    val waitingForSave = savingSession && !state.keepsScreenOn
     Surface(tonalElevation = 3.dp) {
         BoxWithConstraints {
         val expanded = maxWidth >= 600.dp && maxHeight >= 600.dp
         Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 16.dp, vertical = 8.dp),
             horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Button(onClick = if (state.keepsScreenOn) onStop else onStart,
-                enabled = state.audio.status != PlaybackStatus.STOPPING && (state.keepsScreenOn || startEnabled),
+                enabled = !waitingForSave && state.audio.status != PlaybackStatus.STOPPING && (state.keepsScreenOn || startEnabled),
                 modifier = Modifier.widthIn(max = if (expanded) 900.dp else 560.dp).fillMaxWidth()
                     .sizeIn(minHeight = if (expanded) 64.dp else 56.dp)) {
-                Text(stringResource(when (state.audio.status) {
+                Text(stringResource(if (waitingForSave) R.string.saving_session else when (state.audio.status) {
                     PlaybackStatus.STARTING, PlaybackStatus.PLAYING -> R.string.stop
                     PlaybackStatus.STOPPING -> R.string.stopping
                     PlaybackStatus.ERROR -> R.string.retry
                     PlaybackStatus.STOPPED -> R.string.start
                 }))
             }
-            if (state.keepsScreenOn || state.audio.status == PlaybackStatus.ERROR) Text(if (state.audio.diagnostics?.let { it.countInFrames > 0 && it.framesPlayed < it.countInFrames } == true)
+            if (!waitingForSave && (state.keepsScreenOn || state.audio.status == PlaybackStatus.ERROR)) Text(if (state.audio.diagnostics?.let { it.countInFrames > 0 && it.framesPlayed < it.countInFrames } == true)
                 "Odliczanie przed praktyką" else if (state.hasPendingChanges && state.config.tempoChange == org.openmetronome.domain.model.TempoChange.NEXT_BEAT)
                 "Tempo od następnego możliwego pulsu; pozostałe zmiany od taktu" else stringResource(when {
                 state.audio.status == PlaybackStatus.ERROR -> when (state.audio.failure) {

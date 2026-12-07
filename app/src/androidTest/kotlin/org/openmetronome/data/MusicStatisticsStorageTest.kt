@@ -63,8 +63,7 @@ class MusicStatisticsStorageTest {
                 data.awaitWrites()
                 assertEquals(0, next(10_000).activeDays)
                 assertEquals(10_000L, ready(data).totalMs)
-                val history = data.statisticsHistory().first { it is StatisticsHistory.Ready } as StatisticsHistory.Ready
-                assertEquals(0L, data.calculateAnalytics(history.sessions, StatisticsPreferences(), LocalDate.ofEpochDay(0)).todayMs)
+                assertEquals(0L, data.practiceSummary(StatisticsPreferences(), LocalDate.ofEpochDay(0)).todayMs)
             } finally { observer.cancelAndJoin() }
         } finally { data.closeTestStorage() }
     }

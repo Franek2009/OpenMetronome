@@ -217,6 +217,6 @@ class PracticeGroupingStorageTest {
     private fun playback(id: Long, start: Long) = PracticeSession(UUID(0, id).toString(), start,
         start + 60_000, 60_000, true, false, "UTC", config)
 
-    private suspend fun legacyStats(data: AppData) = data.calculateAnalytics(data.dao.sessionsForExport(), StatisticsPreferences(), LocalDate.ofEpochDay(0))
+    private suspend fun legacyStats(data: AppData) = data.practiceSummary(StatisticsPreferences(), LocalDate.ofEpochDay(0))
     private suspend fun musicStats(data: AppData) = data.observeMusicStatistics(flowOf(now)).first { it is MusicStatisticsState.Ready }
 }
