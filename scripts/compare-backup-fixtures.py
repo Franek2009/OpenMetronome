@@ -89,24 +89,53 @@ def snapshot(path):
                 notes[activity_id] = string()
         activities = [item + [notes.get(item[0])] for item in activities]
         corrections = []
+        fit_origins = []
         if version >= 3 and data.tell() < data.getbuffer().nbytes:
-            if read(">i") != 0x47525031:
-                raise ValueError("Invalid grouping section")
-            corrections = rows(lambda: [string(), read(">q"), string(), string(), string() if read(">?") else None,
-                                        read(">q") if read(">?") else None])
-            if not corrections:
-                raise ValueError("Empty grouping section")
+            section = read(">i")
+            if section == 0x47525031:
+                corrections = rows(lambda: [string(), read(">q"), string(), string(), string() if read(">?") else None,
+                                            read(">q") if read(">?") else None])
+                if not corrections:
+                    raise ValueError("Empty grouping section")
+                section = read(">i") if data.tell() < data.getbuffer().nbytes else None
+            if section is not None:
+                if section != 0x46495431:
+                    raise ValueError("Invalid FIT section")
+                layout = read(">i")
+                has_reason = layout == -1
+                count = read(">i") if has_reason else layout
+                if not 1 <= count <= len(activities):
+                    raise ValueError("Invalid FIT origin count")
+
+                def fit_text(limit):
+                    size = read(">H")
+                    if not 1 <= size <= limit:
+                        raise ValueError("Invalid FIT origin text size")
+                    value = data.read(size)
+                    if len(value) != size:
+                        raise ValueError("Truncated FIT origin text")
+                    return value.decode("ascii")
+
+                for _ in range(count):
+                    record = [fit_text(36), fit_text(90), read(">i"), fit_text(64)]
+                    record.extend(read(">q") for _ in range(6))
+                    record.extend(read(">i") for _ in range(2))
+                    record.append(read(">i") if has_reason else 0)
+                    fit_origins.append(record)
+                fit_origins.sort()
         if data.read() != b"":
             raise ValueError("Trailing metadata")
         files = {name: archive.read(name) for name in archive.namelist() if name != "openmetronome.dat"}
-        return settings, presets, sessions, days, samples, files, app_preferences, activities, corrections
+        return settings, presets, sessions, days, samples, files, app_preferences, activities, corrections, fit_origins
 
 
 if __name__ == "__main__":
     if len(sys.argv) != 3:
         raise SystemExit("Usage: compare-backup-fixtures.py expected.ombak actual.ombak")
     expected, actual = map(snapshot, sys.argv[1:])
-    for label, before, after in zip(["settings", "presets", "sessions", "days", "samples", "sample bytes", "app preferences", "music activities", "grouping corrections"], expected, actual):
+    labels = ["settings", "presets", "sessions", "days", "samples", "sample bytes",
+              "app preferences", "music activities", "grouping corrections", "FIT origins"]
+    for label, before, after in zip(labels, expected, actual, strict=True):
         if before != after:
             raise ValueError(f"Upgrade changed {label}")
-    print("PASS: settings, presets, complete history, day totals and exact sample bytes survived upgrade.")
+    print("PASS: settings, presets, history, day totals, exact sample bytes, activities, grouping and FIT origins match.")

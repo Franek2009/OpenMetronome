@@ -112,6 +112,24 @@ printf 'Signer #1 certificate SHA-256 digest: %s\n' "$cert"
         self.assertNotEqual(0, result.returncode)
         self.assertFalse(installed)
 
+    def test_official_121_to_release_candidate_requires_original_artifacts_and_higher_code(self):
+        self.metadata(23, "1.3.0-rc.1")
+        valid = {"OLD_CODE": "22", "OLD_VERSION": "1.2.1", "NEW_CODE": "23", "NEW_VERSION": "1.3.0-rc.1"}
+        result, installed = self.run_gate("--official-1.2.1", **valid)
+        self.assertEqual(73, result.returncode, result.stderr)
+        self.assertTrue(installed)
+        for change in ({"OLD_CODE": "21", "OLD_VERSION": "1.2.0"},
+                       {"NEW_CERTIFICATE": "wrong"}, {"OFFICIAL_BASELINE_SHA256": "wrong"},
+                       {"OFFICIAL_CANDIDATE_SHA256": "wrong"}):
+            with self.subTest(change=change):
+                result, installed = self.run_gate("--official-1.2.1", **(valid | change))
+                self.assertNotEqual(0, result.returncode)
+                self.assertFalse(installed)
+        self.metadata(22, "1.3.0-rc.1")
+        result, installed = self.run_gate("--official-1.2.1", **(valid | {"NEW_CODE": "22"}))
+        self.assertNotEqual(0, result.returncode)
+        self.assertFalse(installed)
+
     def test_121_test_baseline_is_explicit_and_hash_checked_before_resigning(self):
         self.metadata(22, "1.2.1")
         (self.root / "app/build").mkdir()
