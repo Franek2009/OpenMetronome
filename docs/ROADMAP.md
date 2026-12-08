@@ -30,8 +30,9 @@ jest wydaniem stabilnym. Obejmuje poprawki widgetów i edycji presetów;
   [Kwalifikacja B1.4](BACKUP-CAPACITY-B1.4.md) potwierdziła pełny
   round-trip dwóch profili 100 tys. odtworzeń na obu API w obwiedni
   eksperymentalnej. Rekomendacja utrzymuje limity 16/17 MiB przed 1.3.
-  Kontrola pojemności na żądanie pozostaje osobnym zadaniem. Wyraźny
-  komunikat o limicie eksportu ma priorytet [P2 przed RC](https://github.com/Franek2009/OpenMetronome/issues/58).
+  Kontrola pojemności na żądanie pozostaje osobnym zadaniem. Poprawkę
+  komunikatu o limicie eksportu [P2 #58](https://github.com/Franek2009/OpenMetronome/issues/58)
+  zamknięto po scaleniu i pełnym CI na main.
   [Optymalizacja Statystyk Metronomu](STATISTICS-PERFORMANCE-1.3.md)
   zamknęła P1 przed RC. [PR #59](https://github.com/Franek2009/OpenMetronome/pull/59)
   jest na main po akceptacji i CI 7/7. Przy 100 tys. odtworzeń na obu API
@@ -48,6 +49,12 @@ jest wydaniem stabilnym. Obejmuje poprawki widgetów i edycji presetów;
   Ręczny wybór strefy importu i próby problematycznych dostawców na
   fizycznym telefonie pozostają otwarte. Automatyczna synchronizacja jest
   osobnym tematem.
+  **Otwarte, nie blokuje 1.3:** odczuwalność wibracji na Samsungu A14.
+  Przy 120 BPM system rejestrował impulsy 20 ms o domyślnej amplitudzie.
+  Po zmianie kategorii z `TOUCH` na `MEDIA` logi potwierdziły zakończone
+  impulsy przy starcie z aplikacji i widgetu oraz przy zablokowanym ekranie.
+  Użytkownik nadal nie odczuwał wibracji. Fizyczna przyczyna pozostaje
+  nieustalona. Dalsze próby, w tym porównanie 20/40 ms, odłożono.
 - **1.4:** rozważana opcjonalna synchronizacja local-first, z możliwością
   samodzielnego hostowania serwera i pełną pracą offline. Architektura nie jest
   jeszcze zatwierdzona.

@@ -16,6 +16,7 @@ class OpenMetronomeTestRunner : AndroidJUnitRunner() {
 class TestApplication : OpenMetronomeApplication() {
     // Only instrumentation can install this memory-only engine; release has no such hook.
     internal var simulatedEngine: AudioEngine? = null
+    internal var onVibrationPulse: (() -> Unit)? = null
     private val isolatedData by lazy { AppData(this, isolatedTestStorage = true) }
     @Volatile internal var backupBaselineData: AppData? = null
     override val data: AppData get() = backupBaselineData ?: isolatedData
@@ -35,6 +36,7 @@ class TestApplication : OpenMetronomeApplication() {
     }
 
     override fun vibratePulse() {
+        onVibrationPulse?.let { return it() }
         check(InstrumentationRegistry.getArguments().getString("allowHaptics") == "true") {
             "Hardware vibration forbidden: explicit consent and allowHaptics=true required"
         }

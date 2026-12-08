@@ -5,6 +5,7 @@ import android.os.IBinder
 import androidx.test.platform.app.InstrumentationRegistry
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import org.junit.Assert.*
 import org.junit.Test
 import org.openmetronome.*
@@ -27,6 +28,54 @@ class ServiceFinalizationTest {
         instrumentation.runOnMainSync { assertTrue(context.bindService(Intent(context, type), connection, Context.BIND_AUTO_CREATE)) }
         try { action(withTimeout(10000) { result.await() }) }
         finally { instrumentation.runOnMainSync { context.unbindService(connection); context.stopService(Intent(context, type)) } }
+    }
+
+    @Test fun vibrationFollowsDistinctPlaybackPulsesOnlyWhileEnabled() = runBlocking {
+        val data = app.data
+        data.ready.await()
+        data.awaitWrites()
+        val original = data.settings.load()
+        val fake = object : AudioEngine {
+            override val state = MutableStateFlow(AudioEngineState())
+            override fun start(config: MetronomeConfig) { state.value = AudioEngineState(PlaybackStatus.PLAYING, config) }
+            override fun updateConfig(config: MetronomeConfig) = Unit
+            override fun stop() { state.value = AudioEngineState() }
+            override fun close() = stop()
+        }
+        var requests = 0
+        app.onVibrationPulse = { requests++ }
+        app.simulatedEngine = fake
+        try {
+            bind(MetronomeService::class.java) { binder ->
+                withContext(Dispatchers.Main) {
+                    binder.widgetCommand("100") // Wait for the service to load persisted settings.
+                    binder.controller.editConfig { it.copy(vibration = false) }
+                    assertTrue(binder.startPlayback())
+                }
+                withTimeout(10_000) { binder.controller.state.first { it.audio.status == PlaybackStatus.PLAYING } }
+                suspend fun present(frame: Long, beat: Int, expected: Int) {
+                    val next = fake.state.value.copy(pulse = PlaybackPulse(frame, 0, beat, false))
+                    fake.state.value = next
+                    withTimeout(10_000) { binder.controller.state.first { it.audio == next } }
+                    instrumentation.waitForIdleSync()
+                    instrumentation.runOnMainSync { assertEquals(expected, requests) }
+                }
+                present(0, 0, 0)
+                withContext(Dispatchers.Main) { binder.controller.editConfig { it.copy(vibration = true) } }
+                present(24_000, 1, 1)
+                present(24_000, 2, 1)
+                present(48_000, 2, 2)
+                withContext(Dispatchers.Main) { binder.controller.editConfig { it.copy(vibration = false) } }
+                present(72_000, 3, 2)
+                instrumentation.runOnMainSync { binder.stopPlayback() }
+            }
+            until { !data.playbackBusy.value }
+        } finally {
+            app.onVibrationPulse = null
+            app.simulatedEngine = null
+            data.saveSettings(original)
+            data.awaitWrites()
+        }
     }
 
     @Test fun forcedForegroundFailureReleasesReservationAndAllowsBackupAndNextStart() = runBlocking {

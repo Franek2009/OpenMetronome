@@ -3,10 +3,14 @@ package org.openmetronome
 import android.app.Application
 import android.content.Context
 import android.media.AudioManager
+import android.os.Build
 import android.os.Process
+import android.os.VibrationAttributes
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.util.Log
+import androidx.annotation.ChecksSdkIntAtLeast
+import androidx.annotation.RequiresApi
 import org.openmetronome.audio.AudioEngine
 import org.openmetronome.audio.PcmAudioEngine
 import org.openmetronome.platform.audio.AndroidAudioFocusGate
@@ -38,8 +42,35 @@ open class OpenMetronomeApplication : Application() {
     }
 
     open fun vibratePulse() {
-        getSystemService(Vibrator::class.java)?.vibrate(
-            VibrationEffect.createOneShot(20, VibrationEffect.DEFAULT_AMPLITUDE),
+        val vibrator = getSystemService(Vibrator::class.java) ?: return
+        sendMetronomeVibration(
+            legacy = vibrator::vibrate,
+            media = { effect, usage -> MetronomeMediaVibration.vibrate(vibrator, effect, usage) },
         )
+    }
+}
+
+@ChecksSdkIntAtLeast(api = Build.VERSION_CODES.TIRAMISU)
+internal fun supportsMediaVibration(sdk: Int): Boolean = sdk >= Build.VERSION_CODES.TIRAMISU
+
+@ChecksSdkIntAtLeast(api = Build.VERSION_CODES.TIRAMISU, lambda = 1)
+internal fun sendMetronomeVibration(
+    legacy: (VibrationEffect) -> Unit,
+    media: (VibrationEffect, Int) -> Unit,
+) {
+    val effect = VibrationEffect.createOneShot(20, VibrationEffect.DEFAULT_AMPLITUDE)
+    if (supportsMediaVibration(Build.VERSION.SDK_INT)) {
+        media(effect, VibrationAttributes.USAGE_MEDIA)
+    } else {
+        legacy(effect)
+    }
+}
+
+@RequiresApi(Build.VERSION_CODES.TIRAMISU)
+internal object MetronomeMediaVibration {
+    fun attributes(usage: Int): VibrationAttributes = VibrationAttributes.createForUsage(usage)
+
+    fun vibrate(vibrator: Vibrator, effect: VibrationEffect, usage: Int) {
+        vibrator.vibrate(effect, attributes(usage))
     }
 }
