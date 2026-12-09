@@ -24,8 +24,10 @@ run_method() {
         -e journalUpgradeBase "$schema" -e class "$test#$method" "$runner" | tee "$report/$method.log"
     awk -f scripts/instrumentation-summary.awk "$report/$method.log"
 }
-"${device[@]}" install -r "$baseline/room$schema.apk"
-"${device[@]}" install -r "$baseline/room$schema-test.apk"
+# Quiet verification leaves the current debug build installed. Reinstall the
+# older debug fixtures for seeding, then exercise the upgrade without -d.
+"${device[@]}" install -r -d "$baseline/room$schema.apk"
+"${device[@]}" install -r -d "$baseline/room$schema-test.apk"
 run_method seedRoom5UpdateFixtures
 "${device[@]}" install -r "$candidate"
 run_method recoverAfterRoom7ApkUpdate
