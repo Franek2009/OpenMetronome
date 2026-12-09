@@ -1,8 +1,12 @@
 # Zmiany
 
-## 1.3.0-rc.1 — Release Candidate
+## 1.3.0-rc.2 — Release Candidate
 
-Zmiany względem stabilnego 1.2.1. Android 8+, `versionCode 23`.
+Zmiany względem stabilnego 1.2.1. Android 8+, `versionCode 24`.
+
+RC2 poprawia test automatyczny oficjalnego APK na małym ekranie.
+Podpisany RC1 (code 23) pozostał niepubliczny po błędzie tej kontroli.
+[Raport RC1](docs/V1.3-RC1-VALIDATION.md).
 
 - **Aktywności muzyczne.** Ręczne dodawanie, edycja i usuwanie lekcji, ćwiczeń,
   prób i koncertów. Wpisy mogą zawierać instrument i notatkę. Historia pokazuje
