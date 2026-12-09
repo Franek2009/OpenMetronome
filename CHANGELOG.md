@@ -1,5 +1,52 @@
 # Zmiany
 
+## 1.3.0-rc.1 — Release Candidate
+
+Zmiany względem stabilnego 1.2.1. Android 8+, `versionCode 23`.
+
+- **Aktywności muzyczne.** Ręczne dodawanie, edycja i usuwanie lekcji, ćwiczeń,
+  prób i koncertów. Wpisy mogą zawierać instrument i notatkę. Historia pokazuje
+  odtworzenia metronomu i pozostałe ćwiczenia w zakresie całej aktywności.
+- **Statystyki muzyczne.** Osobne zakresy „Metronom” i „Cała aktywność”.
+  Łączny czas liczy unię przedziałów, z krótkimi odtworzeniami i bez
+  podwójnego zliczania nakładek. Dodano konfigurowalną strefę statystyk,
+  próg aktywnego dnia, średnie, serie, wykres tygodnia i opcjonalny cel.
+  Dotychczasowe zasady statystyk metronomu zachowano.
+- **Grupowanie odtworzeń.** Sesje ćwiczeniowe łączą odtworzenia rozdzielone
+  krótką przerwą. Próg domyślny wynosi 30 min. Dostępne są ręczne zakończenie
+  sesji, łączenie, rozdzielanie, podgląd skutków korekty i reset grupowania.
+  Przerwy nie powiększają czasu odtwarzania.
+- **Widgety 2.0.** Skalowalne statystyki z zakresem per widget, wykresem
+  tygodnia i paskiem celu. Dodano konfigurowalne skróty formularza aktywności.
+  Zapis zawsze wymaga potwierdzenia. Poprawiono odświeżanie na launcherze
+  i polską odmianę jednostek. Mini Metronom i Sterowanie zachowują funkcje.
+- **Garmin FIT.** Lokalny wybór jednego lub wielu plików przez Androida,
+  podgląd, wspólne i indywidualne opisy, trwała deduplikacja oraz ponowne
+  przywrócenie usuniętego wpisu. Import odtwarza pauzy z timera i rozróżnia
+  raportowane sumy od sumy przedziałów. Podsumowania bez wiarygodnych
+  przedziałów można uzupełnić ręcznie. Bez przedziałów nie zwiększają
+  całkowitego czasu ćwiczeń. Sprawdzono rzeczywiste pliki Forerunner 55.
+- **Dane i kopie zapasowe.** Addytywne migracje do Room 7. Pełna kopia
+  `.ombak` v3 obejmuje aktywności, grupowanie i metadane FIT1. Zachowano
+  odczyt v1/v2 i starszych wariantów v3 oraz istniejących dzienników.
+  Eksport i walidacja działają strumieniowo. Restore używa trwałych
+  migawek i obsługuje cofnięcie po przerwaniu. Odmowa z powodu limitu
+  pojemności ma osobny komunikat z ograniczeniami v2 i CSV.
+- **Wydajność i stabilność.** Podsumowanie metronomu korzysta z osobnej,
+  ograniczonej projekcji. Analiza uruchamia się po otwarciu zakładki,
+  czyta przebiegi zbiorczo i ustępuje checkpointom oraz zapisowi po Stop.
+  Kontrolka odtwarzania sygnalizuje trwający zapis. Poprawiono bezpieczeństwo
+  anulowania odczytu FIT przez dostawcę SAF.
+- **Wibracje.** Od Androida 13 puls używa kategorii `MEDIA`. Zachowano
+  pojedyncze 20 ms i domyślną amplitudę. Logi A14 potwierdziły kategorię,
+  ale użytkownik nadal nie odczuwał wibracji. Fizyczna przyczyna pozostaje
+  nieustalona. Usterka nie blokuje RC.
+
+Publiczne limity kopii pozostają na poziomie 16 MiB danych rozwiniętych
+i 17 MiB archiwum. Lokalne pliki FIT nie wymagają Garmin Connect. Ręczny
+wybór strefy importu oraz synchronizacja pozostają w planach. Fizyczny
+jitter i latencja nie zostały zmierzone.
+
 ## 1.2.1 — wydanie stabilne
 
 - Poprawiono otwieranie metronomu i statystyk z widgetów podczas pracy w pełnym ekranie oraz obsługę kolejnych żądań po odtworzeniu aktywności.

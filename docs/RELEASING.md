@@ -51,6 +51,14 @@ na świeżych API26/35 PASS, bez przepodpisywania i kasowania danych.
 Kolejne wydanie wymaga wyższego, ponownie sprawdzonego versionCode oraz osobnych
 zgód na tagowanie, oficjalne podpisanie i publikację.
 
+Kandydat 1.3.0-rc.1 ma versionCode 23, wyższy od obu baz 1.2.x.
+Pakiet i certyfikat PROD zachowują wartości podane wyżej.
+[Procedura odbioru RC](V1.3-RC1-VALIDATION.md) obejmuje cztery aktualizacje
+oficjalnych APK, zachowanie widgetów oraz ciche próby Statystyk, FIT i kopii
+v3 z FIT1. Historyczny workflow `official-upgrade.yml` jest przypięty
+do 1.2.1. Dla RC użyj wprost trybów `--official-1.2` i
+`--official-1.2.1` na izolowanych emulatorach.
+
 Unsigned CI i próba aktualizacji kopii z podpisem testowym nie są dowodem
 zgodności podpisu produkcyjnego. Po utworzeniu oficjalnego draftu wykonać
 osobno oryginalne oficjalne APK→oficjalny kandydat na świeżych API 26/35,

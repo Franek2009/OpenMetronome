@@ -17,9 +17,10 @@ COMPARE = ROOT / "scripts/compare-backup-fixtures.py"
 
 
 class UpgradeOracleTest(unittest.TestCase):
-    def fixture(self, path, timeline=None, preference_changes=None, activities=None, note=None, correction=None):
+    def fixture(self, path, timeline=None, preference_changes=None, activities=None, note=None, correction=None,
+                fit_timer=None, legacy_fit=False):
         module = runpy.run_path(str(COMPARE))
-        settings, presets, sessions, days, samples, files, prefs, _, _ = module["snapshot"](FIXTURE)
+        settings, presets, sessions, days, samples, files, prefs, *_ = module["snapshot"](FIXTURE)
         prefs.update(preference_changes or {})
         data = io.BytesIO()
         def number(fmt, value): data.write(struct.pack(fmt, value))
@@ -46,7 +47,7 @@ class UpgradeOracleTest(unittest.TestCase):
             activity_id = "b6d58bfd-dc26-4e32-9bdb-bdf321c28197"
             number(">i", len(activities))
             for instrument in activities:
-                for value in (activity_id, "LESSON", "MANUAL"): string(value)
+                for value in (activity_id, "LESSON", "FIT" if fit_timer is not None else "MANUAL"): string(value)
                 number(">q", 0); number(">q", 2000); string("UTC")
                 number(">q", 2000); number(">q", 1); number(">?", True); string(instrument)
                 number(">q", 1); number(">q", 1); number(">?", False)
@@ -60,6 +61,28 @@ class UpgradeOracleTest(unittest.TestCase):
                 string("c6d58bfd-dc26-4e32-9bdb-bdf321c28197"); number(">q", 1)
                 string("FINISH_AFTER"); string(activity_id); number(">?", False)
                 number(">?", True); number(">q", correction)
+            if fit_timer is not None:
+                if note is None and correction is None:
+                    number(">i", 0)
+                number(">i", 0x46495431)
+                if not legacy_fit:
+                    number(">i", -1)
+                number(">i", 1)
+
+                def fit_text(value):
+                    raw = value.encode("ascii")
+                    number(">H", len(raw))
+                    data.write(raw)
+
+                fit_text(activity_id)
+                fit_text("fit-sha256:v1:" + "a" * 64 + ":0")
+                number(">i", 1)
+                fit_text("b" * 64)
+                for value in (0, 2000, -1, 2000, fit_timer, 1):
+                    number(">q", value)
+                number(">i", -1); number(">i", -1)
+                if not legacy_fit:
+                    number(">i", 0)
         with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as archive:
             archive.writestr("openmetronome.dat", data.getvalue())
             for name, raw in files.items(): archive.writestr(name, raw)
@@ -97,6 +120,20 @@ class UpgradeOracleTest(unittest.TestCase):
     def run_compare(self, actual):
         return subprocess.run([sys.executable, str(COMPARE), str(FIXTURE), str(actual)],
                               env=os.environ | {"PYTHONOPTIMIZE": "1"}, capture_output=True)
+
+    def test_fit_origins_match_across_layouts_and_detect_changed_reported_timer(self):
+        with tempfile.TemporaryDirectory(prefix="upgrade-fit1-") as directory:
+            legacy, current = (Path(directory) / name for name in ("legacy.ombak", "current.ombak"))
+            args = [sys.executable, str(COMPARE), str(legacy), str(current)]
+            for correction in (None, 1):
+                with self.subTest(correction=correction):
+                    self.fixture(legacy, activities=["Flet"], correction=correction, fit_timer=2000, legacy_fit=True)
+                    self.fixture(current, activities=["Flet"], correction=correction, fit_timer=2000)
+                    self.assertEqual(0, subprocess.run(args, capture_output=True).returncode)
+                    self.fixture(current, activities=["Flet"], correction=correction, fit_timer=1999)
+                    result = subprocess.run(args, capture_output=True)
+                    self.assertNotEqual(0, result.returncode)
+                    self.assertIn(b"Upgrade changed FIT origins", result.stderr)
 
     def test_new_optional_defaults_preserve_semantics_but_nondefaults_do_not(self):
         canonical = runpy.run_path(str(COMPARE))["config"]

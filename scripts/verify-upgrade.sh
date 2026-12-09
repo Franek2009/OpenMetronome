@@ -9,16 +9,18 @@ upgrade_official=false
 upgrade_dev=false
 upgrade_beta=false
 upgrade_120=false
+upgrade_121=false
 upgrade_test_121=false
 case "${1:-}" in
     --official) upgrade_official=true; shift ;;
     --official-beta) upgrade_official=true; upgrade_beta=true; shift ;;
     --official-1.2) upgrade_official=true; upgrade_120=true; shift ;;
+    --official-1.2.1) upgrade_official=true; upgrade_121=true; shift ;;
     --test-1.2.1) upgrade_test_121=true; shift ;;
     --official-dev) upgrade_official=true; upgrade_dev=true; shift
         release_package="$release_dev_package"; release_version="$release_dev_version" ;;
 esac
-[[ $# == 2 ]] || { echo 'Usage: verify-upgrade.sh [--official|--official-beta|--official-1.2|--official-dev|--test-1.2.1] old.apk new.apk' >&2; exit 2; }
+[[ $# == 2 ]] || { echo 'Usage: verify-upgrade.sh [--official|--official-beta|--official-1.2|--official-1.2.1|--official-dev|--test-1.2.1] old.apk new.apk' >&2; exit 2; }
 : "${ANDROID_HOME:?Set ANDROID_HOME}"
 upgrade_old="$1"
 upgrade_new="$2"
@@ -43,6 +45,9 @@ if [[ "$upgrade_official" == true ]]; then
     fi
     if [[ "$upgrade_120" == true ]]; then
         upgrade_baseline_code=21; upgrade_baseline_version=1.2.0
+    fi
+    if [[ "$upgrade_121" == true ]]; then
+        upgrade_baseline_code=22; upgrade_baseline_version=1.2.1
     fi
     if [[ "$upgrade_dev" == true ]]; then
         upgrade_baseline_code="$release_code"; upgrade_baseline_version="$release_version"
