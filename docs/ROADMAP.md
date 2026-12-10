@@ -3,13 +3,21 @@
 Każdy etap kończy się weryfikacją i wspólnym przeglądem. Samo przygotowanie
 plików nie oznacza przejścia testów ani ukończenia etapu.
 
-## Aktualne wydanie — 1.2.1
+## Aktualne wydanie stabilne — 1.2.1
 
 [OpenMetronome 1.2.1](https://github.com/Franek2009/OpenMetronome/releases/tag/v1.2.1)
 jest wydaniem stabilnym. Obejmuje poprawki widgetów i edycji presetów;
 [raport walidacji](V1.2.1-VALIDATION.md) opisuje wyniki i otwarty odbiór launchera.
 
-## Kierunki po 1.2.1 — planowane
+## Aktualny kandydat — 1.3.0-rc.2
+
+[OpenMetronome 1.3.0-rc.2](https://github.com/Franek2009/OpenMetronome/releases/tag/v1.3.0-rc.2)
+jest publicznym prerelease. Zaliczył cztery aktualizacje oficjalnych APK
+oraz cichy odbiór Statystyk, FIT i kopii v3 na API 26 i 35.
+[Raport odbioru RC2](V1.3-RC2-VALIDATION.md) zawiera wyniki i weryfikację
+publicznych plików. Stabilne 1.3.0 pozostaje osobnym etapem.
+
+## Rozwój po 1.2.1
 
 - **1.3:** fundament danych aktywności, silnik statystyk muzycznych, grupowanie
   odtworzeń, interfejs aktywności i grupowania oraz Widgety 2.0 są na main.
