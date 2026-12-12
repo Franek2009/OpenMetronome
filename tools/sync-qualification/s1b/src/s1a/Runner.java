@@ -14,6 +14,7 @@ import java.security.cert.X509Certificate;
 import java.security.cert.CertificateException;
 import java.security.spec.ECGenParameterSpec;
 import java.util.*;
+import java.util.concurrent.ScheduledThreadPoolExecutor;
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
 import javax.net.ssl.*;
@@ -27,6 +28,11 @@ public final class Runner extends Instrumentation {
     SharedPreferences store;
     final StringBuilder evidence=new StringBuilder();
     long start;
+    Deadline pairing;
+    Socket lastTransport;
+    final ScheduledThreadPoolExecutor deadlines = new ScheduledThreadPoolExecutor(1);
+    DurableFence.Store safetyStore;
+    AttemptBudget budget;
     public void onCreate(Bundle b) { super.onCreate(b); args=b; start(); }
     void note(String text) { evidence.append(text).append('\n'); }
     String option(String key,String fallback) { return args.getString(key,fallback); }
@@ -79,7 +85,7 @@ public final class Runner extends Instrumentation {
                     throw new CertificateException("SPKI rejected");
                 chain[0].checkValidity(new Date(flag("clockBad")?0:System.currentTimeMillis()));
                 if(!(chain[0].getPublicKey() instanceof java.security.interfaces.ECPublicKey)||
-                    ((java.security.interfaces.ECPublicKey)chain[0].getPublicKey()).getParams().getCurve().getField().getFieldSize()!=256)
+                    !CertificateProfile.isP256((java.security.interfaces.ECPublicKey)chain[0].getPublicKey()))
                     throw new CertificateException("EC profile rejected");
                 validations++;
             } catch(CertificateException e){throw e;}catch(Exception e){throw new CertificateException(e);}
@@ -113,43 +119,48 @@ public final class Runner extends Instrumentation {
             ssl=SSLContext.getInstance("TLS");
             ssl.init(new KeyManager[]{identity},new TrustManager[]{trust},RNG);
         }
-        Socket raw;
+        Deadline stage = new Deadline(SystemClock::elapsedRealtime,
+            pairing == null ? 8000 : pairing.remainingMs(8000));
+        Socket plain;
         if(host) {
             if(pairListener!=null) {
-                Socket accepted=pairListener.accept();
-                try {
-                    raw=ssl.getSocketFactory().createSocket(accepted,accepted.getInetAddress().getHostAddress(),accepted.getPort(),true);
-                } catch(Exception e) {
-                    accepted.close();
-                    throw e;
-                }
+                pairListener.setSoTimeout(stage.remainingMs(8000));
+                plain=pairListener.accept();
             } else {
-                try(ServerSocket listener=ssl==null?new ServerSocket():ssl.getServerSocketFactory().createServerSocket()){
-                    listener.setReuseAddress(true);listener.bind(new InetSocketAddress(endpoint("bind"),port));listener.setSoTimeout(10000);
-                    if(port==SYNC) android.util.Log.i("S1bGate","listen");
-                    raw=listener.accept();
+                try(ServerSocket listener=new ServerSocket()){
+                    listener.setReuseAddress(true);
+                    listener.bind(new InetSocketAddress(endpoint("bind"),port));
+                    listener.setSoTimeout(stage.remainingMs(8000));
+                    if(port==BOOT || port==SYNC) android.util.Log.i("S1bGate","listen "+port);
+                    plain=listener.accept();
                 }
             }
         } else {
-            raw=ssl==null?new Socket():ssl.getSocketFactory().createSocket();
-            long limit=SystemClock.elapsedRealtime()+8000;
+            InetSocketAddress address=new InetSocketAddress(endpoint("remote"),port);
             while(true) {
-                try {raw.connect(new InetSocketAddress(endpoint("remote"),port),600);break;}
+                plain=new Socket();
+                try {plain.connect(address,stage.remainingMs(600));break;}
                 catch(ConnectException e) {
-                    raw.close(); if(SystemClock.elapsedRealtime()>=limit)throw e;
-                    Thread.sleep(100);raw=ssl==null?new Socket():ssl.getSocketFactory().createSocket();
-                }
+                    plain.close();
+                    Thread.sleep(stage.remainingMs(100));
+                } catch(Exception e) {plain.close();throw e;}
             }
         }
-        raw.setSoTimeout(8000);
-        if(identity==null) return raw;
         try {
-            SSLSocket secured=(SSLSocket)raw;
-            configure(secured,host,mutual);secured.startHandshake();
-            require(host&&!mutual||trust.validations>0,"full-validation-missing");
-            note("tls="+secured.getSession().getProtocol()+" pin_checks="+trust.validations);
-            return secured;
-        } catch(Exception e) {raw.close();throw e;}
+            lastTransport=plain;
+            plain.setSoTimeout(8000);
+            if(identity==null) return plain;
+            try(Deadline.Registration timer=stage.abortAtDeadline(deadlines,plain)) {
+                SSLSocket secured=(SSLSocket)ssl.getSocketFactory().createSocket(
+                    plain,plain.getInetAddress().getHostAddress(),plain.getPort(),true);
+                configure(secured,host,mutual);
+                secured.startHandshake();
+                stage.remainingMs(8000);
+                require(host&&!mutual||trust.validations>0,"full-validation-missing");
+                note("tls="+secured.getSession().getProtocol()+" pin_checks="+trust.validations);
+                return secured;
+            }
+        } catch(Exception e) {plain.close();throw e;}
     }
     static void send(Socket s,byte[] b) throws Exception {s.getOutputStream().write(b);s.getOutputStream().flush();}
     static void fields(Socket s,Object... v) throws Exception {send(s,Probe.frame(Probe.encode(v)));}
@@ -168,28 +179,33 @@ public final class Runner extends Instrumentation {
     static String pid(String role,byte[] c) throws Exception {return "omsync-jpake-v1:"+role+":"+Probe.hex(Probe.hash(c));}
 
     void reserveAttempt() {
-        long now=SystemClock.elapsedRealtime();
-        long from=store.getLong("budgetFrom",now);
-        int used=store.getInt("budgetUsed",0);
-        if(now<from) throw new IllegalStateException("budget monotonic discontinuity");
-        if(now-from>=900000){from=now;used=0;}
-        require(used<10 && store.getInt("windowAttempts",0)<5,"attempt budget before PAKE");
-        require(store.edit().putLong("budgetFrom",from).putInt("budgetUsed",used+1)
-            .putInt("windowAttempts",store.getInt("windowAttempts",0)+1).commit(),"budget durable write");
+        long boot=android.provider.Settings.Global.getInt(getTargetContext().getContentResolver(),
+            android.provider.Settings.Global.BOOT_COUNT,-1);
+        require(budget.reserve(boot,SystemClock.elapsedRealtime()),"attempt budget before PAKE");
     }
 
     void pace(Socket s,boolean host,byte[] sid,byte[] context) throws Exception {
+        pairing.remainingMs(8000);
         reserveAttempt();
         note("pake_started");
         String me=pid(host?"H":"J",context),peer=pid(host?"J":"H",context);
         JPAKEParticipant p=Probe.participant(me,option("code","000042"));
-        send(s,Probe.r1(sid,p.createRound1PayloadToSend()));
+        byte[] first=Probe.r1(sid,p.createRound1PayloadToSend());
+        pairing.remainingMs(8000);
+        send(s,first);
         p.validateRound1PayloadReceived((JPAKERound1Payload)Probe.decode(wire(s),9,sid,peer));
-        send(s,Probe.r2(sid,p.createRound2PayloadToSend()));
+        pairing.remainingMs(8000);
+        byte[] second=Probe.r2(sid,p.createRound2PayloadToSend());
+        pairing.remainingMs(8000);
+        send(s,second);
         p.validateRound2PayloadReceived((JPAKERound2Payload)Probe.decode(wire(s),10,sid,peer));
+        pairing.remainingMs(8000);
         java.math.BigInteger key=p.calculateKeyingMaterial();
-        send(s,Probe.r3(sid,p.createRound3PayloadToSend(key)));
+        byte[] third=Probe.r3(sid,p.createRound3PayloadToSend(key));
+        pairing.remainingMs(8000);
+        send(s,third);
         p.validateRound3PayloadReceived((JPAKERound3Payload)Probe.decode(wire(s),11,sid,peer),key);
+        pairing.remainingMs(8000);
         note("pake_r3_verified");
     }
 
@@ -200,12 +216,23 @@ public final class Runner extends Instrumentation {
         eq(Probe.size(b,0),1-role);end(b);
     }
     void pair(boolean host,Identity me,int mode) throws Exception {
+        require(DurableFence.canStartProbe(safetyStore),"network recovery required or disabled");
+        pairing=new Deadline(SystemClock::elapsedRealtime,120000);
+        try {
+            pairWithinDeadline(host,me,mode);
+        } finally {
+            pairing=null;
+        }
+    }
+
+    void pairWithinDeadline(boolean host,Identity me,int mode) throws Exception {
         int role=host?1:0;
         byte[] sid=host?(mode==1?load("invite"):random(16)):(mode==1?load("invite"):new byte[16]);
         byte[] sentNonce=random(32),nonceJ,nonceH,pinJ,pinH;
         byte[] c;
         try(ServerSocket pairListener=host?new ServerSocket():null) {
-            try(Socket boot=socket(host,BOOT,mode==1?me:null,!host&&mode==1?load("qrpin"):null,false)) {
+            try(Socket boot=socket(host,BOOT,mode==1?me:null,!host&&mode==1?load("qrpin"):null,false);
+                Deadline.Registration timer=pairing.abortAtDeadline(deadlines,lastTransport)) {
                 if(host) {
                     ByteBuffer b=read(boot,1,6);
                     eq(Probe.size(b,0),mode);
@@ -240,6 +267,7 @@ public final class Runner extends Instrumentation {
                     }
                     note("qr_token_verified");
                 }
+                pairing.remainingMs(8000);
                 if(host && !flag("breakBeforeTls")) {
                     pairListener.setReuseAddress(true);
                     pairListener.bind(new InetSocketAddress(endpoint("bind"),PAIR));
@@ -250,7 +278,8 @@ public final class Runner extends Instrumentation {
             if(flag("breakBeforeTls")) return;
             byte[] peer=(host?pinJ:pinH);
             byte[] hash=Probe.hash(c);
-            try(Socket tls=socket(host,PAIR,me,peer,true,pairListener)) {
+            try(Socket tls=socket(host,PAIR,me,peer,true,pairListener);
+                Deadline.Registration timer=pairing.abortAtDeadline(deadlines,lastTransport)) {
                 phase(tls,6,sid,hash,role);
                 if(flag("early")) {fields(tls,1,14,42);return;}
                 int consent=flag("deny")?0:1;
@@ -261,6 +290,7 @@ public final class Runner extends Instrumentation {
                 int answer=Probe.size(decision,0);end(decision);
                 require(consent==1&&answer==1,"one-sided consent");
                 checkpoint("before-prepared");
+                pairing.remainingMs(8000);
                 require(store.edit().putString("state","PREPARED").putString("pin",Probe.hex(peer))
                     .putString("sid",Probe.hex(sid)).putString("hash",Probe.hex(hash)).putInt("role",role).commit(),"prepare failed");
                 note("PREPARED");
@@ -273,6 +303,7 @@ public final class Runner extends Instrumentation {
                 require(same(bytes(commit,16),sid)&&same(bytes(commit,32),hash),"commit context");
                 eq(Probe.size(commit,0),1-role);end(commit);
                 checkpoint("before-active");
+                pairing.remainingMs(8000);
                 require(store.edit().putString("state","ACTIVE").commit(),"active failed");
                 note("ACTIVE");
                 checkpoint("after-active");
@@ -288,39 +319,40 @@ public final class Runner extends Instrumentation {
     }
 
     final class LiveGate {
-        boolean allowed=true;
-        Socket socket;
+        final SessionFence gate=new SessionFence(task -> new Thread(task,"s1b-transport-close").start());
+        final DurableFence recovery=new DurableFence(safetyStore);
+        final java.util.concurrent.CountDownLatch settled=new java.util.concurrent.CountDownLatch(1);
 
-        synchronized void attach(Socket next) throws IOException {
-            if (!allowed) {
-                next.close();
-                throw new IOException("gate closed before socket attachment");
-            }
-            socket=next;
-        }
-
-        synchronized void close(String reason) {
-            if (!allowed) return;
-            allowed=false;
-            if ("peer-revoked".equals(reason)) {
-                if (!store.edit().putString("state","REVOKED").commit())
-                    android.util.Log.e("S1bGate","revocation persistence failed");
-            }
-            android.util.Log.i("S1bGate","gate_closed "+reason+" count="+store.getInt("accepted",0));
-            Socket closing=socket;
-            if(closing!=null) new Thread(() -> {
-                try {closing.close();}
-                catch(IOException failure) {
-                    android.util.Log.e("S1bGate","transport close failed",failure);
+        void close(String reason) {
+            if(!gate.close()) return;
+            android.util.Log.i("S1bGate","gate_closed "+reason);
+            new Thread(() -> {
+                try {
+                    if ("peer-revoked".equals(reason)) {
+                        if(flag("failRevoke") || !store.edit().putString("state","REVOKED").commit()
+                            || !recovery.finish(DurableFence.State.REVOKED))
+                            android.util.Log.e("S1bGate","revocation not durable; recovery required");
+                    } else if ("sync-off".equals(reason) && !recovery.finish(DurableFence.State.DISABLED)) {
+                        android.util.Log.e("S1bGate","disable not durable; recovery required");
+                    }
+                    // Ordinary closure deliberately leaves the boot fence armed in this probe.
+                } finally {
+                    settled.countDown();
                 }
-            },"s1b-transport-close").start();
+            },"s1b-durable-shutdown").start();
         }
 
-        synchronized void persistAndAck(Socket transport,int index) throws Exception {
-            require(allowed && "ACTIVE".equals(store.getString("state","")),"data gate closed");
-            require(store.edit().putInt("accepted",index).commit(),"fixture record commit");
-            fields(transport,1,15,index);
-            android.util.Log.i("S1bGate","ack "+index);
+        void persistAndAck(Socket transport,int index) throws Exception {
+            require(gate.beginWrite(),"data gate closed");
+            try {
+                require(store.edit().putInt("accepted",index).commit(),"fixture record commit");
+                require(gate.beginAck(),"ACK fence closed");
+                android.util.Log.i("S1bGate","ack_admitted "+index);
+                fields(transport,1,15,index);
+                android.util.Log.i("S1bGate","ack "+index);
+            } finally {
+                gate.finishRecord();
+            }
         }
     }
 
@@ -329,6 +361,7 @@ public final class Runner extends Instrumentation {
         LiveGate gate=new LiveGate();
         Thread controls=null;
         if(host) {
+            require(gate.recovery.armExplicitly(),"durable listener fence unavailable");
             require(store.edit().putInt("accepted",0).commit(),"fixture initial count");
             GateWindow.closeGate=gate::close;
             GateWindow.resumed=new java.util.concurrent.CountDownLatch(1);
@@ -353,7 +386,11 @@ public final class Runner extends Instrumentation {
             controls.start();
         }
         try(Socket transport=socket(host,SYNC,id,load("pin"),true)) {
-            gate.attach(transport);
+            Socket abortTransport=lastTransport;
+            gate.gate.attach(() -> {
+                try {abortTransport.close();}
+                catch(IOException failure) {android.util.Log.e("S1bGate","transport close failed",failure);}
+            });
             phase(transport,13,load("sid"),load("hash"),store.getInt("role",-1));
             android.util.Log.i("S1bGate","data_ready");
             if(host) {
@@ -375,12 +412,17 @@ public final class Runner extends Instrumentation {
             }
         } finally {
             if(controls!=null) controls.interrupt();
+            if(host) {
+                gate.close("transport-ended");
+                gate.settled.await(5,java.util.concurrent.TimeUnit.SECONDS);
+            }
             GateWindow.closeGate=null;
             GateWindow.resumed=null;
         }
     }
 
     void reconnect(boolean host,Identity id) throws Exception {
+        require(DurableFence.canStartProbe(safetyStore),"network recovery required or disabled");
         require("ACTIVE".equals(store.getString("state","")),"data gate local inactive");
         try(Socket s=socket(host,SYNC,id,load("pin"),true)) {
             phase(s,13,load("sid"),load("hash"),store.getInt("role",-1));
@@ -404,19 +446,43 @@ public final class Runner extends Instrumentation {
         start=SystemClock.elapsedRealtime();
         long pssStart=android.os.Debug.getPss();
         store=getTargetContext().getSharedPreferences("probe",0);
+        budget=new AttemptBudget(new AttemptBudget.Store() {
+            public AttemptBudget.State read() {
+                return new AttemptBudget.State(store.getLong("budgetBoot",-1),store.getLong("budgetFrom",0),
+                    store.getInt("budgetUsed",0),store.getInt("windowAttempts",0));
+            }
+            public boolean commit(AttemptBudget.State state) {
+                return store.edit().putLong("budgetBoot",state.boot).putLong("budgetFrom",state.start)
+                    .putInt("budgetUsed",state.global).putInt("windowAttempts",state.invite).commit();
+            }
+        });
+        SharedPreferences safety=getTargetContext().getSharedPreferences("transport-safety",0);
+        safetyStore=new DurableFence.Store() {
+            public DurableFence.State read() {
+                try {return DurableFence.State.valueOf(safety.getString("state","STOPPED"));}
+                catch(RuntimeException failure) {return DurableFence.State.UNREADABLE;}
+            }
+            public boolean commit(DurableFence.State state) {
+                if (state==DurableFence.State.DISABLED && flag("failDisable")) return false;
+                return safety.edit().putString("state",state.name()).commit();
+            }
+        };
         String cmd=option("action","status");
         int status=-1;
         try {
             if("status".equals(cmd)) {
                 note("state="+store.getString("state","none"));
                 note("accepted="+store.getInt("accepted",0));
+                note("safety="+safetyStore.read());
             }
-            else if("reset".equals(cmd)) require(store.edit().clear().commit(),"reset");
+            else if("reset".equals(cmd)) require(store.edit().clear().commit() && safety.edit().clear().commit(),"reset");
             else if("seedBudget".equals(cmd)) require(store.edit().putLong("budgetFrom",SystemClock.elapsedRealtime())
                 .putInt("budgetUsed",10).commit(),"budget fixture");
             else if("revoke".equals(cmd)) require(store.edit().putString("state","REVOKED").commit(),"revoke");
             else {
                 Identity id=new Identity(option("alias","s1b-tls-key"), flag("expiredLeaf"));
+                // Only the cross-instrumentation fixture stages an invitation on disk.
+                // The proposed on-device lifetime contract is exercised by RamInvitation.
                 if("prepareQR".equals(cmd)) {
                     byte[] sid=random(16),secret=random(32);
                     ByteArrayOutputStream invitation=new ByteArrayOutputStream();
@@ -456,6 +522,7 @@ public final class Runner extends Instrumentation {
             status=0;
             note("result=REJECTED class="+e.getClass().getSimpleName()+" reason="+safe(e));
         }
+        deadlines.shutdownNow();
         evidence.append("duration_ms=").append(SystemClock.elapsedRealtime()-start).append('\n');
         note("pss_start_kib="+pssStart+" pss_end_kib="+android.os.Debug.getPss());
         result.putString("stream",evidence.toString());

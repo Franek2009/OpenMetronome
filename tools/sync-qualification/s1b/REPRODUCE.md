@@ -18,3 +18,11 @@ Sonda działa jako testowa aplikacja `org.openmetronome.s1b` z własnym manifest
 ## Próby domykające
 
 Użyj `python3 closure.py 5630 5632 label background screen-off peer-revoked sync-off before-prepared after-prepared after-send-commit before-active after-active same-process --tls TLSv1.2` w prywatnej przestrzeni sieciowej z API 26 oraz 35. Sterownik budzi emulator i używa ekranu domowego, zdarzenia uśpienia oraz jawnych testowych poleceń wyłączania i cofnięcia. Porównuje logi ACK z utrwalonym stanem rekordu. Każdy punkt trwałego zapisu ma marker przed zewnętrznym `am force-stop`. Zamknięcie po utracie Wi-Fi używa przypadku `network-lost` na obrazie, który wspiera polecenie Wi-Fi z powłoki. Przypadek `lan-permission-revoked` wymaga hosta API 37 z przyznanym `ACCESS_LOCAL_NETWORK`, drugiego AVD dostępnego bezpośrednio i parametru `--direct ADRES_HOSTA`. Sterownik cofa zgodę tylko temu testowemu pakietowi. Te próby wykonuj na AVD przeznaczonych wyłącznie dla tej sondy.
+
+## Regresje po audycie
+
+Uruchom `run-audit.sh` w przestrzeni sieciowej z samym loopbackiem i ustawionym `S1_TOOLS_ROOT`. Test JVM zatrzymuje sztuczny zapis lub wysyłkę ACK, sprawdza niedostępny zapis blokady, równoczesne rezerwacje prób PAKE, wolną ramkę, zatrzymany handshake, krzywą P-256 i zaproszenie RAM. Osobna próba faktycznie wznawia lokalną sesję TLS 1.2 z tego samego cache po zamknięciu bramki. Skrypt tworzy certyfikat w katalogu tymczasowym i usuwa go po zakończeniu.
+
+Dla celowanej regresji Android po zbudowaniu APK użyj w prywatnej przestrzeni `python3 closure.py 5630 5632 review sync-off sync-off-write-fail revoke-write-fail peer-revoked same-process --tls TLSv1.2`. Duplikat sygnału nie otwiera ponownie bramki. W przypadku utrwalonego `DISABLED` lub `REVOKED` oraz niejasnego `ARMED` nowa instancja odmawia uruchomienia listenera. Wstrzyknięcia awarii działają wyłącznie w sondzie.
+
+Stara ścieżka `prepareQR/loadQR` używa testowego transferu zaproszeń między procesami instrumentacji. Model docelowego zaproszenia w RAM jest osobno w `RamInvitation`. Kod nie wprowadza produkcyjnego skanera ani zapisu zaproszeń w aplikacji.

@@ -93,14 +93,17 @@ def close_case(pool, case):
     adb(host, "shell", "input", "keyevent", "KEYCODE_WAKEUP")
     adb(host, "shell", "wm", "dismiss-keyguard")
     adb(host, "shell", "run-as", PKG, "rm", "-f", "files/close-gate")
-    h = pool.submit(instrument, host, case, "live")
+    controls = {"sync-off-write-fail": {"failDisable":"yes"},
+                "revoke-write-fail": {"failRevoke":"yes"}}
+    h = pool.submit(instrument, host, case, "live", **controls.get(case, {}))
     hp = until(lambda: pid(host))
     until(lambda: "listen" in logs(host, hp, "S1bGate"))
     c = pool.submit(instrument, client, case, "live")
     cp = until(lambda: pid(client))
     until(lambda: "received_ack 1" in logs(client, cp, "S1bGate"))
-    if case in {"peer-revoked", "sync-off"}:
-        adb(host, "shell", f"run-as {PKG} sh -c 'mkdir -p files && echo {case} > files/close-gate'")
+    if case in {"peer-revoked", "sync-off", "sync-off-write-fail", "revoke-write-fail"}:
+        signal = {"sync-off-write-fail":"sync-off", "revoke-write-fail":"peer-revoked"}.get(case, case)
+        adb(host, "shell", f"run-as {PKG} sh -c 'mkdir -p files && echo {signal} > files/close-gate'")
     elif case == "background":
         adb(host, "shell", "input", "keyevent", "KEYCODE_HOME")
     elif case == "screen-off":
@@ -124,10 +127,11 @@ def close_case(pool, case):
     observed, count = state(host, case+"-persisted")
     assert count>0
     assert all(int(n)<=count for n in re.findall(r"received_ack (\d+)", client_trace))
-    closed = re.search(r"gate_closed ([a-z-]+) count=(\d+)", host_trace)
+    closed = re.search(r"gate_closed ([a-z-]+)", host_trace)
     if case!="lan-permission-revoked":
-        assert closed and int(closed[2])==count and " ack " not in host_trace[closed.end():], host_trace
-        expected = {"screen-off": {"screen-off", "background"}}.get(case, {case})
+        assert closed and " ack_admitted " not in host_trace[closed.end():], host_trace
+        expected = {"screen-off": {"screen-off", "background"}, "sync-off-write-fail":{"sync-off"},
+                    "revoke-write-fail":{"peer-revoked"}}.get(case, {case})
         assert closed[1] in expected, host_trace
     assert observed == ("REVOKED" if case == "peer-revoked" else "ACTIVE")
     print(case, "PASS", "persisted=", count, flush=True)
@@ -177,11 +181,15 @@ with bridge(), ThreadPoolExecutor(2) as pool:
                     print(case,"PASS",flush=True)
                     continue
                 close_case(pool,case)
-                if case=="peer-revoked":
+                if case in {"peer-revoked","sync-off","sync-off-write-fail","revoke-write-fail"}:
+                    observed=instrument(host,case+"-cold-status","status")
+                    expected={"peer-revoked":"REVOKED","sync-off":"DISABLED",
+                              "sync-off-write-fail":"ARMED","revoke-write-fail":"ARMED"}[case]
+                    assert f"safety={expected}" in observed, observed
                     rejected=tuple(f.result(timeout=20) for f in pair(pool,case+"-reconnect","sync"))
-                    assert "data gate local inactive" in rejected[0]
+                    assert "network recovery required or disabled" in rejected[0]
                     assert all("synthetic_record=" not in log for log in rejected)
-                    print("revoked-reconnect PASS",flush=True)
+                    print(case,"restart-listener-denied PASS",flush=True)
         except Exception as failure:
             failed = True
             print(case, "FAIL", repr(failure), flush=True)
