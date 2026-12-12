@@ -57,3 +57,5 @@ PYTHONPATH="../sync-s2/guard:../sync-s2" python3 -B measure.py 100 8
 Test S2 potwierdza włączoną blokadę gniazd. Proces walidatora JVM komunikuje się tylko przez potoki. PR nie zawiera binariów, baz ani danych rzeczywistych.
 
 **Rekomendacja.** Zamknąć kwalifikację modelu S3 po niezależnym przeglądzie. Następną izolowaną próbę ograniczyć do dwóch niezależnych maszyn stanów z trwałymi kursorami per zakres, bez czytania stanu drugiego peera. Najpierw ustalić trwałe pokwitowania przywracania, procedurę odblokowania epoki i budżet pełnego porównania. Zachować NO-GO dla sieci, aplikacji produkcyjnej, historii, FIT i własnych sampli.
+
+Dalsza kwalifikacja niezależnych procesów jest w [raporcie S3b](S3B-REPORT.md).
