@@ -154,6 +154,36 @@ kanału bootstrapu, a druga strona czeka na zakończenie tego etapu.
 Koniec bootstrapu stanowi wyłącznie warunek gotowości transportu.
 Piny i wiązanie kontekstu są sprawdzane od nowa przez mTLS.
 
+Przed otwarciem listenera trwały znacznik uzbrajania musi znaleźć się na
+dysku. Stan wyłączony, cofnięty, nieczytelny lub niezamknięty po poprzednim
+procesie odmawia ponownego nasłuchu. Operacja cofnięcia z błędem zapisu
+zamyka bramkę i pokazuje stan niepotwierdzony. Nie wolno wtedy automatycznie
+wznowić synchronizacji. Znacznik wolno usunąć dopiero po trwałym
+rozstrzygnięciu stanu i zakończeniu pracy starszego pokolenia sesji.
+Procedura odzyskania i zakres blokady innych peerów wymagają osobnej decyzji UX.
+
+Zdarzenie cofnięcia atomowo zamyka dopuszczanie zapisów i ACK, a worker
+zamyka transport bez użycia wątku UI. Operacja przyjęta przed granicą może
+dojść do skutku bez ACK. Ponowienie wymaga idempotentnego identyfikatora
+rekordu i ponownej autoryzacji. Po odcięciu nie dopuszczaj kolejnych
+zapisów, nowych ACK ani otwierania drugiej sesji pod starym grantem.
+
+Deadline całego parowania i krótszy deadline handshake korzystają z zegara
+monotonicznego i zamykają gniazdo niezależnie od pojedynczych odczytów.
+Limit ramki obowiązuje przed alokacją. Rezerwuj budżet PAKE transakcyjnie
+przed kosztowną operacją. W razie niepewnej epoki rozruchu utrzymaj
+wykorzystany budżet przez pełne nowe okno. Trzymaj zaproszenie QR w RAM
+właściciela procesu, z wygaśnięciem i jednokrotnym zużyciem. Syntetyczny
+most między procesami instrumentacji nie jest częścią implementacji.
+
+Weryfikator liścia sprawdza przypięty SPKI, pole, krzywą, generator, rząd,
+kofaktor i poprawność punktu P-256 oraz ważność według lokalnej daty.
+Propozycja wydawnicza to ważność najwyżej 365 dni od wydania. Odnowienie
+dla tego samego SPKI może być rozpatrywane przy aktywnej relacji i aktualnie
+ważnym starym kanale, po kwalifikacji obsługi Keystore i sprawdzeniu
+nowego liścia. Wygasła relacja bez zakwalifikowanego odnowienia i zmiana
+SPKI wymagają ponownego parowania. Sonda nie implementuje odnowienia.
+
 [Raport kwalifikacji S1b](SYNC-1.4-S1B-QUALIFICATION.md)
 
 ### Wznowienie TLS i ponowna autoryzacja
