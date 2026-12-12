@@ -6,9 +6,9 @@ kont i Google Play Services.
 
 ## Pobierz i zacznij ćwiczyć
 
-**OpenMetronome 1.2.1 — wydanie stabilne, versionCode 22.**
+### Wydanie stabilne — OpenMetronome 1.2.1
 
-### [Pobierz APK 1.2.1](https://github.com/Franek2009/OpenMetronome/releases/download/v1.2.1/OpenMetronome-1.2.1.apk)
+**[Pobierz stabilne APK 1.2.1](https://github.com/Franek2009/OpenMetronome/releases/download/v1.2.1/OpenMetronome-1.2.1.apk)**
 
 [Opis wydania i wyniki testów](https://github.com/Franek2009/OpenMetronome/releases/tag/v1.2.1)
 · [Sumy SHA-256](https://github.com/Franek2009/OpenMetronome/releases/download/v1.2.1/SHA256SUMS)
@@ -27,6 +27,31 @@ Zachowujemy pakiet `org.openmetronome` i dotychczasowy podpis.
 odrzuca aktualizację, nie usuwaj aplikacji ani jej danych w celu obejścia
 niezgodności — [podpis i aktualizacje](docs/RELEASING.md).
 Przed aktualizacją warto zachować własną kopię `.ombak`.
+
+### Publiczny kandydat — OpenMetronome 1.3.0-rc.2
+
+RC2 jest publicznym **prerelease** do wypróbowania nowych funkcji. GitHub
+nadal oznacza 1.2.1 jako najnowsze wydanie stabilne.
+
+**[Pobierz APK 1.3.0-rc.2](https://github.com/Franek2009/OpenMetronome/releases/download/v1.3.0-rc.2/OpenMetronome-1.3.0-rc.2.apk)**
+
+[Opis wydania RC2](https://github.com/Franek2009/OpenMetronome/releases/tag/v1.3.0-rc.2)
+· [Sumy SHA-256 RC2](https://github.com/Franek2009/OpenMetronome/releases/download/v1.3.0-rc.2/SHA256SUMS)
+· [Raport odbioru RC2](docs/V1.3-RC2-VALIDATION.md)
+
+- **Aktywności muzyczne i statystyki.** Zapisuj lekcje, próby, koncerty i ćwiczenia
+  bez metronomu. Przełączaj zakres statystyk między metronomem a całą
+  aktywnością. Nakładające się okresy liczą się raz.
+- **Grupowanie odtworzeń.** Łącz odtworzenia w sesje ćwiczeniowe automatycznie
+  lub koryguj grupy ręcznie. Przerwy nie zwiększają czasu gry metronomu.
+- **Widgety 2.0.** Wybieraj zakres statystyk osobno dla każdego widgetu.
+  Skróty otwierają formularz dodawania aktywności z opcjonalnym szablonem.
+- **Lokalny import Garmin FIT.** Wybieraj pliki z urządzenia, sprawdzaj
+  podgląd, wykrywaj duplikaty i zachowuj pauzy tam, gdzie plik pozwala
+  odtworzyć przedziały. Import nie wymaga Garmin Connect.
+- **Pełna kopia `.ombak` v3.** Obejmuje aktywności, korekty grupowania
+  i metadane pochodzenia FIT. RC2 odczytuje również starsze kopie v1 i v2.
+  W razie korzystania z eksportu zgodności v2 aktywności i korekty są pomijane.
 
 ## Nowości 1.2 — widgety pulpitu
 
@@ -84,7 +109,7 @@ CSV służy do analizy; do przywracania danych używaj `.ombak`.
 [Instrukcja użytkowania](docs/USAGE.md)
 · [Brzmienia i import własnych sampli](docs/CUSTOM-SAMPLES.md)
 
-## Kopie i zgodność
+## Kopie i zgodność w stabilnym 1.2
 
 1.2 zachowuje bazę i formaty danych z 1.1, bez nowej migracji Room
 ani zmiany `.ombak`. Importuje v1 i v2; domyślnie eksportuje v2. Starsze 1.0 nie
