@@ -1,0 +1,7 @@
+__pycache__/
+*.jar
+*.class
+*.db
+*.db-wal
+*.db-shm
+*.log
