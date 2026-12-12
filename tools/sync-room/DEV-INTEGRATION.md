@@ -1,5 +1,7 @@
 # Izolowana integracja replikacji presetów z OpenMetronome DEV
 
+Następny przebieg, ze skróconą transakcją odbiorcy i oddzielnym pomiarem pokwitowania, opisuje [kwalifikacja optymalizacji FINISH](APPLY-OPTIMIZATION.md).
+
 Ten etap porównuje zwykłą pracę OpenMetronome podczas transferu i przy wyłączonym transferze. Podstawą portu pozostaje [kwalifikacja Kotlin/Room](REPORT.md).
 
 ## Izolacja
