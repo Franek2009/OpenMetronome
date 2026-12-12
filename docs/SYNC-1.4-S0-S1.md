@@ -11,12 +11,28 @@
 | Okno po naciśnięciu „Połącz” lub „Synchronizuj”, oba urządzenia dostępne | Domyślnie wyłączone. Krótkie okno w widocznym UI redukuje ekspozycję i problemy pracy w tle. | propozycja |
 | Android Keystore P-256 + TLS z dwoma pinami SPKI | Jeden klucz na instalację i wariant. Przypięcie klucza zamiast PKI routera lub nazwy mDNS. Dwa tryby bootstrapu, wspólne uwierzytelnianie po sparowaniu. | propozycja |
 | Dziennik zmian obok modeli domenowych | Atomowy zapis do Room i idempotentne porównanie rewizji, z wydzielonym stagingiem plików. Backup pozostaje formatem danych przenośnych. | propozycja |
-| Na początek jedna aktywna para | Dwa urządzenia, bez przekazywania operacji obcym parom. Upraszcza zakres zgody, cofanie dostępu i retencję. Szersza topologia wymaga osobnego projektu. | do akceptacji |
+| Jedna sesja synchronizacji na instalację | Lista może zawierać więcej niż dwóch zaufanych peerów. Uprawnienie, zakres i kursor są osobne dla każdej relacji. Pierwszą kwalifikację można przeprowadzić na dwóch urządzeniach. | kierunek zaakceptowany |
 
 ### Granice sieci i cykl życia
 
 `Wyłączona → Gotowa lokalnie → Okno połączeń → Parowanie lub mTLS → Wymiana → Zamknięcie`.
-Rejestruj `_openmetronome._tcp` tylko w oknie połączeń. Losowa etykieta instancji, TXT najwyżej wersja protokołu i tryb; bez nazwy użytkownika, stałego identyfikatora, pinów i kodów. Filtruj własne ogłoszenia i cofaj nieaktualne resolve. Po utracie sieci, opuszczeniu okna, odmowie uprawnienia lub wyłączeniu zatrzymaj discovery, wyrejestruj usługę, zamknij listener i połączenia, unieważnij zaproszenie. Zatrzymanie procesu ma ten sam skutek. Synchronizacja nie używa usługi metronomu.
+Rejestruj `_openmetronome._tcp` tylko w widocznym oknie „Połącz” lub
+„Synchronizuj”. Losowa etykieta instancji, TXT najwyżej wersja i tryb.
+Uprawnienie do LAN i trwałe parowanie same nie otwierają gniazd.
+
+| Zdarzenie | Zachowanie w proponowanej wersji |
+| --- | --- |
+| Jawne otwarcie okna, ekran aktywny | Discovery i listener na wybranym interfejsie. Okno przyjmowania połączenia do 120 s. Pierwsza dopuszczona sesja zajmuje jedno miejsce na instalację. Kolejne połączenia odrzucaj bez kolejki sieciowej; retry wymaga akcji użytkownika. |
+| Wejście w tło, opuszczenie ekranu synchronizacji, blokada lub wygaszenie ekranu | Zamknij nasłuch i gniazda, anuluj discovery/resolve i wyrejestruj usługę. Zwolnij multicast lock, usuń zaproszenia i przerwij bieżącą wymianę. Brak usługi w tle i automatycznego wznowienia po powrocie. |
+| Utrata lub zmiana sieci, adresów interfejsu albo zgody LAN | Unieważnij bieżące okno. Zamknij stary transport i odrzuć spóźnione callbacki oznaczone jego generacją. Użytkownik otwiera okno ponownie na nowej sieci. Nie przenoś połączeń ani grantów systemowych między sieciami. |
+| Wyłączenie synchronizacji | Najpierw zablokuj nowe operacje wysyłania i zapisu, natychmiast zamknij wszystkie zasoby i trwale zapisz stan OFF. Po zatwierdzeniu wyłączenia nic nie nasłuchuje, także po restarcie. Cofnięcie dostępu dla konkretnego peera jest osobną akcją. |
+
+Każde wznowienie transmisji rozpoczyna nowy mTLS. Ostatnie potwierdzone
+partie pozostają zapisane. Zatrzymanie unieważnia generację sesji pod tą samą
+bramką, która dopuszcza zapis porcji. Transakcja już wcześniej zatwierdzona
+pozostaje trwała. Nie rozpocząć kolejnej ani wysyłać nowego ACK po zamknięciu.
+Po śmierci procesu gniazda należące do niego znikają, a kolejne uruchomienie
+zaczyna bez otwartego okna. Synchronizacja nie używa usługi metronomu.
 
 Wybieraj konkretną lokalną sieć Android i jej adresy, wiąż socket wychodzący z `Network`, listener z konkretnymi adresami interfejsu. Dopuść tylko bezpośrednio osiągalne adresy tej sieci, również lokalne prefiksy IPv6 z poprawnym scope interfejsu dla link-local. Bez wildcard, DNS w ręcznym wpisie, trasy domyślnej, sondowania podsieci lub ponawiania na danych mobilnych. Ręczny format `adres IPv4:port` lub `[adres IPv6%interfejs]:port`; interfejs IPv6 można wybrać z aktywnego połączenia. Izolacja klientów w Wi-Fi może uniemożliwić połączenie także przy ręcznym adresie. Zmiana sieci wymaga ponownego odkrycia adresu i ponownego uwierzytelnienia tym samym kluczem.
 
@@ -40,12 +56,12 @@ Na API 37+ przy target 37 zbadać systemowy picker NSD i dostęp przychodzący, 
 **Ramki.** 4-bajtowa długość big-endian, następnie deterministyczne CBOR (RFC 8949), tablica o stałej arności zaczynająca się od `[version=1,type]`. Wyłącznie postać kanoniczna, bez długości nieokreślonych, tagów i dodatkowych pól. Typy jako liczby całkowite, ID/nonce/piny jako ciągi bajtów. Wstępny limit ramki parowania 4096 B, jeden aktywny handshake parowania, jednocześnie do dwóch gniazd do obsługi wejścia, deadline etapu 10 s i całej interakcji 120 s. Kontroluj długość przed alokacją, przerwij nadmiar i każde nieoczekiwane przejście. To wartości startowe do kwalifikacji, nie wyniki pomiaru. [Deterministyczne CBOR](https://www.rfc-editor.org/rfc/rfc8949.html#section-4.2)
 
 `H` (gospodarz) pokazuje zaproszenie, `J` dołącza. `sid` losowe 16 B, `nJ/nH` losowe po 32 B. Bazowe komunikaty:
-- `1 JOIN [mode, inviteHint, nJ, pinJ]`, `2 OFFER [mode, sid, nH, pinH, pairPort]`. W QR `inviteHint=sid`, w PAKE pusty ciąg. `mode=1` oznacza QR, `2` SPAKE2 P-256. J-PAKE wymaga osobnego ID profilu.
+- `1 JOIN [mode, inviteHint, nJ, pinJ]`, `2 OFFER [mode, sid, nH, pinH, pairPort]`. W QR `inviteHint=sid`, w PAKE pusty ciąg. `mode=1` oznacza QR, `2` SPAKE2 P-256. `mode=3` to profil Bouncy Castle J-PAKE opisany poniżej.
 - Kontekst `C` to deterministyczne CBOR `["org.openmetronome/pair", protocolVersion, variant, mode, sid, nJ, nH, pinJ, pinH, pairPort]`, ze stałą kolejnością ról. Wartość `variant` pochodzi z lokalnego buildu i musi być taka sama.
 - `pairPort` jest numerem tymczasowego listenera mTLS H na tym samym adresie i interfejsie co bootstrap. Otwórz go dopiero po poprawnym uwierzytelnieniu bootstrapu. Zamknij po ukończeniu, odmowie lub wygaśnięciu.
-- `3 PAKE_SHARE [sid, share]`, `4 PAKE_CONFIRM [sid, confirmation]`. Kierunek wynika ze stanu połączenia.
+- `3 PAKE_SHARE [sid, share]`, `4 PAKE_CONFIRM [sid, confirmation]`. Wyłącznie dla trybu 2. Tryb 3 ma osobne typy 9–11. Kierunek wynika ze stanu połączenia.
 - `5 QR_PROOF [sid, proof]`. Tylko na uwierzytelnionym kanale QR.
-- `6 PAIR_BIND [sid, SHA256(C)]`, `7 DECISION [sid, SHA256(C), accept]`, `8 PAIR_COMMITTED [sid, SHA256(C)]`. Każdy po obu stronach wyłącznie w mTLS fazy parowania, z kontrolą pinu lokalnego i zdalnego. Nazwa przyjazna użytkownikowi może zostać przekazana dopiero w tym kanale jako ograniczone pole prezentacji, bez wpływu na autoryzację.
+- `6 PAIR_BIND [sid, SHA256(C)]`, `7 DECISION [sid, SHA256(C), role, accept]`, `8 PAIR_COMMITTED [sid, SHA256(C), role]`. Każdy po obu stronach wyłącznie w mTLS fazy parowania, z kontrolą pinu lokalnego i zdalnego. Nazwa przyjazna użytkownikowi może zostać przekazana dopiero w tym kanale jako ograniczone pole prezentacji, bez wpływu na autoryzację.
 
 ### A. QR
 
@@ -53,23 +69,126 @@ Kod zawiera prefiks `omsync:1:` i Base64URL bez dopełnienia dla CBOR `[sid, sec
 
 ### B. Sześć cyfr
 
-H generuje niezależny kod CSPRNG jednolicie z 000000–999999. Użytkownik przepisuje cyfry z zachowaniem zer. Faza bootstrap na TCP przesyła wyłącznie publiczne dane JOIN/OFFER, zakodowane elementy grupy i potwierdzenia PAKE. Brak danych użytkownika oraz kodu wprost. Proponowany profil to SPAKE2 P-256 SHA-256 HKDF HMAC z RFC 9382 (role J=A, H=B, tożsamości stron to bajty odpowiednich pinów SPKI, AAD=C). Dla ustalonego profilu `w = OS2IP(scrypt(sixAsciiDigits, CBOR(["org.openmetronome/pair-code/v1", sid]), N=16384, r=8, p=1, dkLen=40)) mod q`, gdzie `q` to rząd P-256, OS2IP interpretuje bajty big-endian, a scrypt pochodzi z gotowej biblioteki zgodnej z RFC 7914. Parametry i koszt około 16 MiB pamięci roboczej na jedną próbę wymagają kwalifikacji. Wartość zero powoduje odnowienie zaproszenia. Mapowanie hasła to propozycja profilu aplikacji do niezależnego audytu, a nie wymaganie RFC. Wektory RFC weryfikują rdzeń PAKE, oddzielne wektory weryfikują to mapowanie i obudowę. Walidacja elementów grupy, klucze i oba kierunkowe MAC potwierdzenia dokładnie jak w RFC; żadnego zastępowania ich hashem kodu. Dopiero po obu potwierdzeniach zestaw drugi kanał mTLS z pinami z potwierdzonego kontekstu. Zmiana pinu w bootstrapie powoduje błąd potwierdzenia lub TLS. Przechwycony poprawny transkrypt nie powinien dawać pasywnego testu kodów offline. [RFC 9382](https://www.rfc-editor.org/rfc/rfc9382.html)
+H generuje kod CSPRNG równomiernie z 000000–999999. Użytkownik przepisuje
+sześć cyfr ASCII z zerami wiodącymi. Bootstrap TCP zawiera wyłącznie
+metadane protokołu, elementy grupy, dowody i potwierdzenia. Żaden prefiks,
+HMAC ani hash niskiej entropii nie służy do sprawdzania kodu poza PAKE.
+
+**Preferowany profil 3 do kwalifikacji — Bouncy Castle J-PAKE.**
+Obie instancje `JPAKEParticipant` używają `NIST_3072`, SHA-256,
+systemowego `SecureRandom` i tych samych sześciu znaków jako `char[]`.
+Wylicz lokalnie oba oczekiwane identyfikatory
+`"omsync-jpake-v1:" + role + ":" + hex-lowercase(SHA256(C))`, gdzie
+role to `J` i `H`. Payload musi mieć dokładny oczekiwany identyfikator
+nadawcy, sprawdzony przed wywołaniem BC w każdej rundzie. W ten sposób
+dowody i MAC R3 BC wiążą oba piny, role, wersję, tryb, wariant, sid,
+nonces i port z polem participantId. Różne konteksty są podstawą odrzucenia,
+również gdy kod był poprawny.
+
+| Ramka CBOR w trybie 3 | Pola po wersji i typie |
+| --- | --- |
+| `9 JPAKE_R1` | `[sid, participantId, gx1, gx2, [gv1,r1], [gv2,r2]]` |
+| `10 JPAKE_R2` | `[sid, participantId, A, [gv,r]]` |
+| `11 JPAKE_R3` | `[sid, participantId, macTag]` |
+
+Elementy grupy jako bajty unsigned big-endian o szerokości modułu grupy,
+scalars dowodu o szerokości rzędu, z zakresem `0 <= r < q`. MAC to dokładnie
+32 bajty, przy konwersji do signed BigInteger używać uzupełnienia do dwóch
+zgodnie z reprezentacją BC. Ścisłe rozmiary i zakresy sprawdź przed wywołaniem
+BC, a przynależność do grupy, dowody i obie rundy potwierdzenia sprawdzaj
+przez publiczny API biblioteki. Wymuś R1 → R2 → obustronne R3. Twórz świeżego
+uczestnika na każdą próbę, pilnuj kolejności i odrzucaj ramki z innego sid.
+Po R3 nie używaj materiału J-PAKE jako klucza TLS ani jako poświadczenia
+długoterminowego. Klucze sesyjne negocjuje TLS, a klucze urządzeń są trwale
+weryfikowane pinami z potwierdzonego kontekstu. Kod i stan próby pozostają
+wyłącznie w RAM i są odrzucane po użyciu. RFC 8236 opisuje J-PAKE, podczas gdy
+konkretne kodowanie ramek, uczestników i potwierdzenia to profil aplikacji
+oparty na BC, wymagający odrębnych wektorów i audytu. [RFC 8236](https://www.rfc-editor.org/rfc/rfc8236.html) · [BC JPAKEParticipant](https://github.com/bcgit/bc-java/blob/r1rv87/core/src/main/java/org/bouncycastle/crypto/agreement/jpake/JPAKEParticipant.java) · [BC JPAKEUtil](https://github.com/bcgit/bc-java/blob/r1rv87/core/src/main/java/org/bouncycastle/crypto/agreement/jpake/JPAKEUtil.java)
+
+**Zarezerwowany profil 2 — SPAKE2.** Gdy wróci do kwalifikacji, jedyną
+rozważaną konfiguracją Pakery jest P-256 + SHA-256 + HKDF-SHA-256 +
+HMAC-SHA-256. J=A, H=B, tożsamości stron to bajty odpowiednich pinów SPKI,
+AAD to `C`. W poprzednim szkicu proponowano
+`w = OS2IP(scrypt(sixAsciiDigits, CBOR(["org.openmetronome/pair-code/v1", sid]), N=16384, r=8, p=1, dkLen=40)) mod q`.
+To kandydat na mapowanie wyłącznie dla SPAKE2. Wektory RFC weryfikują rdzeń,
+oddzielne wektory weryfikują mapowanie i obudowę. [RFC 9382](https://www.rfc-editor.org/rfc/rfc9382.html)
 
 Maksymalnie pięć dopuszczonych prób PAKE na zaproszenie, szerokość okna globalna dla hosta, także przy zmianie adresu klienta. Limit obejmuje rozpoczęty kosztowny handshake, przerwanie i błędne potwierdzenie; opóźnienie po błędach 1/2/4/8 s z ograniczeniem i bez trzymania głównego wątku. Przy pięciu próbach prawdopodobieństwo trafienia kodu online to najwyżej 5/1 000 000 na zaproszenie przy losowym kodzie. Po restarcie i zmianie sieci zaproszenie przestaje istnieć. Na API 26 S1 testuje koszt walidacji także dla J-PAKE. Czas ważności i deadline mierzone zegarem monotonicznym.
 
-**Zgoda i odłączenie.** Po drugim TLS strony przesyłają PAIR_BIND i pokazują te same krótkie znaki wyprowadzone z `SHA256(C)` do porównania na ekranach. Znaki są pomocnicze, kryptograficznym warunkiem jest poprawny bootstrap i mTLS. Każda strona jawnie potwierdza, decyzja jest związana z sid i kontekstem. Zapisz lokalną zgodę oraz odebraną decyzję trwale przed wysłaniem PAIR_COMMITTED. Dane wyłącznie po własnym commicie i odebraniu wzajemnego potwierdzenia, również na wznowionym kanale mTLS związanym z tym samym sid. Po zerwaniu przed lokalnym zapisem wymagaj nowej zgody. Niedokończone trwałe parowanie nadal jest nieaktywne i wygasa lub może bezpiecznie dokończyć wyłącznie identyczny sid z tymi samymi pinami w żywym oknie. Po zwykłym połączeniu urządzenia uzgadniają identyfikator ukończonej relacji, a każde niezależnie sprawdza lokalny grant. Przechowuj piny, stan zgody, przypisaną nazwę i unieważnienia w prywatnym magazynie synchronizacji, oddzielnie od przenośnego backupu. Cofnięcie zapisuje trwałą blokadę, zamyka aktywne gniazda, odwołuje oczekujące zapisy przed kolejną transakcją i wymusza sprawdzenie uprawnień na każdym kolejnym połączeniu, także po restarcie. Ponowne parowanie wyłącznie z jawną decyzją odblokowania. Lokalne dane muzyczne pozostają dostępne.
+### Ustanowienie trwałego zaufania
+
+1. **Bootstrap daje wyłącznie uprawnienie do jednego parowania.** QR weryfikuje H
+   pinem z zaproszenia, proof wiąże J z kontekstem. W trybie numerycznym
+   obustronne potwierdzenie PAKE uwierzytelnia kontekst, w tym oba oczekiwane
+   piny. Adres jest wskazówką transportu. H udostępnia dedykowany port
+   zaakceptowanemu sid dopiero po poprawnym bootstrapie. Jeden przebieg,
+   bez auto-fallbacku. Zamykanie gniazda bootstrapu przed połączeniem mTLS
+   zostawia w RAM wyłącznie krótkotrwałe oczekiwanie na ten sid i te piny.
+2. **Drugi kanał to ścisły mTLS.** Każda strona sprawdza pin certyfikatu
+   liścia drugiej i wymaga prywatnego klucza w handshake. Dopiero wtedy
+   wymiana `PAIR_BIND` z sid i hashem `C`. Porównanie krótkiego identyfikatora
+   na ekranach jest pomocą dla użytkownika. W żadnej fazie nie ma TOFU,
+   trust-all ani dopisywania pierwszego zobaczonego certyfikatu do allowlisty.
+3. **Zgody i commit są odrębne.** Po sprawdzeniu kontekstu użytkownik
+   wybiera `DECISION`, uwierzytelnione przez mTLS i związane z rolą oraz sid.
+   Zgoda jednej strony nie daje dostępu. Dopiero po odebraniu obu zgód
+   każda strona zapisuje atomowo oba piny, oba fakty zgody, sid i hash
+   kontekstu jako `PREPARED` dla nieaktywnej relacji. Po własnym COMMIT
+   wolno wysłać `PAIR_COMMITTED`. Odbiór prawidłowego komunikatu umożliwia
+   lokalny atomowy zapis `ACTIVE`. Transakcje obu urządzeń nie są jedną
+   operacją atomową. Bezpieczeństwo zapewnia bariera danych po obu stronach:
+   osobny kanał sync przyjmuje wyłącznie relację lokalnie `ACTIVE`;
+   oba urządzenia muszą wymienić bieżącą deklarację gotowości dla tego
+   samego sid, pary pinów i generacji grantu po mTLS przed wymianą rekordów.
+4. **Przerwanie.** Zerwanie po jednej zgodzie odrzuca próbę. Oczekujący
+   wpis `PREPARED` nigdy nie trafia do allowlisty danych, po zerwaniu lub
+   wygaśnięciu jest unieważniany, także po restarcie. Jeżeli ostatnie
+   potwierdzenie dotarło tylko do jednej strony, UI może pokazać różne
+   stany lokalne, lecz żadna strona nie przejdzie obustronnej bramki.
+   UI wyświetla „Dokończ parowanie ponownie”. Nowa próba wymaga świeżego
+   sid, zaproszenia, obu zgód i nowego mTLS. Stare ramki i wpis jednej
+   strony nie mogą zostać wykorzystane do aktywacji nowego grantu.
+5. **Odłączenie.** Piny, stan zgody, nazwę i unieważnienia przechowuj prywatnie
+   poza przenośnym backupem. Cofnięcie oznacza trwałą blokadę, zamknięcie
+   gniazd i odrzucenie oczekującej pracy. Sprawdzaj uprawnienie przy każdym
+   połączeniu i dopuszczeniu następnej porcji zapisu. Ponowne połączenie
+   z odłączonym urządzeniem wymaga ponownego parowania oraz jawnego
+   odblokowania. Lokalne dane muzyczne pozostają dostępne.
 
 ## Biblioteki — kwalifikacja źródeł, bez pomiarów Android
 
 | Kandydat | Wersja, licencja i zależności | Ocena S1 |
 | --- | --- | --- |
-| pakery | `pakery-spake2 0.4.0`, `pakery-core/crypto 0.4.0`, MIT lub Apache-2.0. Rust ≥1.85 według wydania, backend P-256, `rand_core`, `subtle`, `zeroize`, systemowy RNG i JNI/NDK dla Androida. | Wydana we wrześniu 2026. Projekt deklaruje wektory RFC 9382 i jawne potwierdzenie. Brak podstaw do uznania za zaudytowany lub zgodny z API 26/35 bez spike'a. Zbadać P-256, stałoczasowość, profil publicznego API, Android ABI, koszt, SBOM, aktualizacje i niezależną interoperacyjność. [Źródło](https://github.com/djx-y-z/pakery) · [Wydanie](https://docs.rs/crate/pakery-spake2/0.4.0) |
+| Pakery | `pakery-spake2 0.6.2`, pakiety `pakery-core/crypto 0.6.2`, MIT lub Apache-2.0, Rust ≥1.88, backend P-256, `rand_core`, `subtle`, `zeroize`, systemowy RNG oraz JNI/NDK na Androidzie. | Rezerwa bez potwierdzonego niezależnego audytu. Zgodność z API 26/35, dodatkowe ABI, koszty, SBOM i niezależna interoperacyjność wymagają kwalifikacji. [Wydanie](https://docs.rs/crate/pakery-spake2/latest) · [Źródło](https://github.com/djx-y-z/pakery) |
 | RustCrypto SPAKE2 | `spake2 0.4.0`, MIT lub Apache-2.0, Rust + JNI, backend zależny od suite. | Repo utrzymywane, ale wskazuje brak niezależnego audytu. Zgłoszenie rozbieżności transkryptu w linii tej biblioteki blokuje przyjęcie zgodności na podstawie nazwy. Wersja 0.4.0 nie jest rekomendowana. [Kod i ostrzeżenia](https://github.com/RustCrypto/PAKEs/tree/master/spake2) · [Zgłoszenie](https://github.com/RustCrypto/PAKEs/issues/186) |
 | BoringSSL | Systemowy komponent bez publicznego Android API do tego PAKE. Standalone wymagałby przypięcia commita i JNI, przeglądu wieloskładnikowej licencji i własnej obsługi aktualizacji. | Brak stabilnego API/ABI upstream. Samo wykorzystanie systemowej biblioteki TLS nie dostarcza profilu RFC 9382. TLS PAKE API opisuje odrębne SPAKE2+. Nie kwalifikować jako bezpośredniej implementacji tego profilu. [AOSP Conscrypt](https://source.android.com/docs/core/ota/modular-system/conscrypt) · [BoringSSL API](https://commondatastorage.googleapis.com/chromium-boringssl-docs/ssl.h.html) |
 | Bouncy Castle J-PAKE | `org.bouncycastle:bcprov-jdk18on:1.87`, licencja MIT, lekki Java API `JPAKEParticipant`, bez rejestracji providera systemowego, bez JNI lub GMS. | Aktualna sprawdzona linia z [wydaniem bezpieczeństwa](https://www.bouncycastle.org/resources/new-release-bouncy-castle-java-1-87/) (m.in. CVE-2026-103616 w NTRU+, poza ścieżką J-PAKE). R1/R2 i jawne potwierdzenie R3. Kandydat dla API 26/35, wymaga próby D8/R8, runtime i pomiaru rozmiaru APK. Wersja nie dowodzi stałoczasowości operacji BigInteger ani braku luk. Sprawdzić walidację, limity i advisories przed zamrożeniem. [Wydanie](https://www.bouncycastle.org/download/bouncy-castle-java/) · [Kod](https://github.com/bcgit/bc-java/blob/r1rv87/core/src/main/java/org/bouncycastle/crypto/agreement/jpake/JPAKEParticipant.java) · [Licencja](https://github.com/bcgit/bc-java/blob/r1rv87/LICENSE.md) · [Advisories](https://github.com/bcgit/bc-java/security/advisories) |
 | QR | `com.google.zxing:core:3.5.4`, Apache-2.0, Java, bez GMS. Kamera przez platformę lub obraz z pliku przez picker, kod numeryczny bez kamery. | Kandydat do skanowania i generowania lokalnie. Zweryfikować API 26/35, wydanie z R8 i limity obrazów. [Metadane ZXing](https://zxing.github.io/zxing/dependency-management.html) |
 
-**Rekomendacja:** dopuścić do późniejszego, izolowanego spike'a pakery, bez wyboru biblioteki dla aplikacji. Jeśli integracja Rust/NDK lub audyt jest nieproporcjonalny, przedstawić do akceptacji J-PAKE 1.87 albo wstrzymać tryb sześciocyfrowy. Profil alternatywny wymaga ustalenia grupy (kandydat BC NIST_3072), reprezentacji punktów grupy i ZKP, identyfikatorów uporządkowanych rolami i związanych z `C`, R3 w obu kierunkach oraz niezależnej kontroli zgodności z RFC 8236. Nigdy automatyczny fallback. Wszystkie biblioteki kandydackie są lokalne w runtime. [RFC 8236](https://www.rfc-editor.org/rfc/rfc8236.html)
+**Rekomendacja:** najpierw kwalifikować Bouncy Castle J-PAKE `1.87`.
+Przejrzano publiczne API i źródła z tagu `r1rv87`. Domyślna grupa to
+`NIST_3072`, z SHA-256 używanym w dowodach i potwierdzeniu. Kod zawiera
+walidację dowodów, zaślepianie wykładników i porównanie MAC w stałym czasie.
+To nie stanowi dowodu stałoczasowości całej biblioteki. Java API pozwala
+uniknąć Rust/JNI/NDK i rejestrowania dostawcy JCA. Na kwalifikację zostają
+D8/R8, runtime API 26/35, rozmiar, koszt wielu prób, testy niezależne,
+SBOM i aktualny przegląd bezpieczeństwa. Sam dokument nie zatwierdza
+zależności ani profilu do produkcji.
+
+**Zgodność Pakery.** Wzmianka o 0.4.0 wynikała z wcześniej przejrzanej
+strony tego wydania. Nie było technicznego powodu do przypinania tej wersji.
+0.6.2 dokumentuje, że wektory Appendix B pokrywają konkretnie
+`P256-SHA256-HKDF-SHA256-HMAC-SHA256`. Dla tego zestawu wymagamy
+także niezależnej weryfikacji kodowania punktów SEC1, stałych M/N,
+transkryptu i potwierdzenia. Przykład `ristretto255` w instrukcji użycia
+wykorzystuje własne stałe Pakery. To nie jest zestaw interoperacyjny
+RFC 9382. Zgodności innych kombinacji z tabeli RFC (np. P-256/SHA-512
+lub CMAC, P-384 czy edwards25519) nie można wywnioskować z API ogólnego
+ani z testów P-256/SHA-256. Nie przewidujemy ich w profilu ani
+automatycznego fallbacku. SPAKE2+ to odrębny protokół RFC 9383. Przejrzane
+materiały Pakery nie wykazują niezależnego audytu. Deklarowane wektory
+wydawcy potwierdzają zakres testów wydawcy, a nie bezpieczeństwo integracji.
+[0.4.0](https://docs.rs/crate/pakery-spake2/0.4.0) · [0.6.2](https://docs.rs/crate/pakery-spake2/latest) · [Zestawy RFC 9382](https://www.rfc-editor.org/rfc/rfc9382.html#section-6)
 
 ## Audyt danych i projekt replikacji
 
@@ -85,13 +204,88 @@ Maksymalnie pięć dopuszczonych prób PAKE na zaproszenie, szerokość okna glo
 | Backup/restore | Publiczne v1/v2/v3 oraz prywatne wersjonowane dzienniki i migawki przed/po. Restore zastępuje żywe dane, preferencje i pliki. | Nie przenoś credentiali, kursorów, kolejki sync ani SQLite. Pauzuj transfer i zakazuj apply podczas restore/recovery. Po COMMITTED oddzielna uzgodniona rekoncyliacja, bez inferowania usunięć z braku rekordów. |
 | PROD/DEV | Oddzielne identyfikatory pakietu, wariant DEV również różni się zależnie od buildu. `allowBackup=false`. | Oddzielne tożsamości i allowlisty; protokół odrzuca mismatch wariantu przy parowaniu i synchronizacji. Testy na syntetycznych bazach. |
 
+### Pierwszy zakres danych
+
+Pierwszy transfer rzeczywistych danych obejmie **presety, których
+konfiguracja nie wskazuje własnego sampla**. Replikuj utworzenie, zmiany
+nazwy i konfiguracji, usunięcie oraz jawne przywrócenie. Wymagaj
+kompatybilnego dekodera konfiguracji, wyświetl podgląd zanim dojdzie do
+zapisu i nie aktywuj odebranego presetu automatycznie. Preset spoza zakresu
+zostaje lokalnie. Jeżeli wcześniej udostępniony preset zacznie wskazywać
+własny sampel, pokaż stan „lokalnie zmieniony, poza zakresem”; nie wysyłaj
+konfiguracji ani sztucznego usunięcia. Prawdziwe usunięcie udostępnionego
+UUID nadal propaguje tombstone. Przy ponownym wejściu presetu do zakresu
+wymagaj zwykłego porównania rewizji.
+
+Rozszerzenia osobnymi etapami: (1) zakończone odtworzenia i grupowanie po
+ustaleniu kolejności korekt, (2) aktywności muzyczne i FIT z aliasami
+oraz deduplikacją, (3) presety z własnymi samplami po kwalifikacji transferu
+blobów. Początkowa zgoda na presety nie obejmuje historii, FIT ani plików.
+
+Jedna instalacja utrzymuje wiele niezależnych relacji. Kursor i grant są
+indeksowane relacją, nie globalnym „drugim urządzeniem”. Pilotaż ogranicza
+zakres do bezpośrednio udostępnionej biblioteki presetów. Każdy transfer
+wymaga zgody dla konkretnego peera. Pilot nie przekazuje dalej cudzych
+rekordów jako nowych własnych. Rozszerzenie na propagację wieloskokową
+wymaga osobnego modelu provenance, autoryzacji i propagacji usunięć.
+W testach modelu co najmniej trzy zapisane tożsamości i nierównoczesne
+sesje na osobnych kursorach, nawet jeśli test akceptacyjny obejmie
+tylko dwa urządzenia.
+
 ### Trwałość i porządek zmian
 
 1. **Model Room następnej wersji.** Proponowane tabele `sync_replica` (instalacja/epoka i licznik), `sync_record` (typ, stabilny klucz, rewizje, tombstones), `sync_outbox` (kolejność lokalnego dziennika, treść lub odwołanie do niezmiennej rewizji), `sync_peer_cursor` (epoka, ostatni potwierdzony ciągły offset), `sync_conflict` i aliasy FIT. Operacja ma identyfikator `(replicaId, counter)`, bazę przyczynową zapisaną jako ograniczony wektor wersji oraz typ i klucz rekordu. Każdy autor ma epokę instalacji i monotonny licznik transakcyjny. Czas odtworzenia pozostaje danymi domeny, czas urządzenia nie decyduje o kolejności ani wygranej. Przywracanie danych nie może cofnąć liczników lub odzyskać starej tożsamości.
 2. **Wysyłka.** Po osobnej zgodzie na typy danych pierwsze połączenie pokazuje zakres, liczbę rekordów i konflikty, bez zastępowania bazy. Bootstrap skanuje indeksowane porcje z trwałym punktem wznowienia. Na czas rozpoczęcia backfillu włącz zapis nowych rewizji, odczyt porcji sprawdza istniejącą rewizję w krótkiej transakcji. Dane pobrane lub edytowane w trakcie bootstrapu nie znikają między snapshotem i kolejką. Po bootstrapie wymieniaj tylko rejestr od ostatniego ACK. Bez sieci wewnątrz transakcji i bez długiej transakcji czytającej nad historią.
 3. **Komunikacja po mTLS.** `HELLO [protocol, variant, pairingId, replicaEpoch, supportedTypes]` → `SYNC_STATE [ack, resumeInfo]` → `CHANGES [firstOffset, operations]` ↔ `ACK [highestContiguous]`. `BLOB_REQUEST [hash, offset]` i `BLOB_CHUNK [hash, offset, bytes]` tylko dla zaakceptowanego odwołania. `END` / `ERROR [code]` kończą wymianę. Kolejka odrzuca luki i nieoczekiwane epoki. Nie przesyłaj zmian nieobjętych zgodą. Limity wstępne: 256 KiB na ramkę po autoryzacji, 64 rekordy na porcję w ramach budżetu bajtów, 64 KiB na fragment bloba, osobny ścisły limit ważnego rekordu (większy rekord składaj z fragmentów do ograniczonego stagingu z hashem), limit transferu i prywatnego stagingu na sesję oraz per typ ustalony po pomiarach. Bez ekspansji kompresji w v1. Dla wznowienia przyjmuj wyłącznie oczekiwany offset i ten sam hash.
 4. **Odbiór i awarie.** Weryfikuj domenę, referencje, rozmiary i przestrzeń przed krótkim apply. Sprawdź grant jeszcze przy zatwierdzeniu porcji, po kolejce oczekujących zapisów odtworzeń. Wpisy domenowe, identyfikatory operacji, zapis konfliktów i kursor są trwałe atomowo. ACK wyślij dopiero po COMMIT. Po utracie ACK wysłanie ponowne rozpoznaje ten sam wpis. Powtórzenie identyfikatora z inną treścią zamyka kanał i pozostawia dowód diagnostyczny bez danych. Po ENOSPC sync wstrzymuje się i wznawia po zwolnieniu miejsca, bez uzależniania zapisu muzycznego od pojemności kolejki. Preferowane indeksowane metadane bieżącej rewizji i kompaktowanie outboxu z wyraźnym `RESYNC_REQUIRED`, gdy nie da się zachować ciągłości. Niespójność sync utrwala marker wymagający rekoncyliacji, nigdy pozorny ACK. Tam gdzie nośnik uniemożliwia jakikolwiek trwały zapis, obowiązuje istniejące recovery.
-5. **Kompaktowanie.** Potwierdzony offset pozwala usuwać historię wysyłek. Tombstones i aliasy zachowuj w pierwszej wersji również po odłączeniu. Usunięcie nagrobków wymaga osobnej polityki checkpointów, epok i pełnego resync oraz rozwiązania kwestii długiego offline. Po przywróceniu lokalnej kopii przejdź w stan „Wymaga porównania”. Wznowienie przez zatwierdzony podgląd porównawczy lub nową epokę i ponowną zgodę, nigdy przez wnioskowanie, że brak lokalnego wiersza jest usunięciem.
+5. **Kompaktowanie.** Potwierdzony offset pozwala usuwać historię wysyłek. Nie usuwa rejestru skasowanych rekordów. Zbyt stary kursor daje `RESYNC_REQUIRED` i porównanie pełnego zakresu łącznie z rejestrem usunięć.
+
+### Usunięcia po restore, długim offline i ponownym parowaniu
+
+- **Trwały rejestr usunięć.** Dla synchronizowanego klucza zachowaj tombstone
+  wraz z rewizją i historią granic przyczynowych niezależnie od kolejki
+  wysyłkowej, grantów i przenośnego backupu. Nie stosuj TTL nawet po
+  odłączeniu lub zmianie epoki. Policzone ACK skracają outbox, nie rejestr.
+  Porównanie po utracie kursora wymienia, uzgadnia i utrwala pełny rejestr
+  usunięć dotyczący zaakceptowanego zakresu, przed dopuszczeniem ofert
+  żywych rekordów. Zachowuj też aliasy kluczy tam, gdzie później powstaną
+  dla FIT. Lepsza retencja wymaga odrębnego protokołu.
+- **Reguła odbioru.** Znany nagrobek blokuje każde zwykłe utworzenie,
+  podmianę, import kopii czy edycję tego samego klucza. Nowa epoka, starszy
+  ACK ani późniejszy zegar nie uchylają tej bariery. Odzyskanie danych
+  tego samego klucza wymaga jawnego `RESTORE` bazującego na wszystkich
+  znanych rewizjach usunięcia oraz potwierdzonego świadomego działania
+  użytkownika. Przy nowym konkurującym nagrobku bez pokrycia przez tę bazę
+  rekord pozostanie ukryty i wymaga decyzji. Zachowaj historię nagrobków
+  także po przywróceniu. Rejestrowanie usunięć rozpoczyna się przy
+  włączeniu synchronizacji i trwa podczas okresów offline.
+- **Przywrócenie backupu na tej samej instalacji.** Przed startem zamknij
+  sesję i trwale zapisz stan blokady replikacji powiązany z dziennikiem
+  restore. Zachowaj rejestr usunięć i bieżące rewizje w prywatnym stanie
+  poza zakresem zastępowanym przez restore. Potwierdź to dla ścieżek
+  COMMITTED i rollback, także po przerwaniu procesu. Po COMMITTED porównaj
+  kopię z zachowanymi rewizjami. Pasującą zachowaną żywą rewizję można
+  zachować. Rekord z tombstone, rozbieżnością albo niepewnym źródłem
+  trafia do lokalnej kwarantanny do świadomej decyzji. Kopia nie staje się
+  serią nowych operacji create i brak wiersza nie staje się delete.
+  Dopiero rekoncyliacja odblokowuje sync. Przy braku lub uszkodzeniu
+  rejestru pozostaw transfer zablokowany zamiast tworzyć pusty synchronizowany
+  zbiór o dotychczasowej tożsamości.
+- **Długi offline i ponowne parowanie.** Znane relacje mogą kontynuować
+  od potwierdzonego kursora wyłącznie w tej samej epoce i w zachowanym
+  zakresie zmian. Przy ponownym parowaniu nowy grant nie usuwa
+  tombstones. Nowy grant, epoka lub nieznany kursor oznacza pełne
+  porównanie z rejestrem, zanim jakakolwiek zaległa żywa rewizja zostanie
+  zapisana. Dane odzyskane ze starego backupu na nowej instalacji nie
+  otrzymują automatycznie wiarygodnej historii modyfikacji.
+- **Granica gwarancji.** Urządzenia offline nie wiedzą o jeszcze
+  niedostarczonych usunięciach. Rozbieżność ustępuje po wymianie nagrobków.
+  Jeśli żadna dostępna replika nie zachowała usunięcia, stara kopia
+  domenowa nie pozwala go odtworzyć. Przy nowej instalacji ze starej
+  kopii i nieudokumentowanej historii domyślnie nie publikuj takich
+  rekordów w sync. Podgląd wymaga jawnego dopuszczenia wybranych pozycji
+  jako importu po porównaniu. Nie obiecujemy uniwersalnego odtworzenia
+  nieznanego nagrobka ani automatycznego wykrycia dwóch różnych UUID.
 
 ### Konflikty i pierwsze połączenie
 
@@ -118,16 +312,16 @@ Odmowa zgody na LAN zostawia widoczną instrukcję i działające lokalne funkcj
 | Bramka | Zakres i kryteria |
 | --- | --- |
 | S0 (ten dokument) | Zatwierdzenie zakresu danych, zagrożeń, strategii konfliktów i zezwoleń platformy. |
-| S1a, izolowana kwalifikacja po zgodzie | RFC 9382 wektory P-256 i niezależna implementacja porównawcza; wektory kontekstu/mappingu, fuzz dekodera, niewłaściwe role i punkty; pomiary API 26/35 i ABI, SBOM, analiza zależności i licencji; pozytywny przegląd kryptograficzny przed włączeniem kodu. |
-| S1b, Android i on-boarding po zgodzie | Keystore/TLS na API 26, 35, 37; obce urządzenie, mDNS spoofing, podszywanie się pod sparowane urządzenie, błędny kod, replay, MITM, cofnięcie, przerwanie i restart każdej fazy, zerwanie drugiego TLS, blokada transferu przed obiema zgodami. DHCP, IPv4/IPv6, odmowa i cofnięcie LAN, radio/offline, router z izolacją i bez GMS. Testy dostępności, kamery opcjonalnej i ręcznego adresu. |
-| Kolejne etapy replikacji | Najpierw migracja i sztuczny transport z dwoma replikami. Zmiany offline przy złym zegarze, zduplikowane/odwrócone porcje, utrata ACK, ENOSPC, restart w trakcie blobów, cofnięcie w trakcie apply, sprzeczne edycje, tombstones, FIT aliases, duże historie i brak zagłodzenia checkpointów. Następnie integracja w realnym LAN. Test backupów v1/v2/v3, restore i starych dzienników przed i po COMMITTED. |
+| S1a, izolowana kwalifikacja po zgodzie | BC 1.87 i niezależne wektory profilu J-PAKE, w tym R3, zera w kodzie i pomylone role; fuzz dekodera i dowodów, zmiana pinu/portu/kontekstu; API 26/35 z D8/R8 oraz pomiary czasu, pamięci i APK. SBOM, licencje i przegląd kryptograficzny przed przyjęciem zależności. Wektory RFC 9382 tylko jeśli wróci decyzja o Pakery. |
+| S1b, Android i on-boarding po zgodzie | Keystore/TLS na API 26, 35, 37; obce urządzenie, mDNS spoofing, podszywanie się pod sparowane urządzenie, błędny kod, replay, MITM, cofnięcie, przerwanie i restart każdej fazy, zerwanie drugiego TLS, zerwanie po jednej zgodzie i po jednym commicie, zgon procesu, niepoprawne wznowienie, blokada przed wzajemną gotowością. Przejście w tło, zmiana sieci i wyłączenie muszą zamknąć wszystkie listenery. DHCP, IPv4/IPv6, odmowa i cofnięcie LAN, radio/offline, router z izolacją i bez GMS. Testy dostępności, kamery opcjonalnej i ręcznego adresu. |
+| Kolejne etapy replikacji | Najpierw migracja i sztuczny transport. Test trzeciego zapamiętanego peera i niezależnych kursorów, równoległych prób z drugim połączeniem, cofnięcia podczas apply i przerwania zapisu. Pierwsze dane to presety bez sampli, potem historia, FIT i bloby etapami. Regresje: stary backup sprzed delete, zaległe edycje po długim offline, utrata kursora, ponowne sparowanie, brak wszystkich kopii rejestru, ENOSPC oraz restart przed i po COMMITTED. Zachować odczyt starych kopii v1/v2/v3 i brak zagłodzenia checkpointów. |
 
 ### Decyzje do akceptacji
 
-1. Kolejność kwalifikacji pakery i zgoda na Rust/NDK w odizolowanym spike'u; J-PAKE tylko po drugiej decyzji. Ostateczne mapowanie kodu, kontekst, obsługa certyfikatu przy błędnej dacie, limity i profil PAKE dopiero po audycie.
-2. Jedna aktywna para i krótkie okno w widocznym UI dla 1.4. Decyzja o systemowym uprawnieniu LAN po próbach pickera dla obu ról. Synchronizacja w tle poza proponowanym pierwszym zakresem.
-3. Pierwszy zakres danych: proponowane zakończone odtworzenia i aktywności z FIT, następnie presety z samplami i korekty. Zatwierdzić transfer notatek, instrumentów, historycznych danych i własnych sampli per kategoria oraz zachowanie po cofnięciu zgody.
+1. Zgoda na kwalifikację preferowanego BC J-PAKE w odizolowanym środowisku. Przegląd profilu przewodowego, powiązania z TLS, polityki ważności certyfikatu przy złym zegarze i limitów przed akceptacją zależności. Pakery jest alternatywą wymagającą osobnej decyzji.
+2. Jedna sesja na instalację z wieloma zapamiętanymi urządzeniami. Zatwierdzić okno pracy w widocznym UI oraz decyzję o uprawnieniu LAN po próbach pickera dla obu ról.
+3. Zatwierdzić pilotaż presetów bez własnych sampli. Osobne zgody na historię, FIT, bloby i ewentualne przekazywanie cudzych operacji.
 4. Równoległe konflikty: podgląd i zachowanie obu wersji, zasada delete-wins w widoku do świadomego przywrócenia oraz wybór widocznej rewizji roboczej.
-5. Zatwierdzić politykę retencji, bootstrapu po restore i górną granicę stagingu po pomiarach, z zachowaniem stabilnego zapisu ćwiczeń.
+5. Zatwierdzić model kwarantanny i świadomego importu po utracie rejestru usunięć, brak TTL nagrobków w pierwszej wersji oraz limity stagingu po pomiarach.
 
 **Na tym kończy się analiza.** Wszystkie zgodności bibliotek i platformy są hipotezami do kwalifikacji S1. Rozpoczęcie implementacji wymaga wspólnego przeglądu.
