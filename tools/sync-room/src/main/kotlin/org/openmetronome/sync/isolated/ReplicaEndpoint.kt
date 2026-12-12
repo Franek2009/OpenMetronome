@@ -10,6 +10,8 @@ internal class ReplicaEndpoint(
     private val now: () -> Long,
     private val free: () -> Long,
     private val limits: Limits = Limits(),
+    private val finishTiming: ((validationNs: Long, receiverNs: Long) -> Unit)? = null,
+    private val afterValidation: () -> Unit = {},
     private val beforeCommit: () -> Unit = {},
 ) {
     internal data class Limits(
@@ -118,6 +120,7 @@ internal class ReplicaEndpoint(
         val message = Frame.decode(raw,limits.frame)
         require(message.from == authenticated && message.to == actor) { "Wrong channel identity" }
         cleanup()
+        if (message.kind == "FINISH") return finish(message)
         return repo.db.tx {
             repo.authorized()
             val route = message.route
@@ -135,7 +138,6 @@ internal class ReplicaEndpoint(
                 "COMMIT_ACK" -> { acknowledge(message,route,policy); null }
                 "BEGIN" -> { establish(message,route,policy); null }
                 "PAGE" -> stage(message,route,policy)
-                "FINISH" -> finish(message,route,policy)
                 else -> error("Unknown frame")
             }
         }
@@ -307,54 +309,150 @@ internal class ReplicaEndpoint(
         return m.reply("PAGE_ACK",view.id,position,hash(m.format())).format()
     }
 
-    private fun finish(m: Frame, route: Route, policy: Policy): String {
-        val f = m.fields
-        val challenge = uuid(f.text(1))
-        val previous = dao.receipt(route.key,"in")?.let { Frame.decode(it.frame,limits.frame) }
-        if (previous != null && previous.fields.text(0) == f.text(0) &&
-            previous.fields.text(1) == challenge && previous.fields.text(2) == f.text(2) &&
-            previous.fields.long(4) == policy.remote && previous.fields.long(5) == policy.generation)
-            return previous.format()
+    private data class FinishState(val policy: Policy, val slot: Slot, val view: Manifest, val cursor: Cursor?)
+    private data class ReviewedHistory(val records: List<String>, val versions: List<EventVersion>)
+    private data class PreparedFinish(
+        val pages: List<List<PageRow>>,
+        val histories: List<ReviewedHistory>,
+        val additions: List<EventRow>,
+    )
+
+    private fun previousReceipt(message: Frame, policy: Policy, challenge: String): String? =
+        dao.receipt(message.route.key,"in")?.let { Frame.decode(it.frame,limits.frame) }?.takeIf {
+            it.fields.text(0) == message.fields.text(0) && it.fields.text(1) == challenge &&
+                it.fields.text(2) == message.fields.text(2) &&
+                it.fields.long(4) == policy.remote && it.fields.long(5) == policy.generation
+        }?.format()
+
+    private fun finishState(message: Frame, policy: Policy): FinishState {
+        val route = message.route
         val (slot,view) = inbound(route,policy)
-        require(f.text(0) == view.id && f.text(2) == view.root && slot.progress == view.pages && slot.head == view.root)
-        checkSpace(dao.slots().sumOf(Slot::bytes))
-        val binding = route.binding(view.receiver,view.source)
-        val cursor = dao.cursor("in",binding)
+        require(message.fields.text(0) == view.id && message.fields.text(2) == view.root &&
+            slot.progress == view.pages && slot.head == view.root && slot.boot == boot && slot.expires > now())
+        val cursor = dao.cursor("in",route.binding(view.receiver,view.source))
         require(view.base == EMPTY || cursor?.anchor == view.base)
-        val allowed = repo.allowed(policy).toSet()
-        val touched = linkedSetOf<String>()
+        checkSpace(dao.slots().sumOf(Slot::bytes))
+        return FinishState(policy,slot,view,cursor)
+    }
+
+    private fun finish(message: Frame): String {
+        val route = message.route
+        val challenge = uuid(message.fields.text(1))
+        val start = System.nanoTime()
+        // Serialize receipt replay with revocation, as with the final commit below.
+        val (previous, snapshot) = repo.db.tx {
+            repo.authorized()
+            val current = policy(route)
+            val receipt = previousReceipt(message,current,challenge)
+            receipt to if (receipt == null) finishState(message,current) else null
+        }
+        if (previous != null) return previous
+        val state = checkNotNull(snapshot)
+        val prepared = prepareFinish(route,state)
+        val validationNs = System.nanoTime() - start
+        afterValidation()
+
+        val receiverStart = System.nanoTime()
+        val receipt = repo.db.tx {
+            repo.authorized()
+            val latest = policy(route)
+            previousReceipt(message,latest,challenge)?.let { return@tx it }
+            require(finishState(message,latest) == state) { "Transfer changed after validation" }
+            require(dao.countPages(state.slot.id) == state.view.pages) { "Staging changed after validation" }
+            prepared.pages.forEach { batch ->
+                require(dao.pages(state.slot.id,batch.first().position,batch.size) == batch) {
+                    "Staging changed after validation"
+                }
+            }
+            prepared.histories.forEach { history ->
+                require(dao.countLocal(history.records) == 0 && dao.versions(history.records) == history.versions) {
+                    "Preset changed after validation"
+                }
+            }
+
+            val view = state.view
+            val total = if (view.base == EMPTY) view.count else Math.addExact(requireNotNull(state.cursor).size,view.count)
+            dao.insertAll(prepared.additions)
+            val ack = message.reply("COMMIT_ACK",state.slot.id,challenge,view.root,view.anchor,view.source,view.receiver).format()
+            remember(route,"in",view.receiver,view.source,view.anchor,total,ack)
+            repo.clear(state.slot)
+            beforeCommit()
+            ack
+        }
+        finishTiming?.invoke(validationNs,System.nanoTime() - receiverStart)
+        return receipt
+    }
+
+    /** Validate the immutable frames and review causal history outside the Room write transaction. */
+    private fun prepareFinish(route: Route, state: FinishState): PreparedFinish {
+        val (policy,slot,view,cursor) = state
+        val allowed = strings(policy.allowed).toSet()
+        val pages = mutableListOf<List<PageRow>>()
+        val incoming = mutableListOf<EventRow>()
         var anchor = view.base
         var root = EMPTY
-        var count = 0L
-        for (position in 0 until view.pages) {
-            val page = Frame.decode(requireNotNull(dao.page(slot.id,position)).frame,limits.frame)
-            require(page.fields.text(2) == root)
-            root = hash(page.format())
-            val entries = page.fields.getJSONArray(3)
-            for (i in 0 until entries.length()) {
-                val event = decodeEvent(entries.text(i))
-                require(event.record in allowed && event.author == route.peer &&
-                    decodeBase(event.base).keys.all { it == actor || it == route.peer })
-                count++
-                anchor = chain(anchor,event.digest())
-                if (view.base == EMPTY && cursor?.size == count) require(cursor.anchor == anchor)
-                repo.merge(event)
-                touched += event.record
+        var next = 0L
+        while (next < view.pages) {
+            val rows = dao.pages(slot.id,next,16)
+            require(rows.isNotEmpty())
+            for (row in rows) {
+                val page = Frame.decode(row.frame,limits.frame)
+                require(row.position == next && next < view.pages && page.kind == "PAGE" &&
+                    page.route == route && page.to == actor && page.fields.text(0) == slot.id &&
+                    page.fields.long(1) == next && page.fields.text(2) == root)
+                root = hash(row.frame)
+                val entries = page.fields.getJSONArray(3)
+                require(entries.length() in 1..limits.page)
+                for (i in 0 until entries.length()) {
+                    val event = decodeEvent(entries.text(i))
+                    require(event.record in allowed && event.author == route.peer &&
+                        decodeBase(event.base).keys.all { it == actor || it == route.peer })
+                    incoming += event
+                    anchor = chain(anchor,event.digest())
+                    if (view.base == EMPTY && cursor?.size == incoming.size.toLong()) require(cursor.anchor == anchor)
+                }
+                next++
+            }
+            pages += rows
+        }
+        require(root == view.root && anchor == view.anchor && incoming.size.toLong() == view.count)
+        require(view.base != EMPTY || cursor == null || view.count >= cursor.size)
+
+        val histories = mutableMapOf<String, LinkedHashMap<Pair<String, Long>, EventRow>>()
+        val reviewed = incoming.map(EventRow::record).distinct().sorted().chunked(128).map { records ->
+            require(dao.countLocal(records) == 0)
+            val rows = dao.histories(records)
+            val byRecord = rows.groupBy(EventRow::record)
+            for (record in records) histories[record] = byRecord[record].orEmpty().associateByTo(linkedMapOf()) {
+                it.author to it.revision
+            }
+            ReviewedHistory(records, rows.map { EventVersion(it.record,it.ordinal,it.value != null) })
+        }
+
+        val additions = mutableListOf<EventRow>()
+        for (event in incoming) {
+            val history = histories.getValue(event.record)
+            val key = event.author to event.revision
+            val existing = history[key]
+            if (existing != null) {
+                require(existing.digest() == event.digest()) { "Operation identity changed contents" }
+            } else {
+                val base = decodeBase(event.base)
+                require(base.all { (author, rev) ->
+                    history[author to rev]?.let { parent ->
+                        decodeBase(parent.base).all { (actor, count) -> (base[actor] ?: 0) >= count }
+                    } == true
+                }) { "Missing causal history" }
+                history[key] = event
+                additions += event
             }
         }
-        require(root == view.root && anchor == view.anchor && count == view.count)
-        require(view.base != EMPTY || cursor == null || count >= cursor.size)
-        touched.forEach { record ->
-            val frontier = frontier(dao.history(record))
+        histories.values.forEach { history ->
+            val frontier = frontier(history.values.toList())
             require(frontier.pending == 0 && frontier.heads.none {
                 it.changeKind != ChangeKind.DELETE && it.value == null
             }) { "Unresolved causal dependency or compacted witness without a surviving revision" }
         }
-        val total = if (view.base == EMPTY) count else Math.addExact(requireNotNull(cursor).size,count)
-        val ack = m.reply("COMMIT_ACK",slot.id,challenge,root,anchor,view.source,view.receiver).format()
-        remember(route,"in",view.receiver,view.source,anchor,total,ack)
-        repo.clear(slot)
-        beforeCommit()
-        return ack
+        return PreparedFinish(pages,reviewed,additions)
     }
 }

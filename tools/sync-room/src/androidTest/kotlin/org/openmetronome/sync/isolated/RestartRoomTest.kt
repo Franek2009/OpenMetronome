@@ -32,6 +32,7 @@ class RestartRoomTest {
             h.begin()
             val finish = h.pages()
             File(directory,"finish").writeText(finish)
+            if (mode == "validated") h.validationHook = ::ready
             if (mode == "before") h.commitHook = ::ready
             h.receiver.accept(id(1),finish)
             ready() // after COMMIT, before the sender receives ACK
@@ -40,7 +41,7 @@ class RestartRoomTest {
 
     @Test fun recover() = harness().use { h ->
         assertNull(h.a.dao.cursor("out",routeAB.binding(1,1)))
-        assertEquals(if (mode == "before") "missing" else "visible",h.b.project(record).status)
+        assertEquals(if (mode == "after") "visible" else "missing",h.b.project(record).status)
         val finish = File(directory,"finish").readText()
         val ack = requireNotNull(h.receiver.accept(id(1),finish))
         h.sender.accept(id(2),ack)

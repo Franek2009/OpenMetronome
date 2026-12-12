@@ -27,15 +27,25 @@ internal data class PageRow(val id: String, val position: Long, val frame: Strin
 @Entity(primaryKeys = ["route","direction"])
 internal data class Receipt(val route: String, val direction: String, val frame: String, val expires: Long, val boot: String)
 
+/** Existing events are append-only. Compaction can only clear their retained value. */
+internal data class EventVersion(val record: String, val ordinal: Long, val hasValue: Boolean)
+
 @Dao internal interface SyncDao {
     @Query("SELECT * FROM Identity WHERE id=1") fun identity(): Identity?
     @Upsert fun identity(value: Identity)
     @Query("SELECT count(*) FROM EventRow") fun count(): Int
     @Query("SELECT * FROM EventRow WHERE record=:record ORDER BY ordinal") fun history(record: String): List<EventRow>
+    @Query("SELECT * FROM EventRow WHERE record IN (:records) ORDER BY record, ordinal")
+    fun histories(records: List<String>): List<EventRow>
+    @Query("SELECT record, ordinal, value IS NOT NULL AS hasValue FROM EventRow WHERE record IN (:records) ORDER BY record, ordinal")
+    fun versions(records: List<String>): List<EventVersion>
+    @Query("SELECT count(*) FROM LocalPreset WHERE record IN (:records)")
+    fun countLocal(records: List<String>): Int
     @Query("SELECT DISTINCT record FROM EventRow") fun records(): List<String>
     @Query("SELECT * FROM EventRow WHERE ordinal>:after AND author=:author AND record IN (:records) ORDER BY ordinal LIMIT :size")
     fun authored(after: Long, author: String, records: List<String>, size: Int): List<EventRow>
     @Insert fun insert(row: EventRow)
+    @Insert fun insertAll(rows: List<EventRow>)
     @Query("UPDATE EventRow SET value=NULL WHERE ordinal=:ordinal") fun strip(ordinal: Long)
     @Query("SELECT * FROM LocalPreset WHERE record=:record") fun local(record: String): LocalPreset?
     @Upsert fun local(value: LocalPreset)
@@ -49,6 +59,10 @@ internal data class Receipt(val route: String, val direction: String, val frame:
     @Query("DELETE FROM Slot WHERE id=:id") fun clearSlot(id: String)
     @Insert fun page(value: PageRow)
     @Query("SELECT * FROM PageRow WHERE id=:id AND position=:position") fun page(id: String, position: Long): PageRow?
+    @Query("SELECT * FROM PageRow WHERE id=:id AND position>=:from ORDER BY position LIMIT :size")
+    fun pages(id: String, from: Long, size: Int): List<PageRow>
+    @Query("SELECT count(*) FROM PageRow WHERE id=:id")
+    fun countPages(id: String): Long
     @Query("DELETE FROM PageRow WHERE id=:id") fun clearPages(id: String)
     @Query("SELECT * FROM Cursor WHERE direction=:direction AND binding=:binding") fun cursor(direction: String, binding: String): Cursor?
     @Upsert fun cursor(value: Cursor)

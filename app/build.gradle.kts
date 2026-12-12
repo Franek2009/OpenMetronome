@@ -5,6 +5,17 @@ plugins {
     alias(libs.plugins.kotlin.compose)
 }
 
+val experimentalSync = providers.gradleProperty("experimentalSync").map { it == "true" }.orElse(false)
+
+androidComponents.beforeVariants(androidComponents.selector().withFlavor("distribution" to "syncDev")) {
+    if (it.buildType != "debug") it.enable = false
+}
+
+androidComponents.onVariants(androidComponents.selector().withFlavor("distribution" to "syncDev")) {
+    it.sources.kotlin!!.addStaticSourceDirectory("src/dev/kotlin")
+    it.sources.kotlin!!.addStaticSourceDirectory("../tools/sync-room/src/main/kotlin")
+}
+
 android {
     namespace = "org.openmetronome"
     compileSdk = 37
@@ -59,6 +70,16 @@ android {
             versionNameSuffix = "-dev"
             if (hasDevSigning) signingConfig = signingConfigs.getByName("development")
         }
+        if (experimentalSync.get()) create("syncDev") {
+            dimension = "distribution"
+            applicationIdSuffix = ".dev.sync"
+            versionNameSuffix = "-sync-experiment"
+            isDefault = false
+        }
+    }
+
+    if (experimentalSync.get()) {
+        sourceSets.getByName("syncDev").res.srcDir("src/dev/res")
     }
 
     buildTypes {
