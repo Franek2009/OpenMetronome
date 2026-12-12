@@ -1,0 +1,469 @@
+package s1a;
+
+import android.app.Instrumentation;
+import android.content.SharedPreferences;
+import android.os.Bundle;
+import android.os.SystemClock;
+import android.security.keystore.KeyGenParameterSpec;
+import android.security.keystore.KeyProperties;
+import java.io.*;
+import java.net.*;
+import java.nio.ByteBuffer;
+import java.security.*;
+import java.security.cert.X509Certificate;
+import java.security.cert.CertificateException;
+import java.security.spec.ECGenParameterSpec;
+import java.util.*;
+import javax.crypto.Mac;
+import javax.crypto.spec.SecretKeySpec;
+import javax.net.ssl.*;
+import org.bouncycastle.crypto.CryptoException;
+import org.bouncycastle.crypto.agreement.jpake.*;
+
+public final class Runner extends Instrumentation {
+    static final int BOOT=43521, PAIR=43522, SYNC=43523;
+    static final SecureRandom RNG=new SecureRandom();
+    Bundle args;
+    SharedPreferences store;
+    final StringBuilder evidence=new StringBuilder();
+    long start;
+    public void onCreate(Bundle b) { super.onCreate(b); args=b; start(); }
+    void note(String text) { evidence.append(text).append('\n'); }
+    String option(String key,String fallback) { return args.getString(key,fallback); }
+    boolean flag(String key) { return "yes".equals(option(key,"no")); }
+    static void require(boolean good,String reason) { if(!good) throw new IllegalStateException(reason); }
+    static byte[] random(int size) { byte[] b=new byte[size];RNG.nextBytes(b);return b; }
+    static byte[] mac(byte[] key,byte[] data) throws Exception {
+        Mac m=Mac.getInstance("HmacSHA256");m.init(new SecretKeySpec(key,"HmacSHA256"));return m.doFinal(data);
+    }
+    static boolean same(byte[] a,byte[] b) { return MessageDigest.isEqual(a,b); }
+    final class Identity extends X509ExtendedKeyManager {
+        final PrivateKey key; final X509Certificate leaf; final byte[] pin;
+        Identity(String alias,boolean expired) throws Exception {
+            KeyStore ks=KeyStore.getInstance("AndroidKeyStore");ks.load(null);
+            if(!ks.containsAlias(alias)) {
+                KeyPairGenerator generator=KeyPairGenerator.getInstance("EC","AndroidKeyStore");
+                long now=System.currentTimeMillis();
+                long day=86400000L;
+                generator.initialize(new KeyGenParameterSpec.Builder(alias,KeyProperties.PURPOSE_SIGN|KeyProperties.PURPOSE_VERIFY)
+                    .setAlgorithmParameterSpec(new ECGenParameterSpec("secp256r1"))
+                    .setDigests(KeyProperties.DIGEST_NONE,KeyProperties.DIGEST_SHA256)
+                    .setCertificateNotBefore(new Date(now-7*day)).setCertificateNotAfter(new Date(now+(expired?-1:365)*day)).build());
+                generator.generateKeyPair();
+            }
+            key=(PrivateKey)ks.getKey(alias,null);leaf=(X509Certificate)ks.getCertificate(alias);
+            require(key.getEncoded()==null,"exportable-private-key");
+            pin=Probe.hash(leaf.getPublicKey().getEncoded());
+        }
+        String aliasFor(String type) { return "EC".equals(type) ? "identity" : null; }
+        public String[] getClientAliases(String t,Principal[] p){return aliasFor(t)==null?null:new String[]{"identity"};}
+        public String[] getServerAliases(String t,Principal[] p){return getClientAliases(t,p);}
+        public String chooseClientAlias(String[] types,Principal[] p,Socket s){
+            if(types!=null) for(String type:types) if(aliasFor(type)!=null) return "identity";
+            return null;
+        }
+        public String chooseServerAlias(String t,Principal[] p,Socket s){note("choose_server:"+t);return aliasFor(t);}
+        public String chooseEngineServerAlias(String t,Principal[] p,SSLEngine e){return aliasFor(t);}
+        public String chooseEngineClientAlias(String[] t,Principal[] p,SSLEngine e){return chooseClientAlias(t,p,null);}
+        public PrivateKey getPrivateKey(String a){note("get_key");return "identity".equals(a)?key:null;}
+        public X509Certificate[] getCertificateChain(String a){note("get_chain");return "identity".equals(a)?new X509Certificate[]{leaf}:null;}
+    }
+    final class Pins implements X509TrustManager {
+        final byte[] expected;
+        int validations;
+        Pins(byte[] p){expected=p;}
+        void check(X509Certificate[] chain) throws CertificateException {
+            note("trust_callback chainsize="+chain.length);
+            try {
+                if(expected==null||chain.length!=1||!same(expected,Probe.hash(chain[0].getPublicKey().getEncoded())))
+                    throw new CertificateException("SPKI rejected");
+                chain[0].checkValidity(new Date(flag("clockBad")?0:System.currentTimeMillis()));
+                if(!(chain[0].getPublicKey() instanceof java.security.interfaces.ECPublicKey)||
+                    ((java.security.interfaces.ECPublicKey)chain[0].getPublicKey()).getParams().getCurve().getField().getFieldSize()!=256)
+                    throw new CertificateException("EC profile rejected");
+                validations++;
+            } catch(CertificateException e){throw e;}catch(Exception e){throw new CertificateException(e);}
+        }
+        public void checkClientTrusted(X509Certificate[] c,String t) throws CertificateException{check(c);}
+        public void checkServerTrusted(X509Certificate[] c,String t) throws CertificateException{check(c);}
+        public X509Certificate[] getAcceptedIssuers(){return new X509Certificate[0];}
+    }
+    InetAddress endpoint(String key) throws Exception {
+        String literal=option(key,"127.0.0.1");
+        require(literal.matches("[0-9a-fA-F:.%]+") && (literal.contains(".")||literal.contains(":")),"non-literal address");
+        return InetAddress.getByName(literal);
+    }
+    void configure(SSLSocket s,boolean host,boolean mutual) {
+        s.setUseClientMode(!host);
+        if(host) s.setNeedClientAuth(mutual);
+        String version=option("tls",android.os.Build.VERSION.SDK_INT<29?"TLSv1.2":"TLSv1.3");
+        require(version.equals("TLSv1.2")||version.equals("TLSv1.3"),"TLS policy");
+        s.setEnabledProtocols(new String[]{version});
+        if(version.equals("TLSv1.2")) s.setEnabledCipherSuites(new String[]{"TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256"});
+        if(android.os.Build.VERSION.SDK_INT>=29 && android.net.ssl.SSLSockets.isSupportedSocket(s))
+            android.net.ssl.SSLSockets.setUseSessionTickets(s,false);
+    }
+    Socket socket(boolean host,int port,Identity identity,byte[] pin,boolean mutual) throws Exception {
+        return socket(host,port,identity,pin,mutual,null);
+    }
+    Socket socket(boolean host,int port,Identity identity,byte[] pin,boolean mutual,ServerSocket pairListener) throws Exception {
+        SSLContext ssl=null;Pins trust=null;
+        if(identity!=null) {
+            trust=new Pins(pin);
+            ssl=SSLContext.getInstance("TLS");
+            ssl.init(new KeyManager[]{identity},new TrustManager[]{trust},RNG);
+        }
+        Socket raw;
+        if(host) {
+            if(pairListener!=null) {
+                Socket accepted=pairListener.accept();
+                try {
+                    raw=ssl.getSocketFactory().createSocket(accepted,accepted.getInetAddress().getHostAddress(),accepted.getPort(),true);
+                } catch(Exception e) {
+                    accepted.close();
+                    throw e;
+                }
+            } else {
+                try(ServerSocket listener=ssl==null?new ServerSocket():ssl.getServerSocketFactory().createServerSocket()){
+                    listener.setReuseAddress(true);listener.bind(new InetSocketAddress(endpoint("bind"),port));listener.setSoTimeout(10000);
+                    if(port==SYNC) android.util.Log.i("S1bGate","listen");
+                    raw=listener.accept();
+                }
+            }
+        } else {
+            raw=ssl==null?new Socket():ssl.getSocketFactory().createSocket();
+            long limit=SystemClock.elapsedRealtime()+8000;
+            while(true) {
+                try {raw.connect(new InetSocketAddress(endpoint("remote"),port),600);break;}
+                catch(ConnectException e) {
+                    raw.close(); if(SystemClock.elapsedRealtime()>=limit)throw e;
+                    Thread.sleep(100);raw=ssl==null?new Socket():ssl.getSocketFactory().createSocket();
+                }
+            }
+        }
+        raw.setSoTimeout(8000);
+        if(identity==null) return raw;
+        try {
+            SSLSocket secured=(SSLSocket)raw;
+            configure(secured,host,mutual);secured.startHandshake();
+            require(host&&!mutual||trust.validations>0,"full-validation-missing");
+            note("tls="+secured.getSession().getProtocol()+" pin_checks="+trust.validations);
+            return secured;
+        } catch(Exception e) {raw.close();throw e;}
+    }
+    static void send(Socket s,byte[] b) throws Exception {s.getOutputStream().write(b);s.getOutputStream().flush();}
+    static void fields(Socket s,Object... v) throws Exception {send(s,Probe.frame(Probe.encode(v)));}
+    static byte[] wire(Socket s) throws Exception {
+        DataInputStream in=new DataInputStream(s.getInputStream());int n=in.readInt();
+        require(n>0&&n<=4096,"frame-limit");
+        byte[] b=new byte[n];in.readFully(b);return Probe.frame(b);
+    }
+    static ByteBuffer read(Socket s,int type,int count) throws Exception {
+        ByteBuffer b=ByteBuffer.wrap(wire(s));b.getInt();
+        require(Probe.size(b,128)==count&&Probe.size(b,0)==1&&Probe.size(b,0)==type,"phase/type");return b;
+    }
+    static void eq(int n,int expected) {require(n==expected,"numeric field");}
+    static void end(ByteBuffer b) {require(!b.hasRemaining(),"unexpected tail");}
+    static byte[] bytes(ByteBuffer b,int n) {return Probe.field(b,64,n);}
+    static String pid(String role,byte[] c) throws Exception {return "omsync-jpake-v1:"+role+":"+Probe.hex(Probe.hash(c));}
+
+    void reserveAttempt() {
+        long now=SystemClock.elapsedRealtime();
+        long from=store.getLong("budgetFrom",now);
+        int used=store.getInt("budgetUsed",0);
+        if(now<from) throw new IllegalStateException("budget monotonic discontinuity");
+        if(now-from>=900000){from=now;used=0;}
+        require(used<10 && store.getInt("windowAttempts",0)<5,"attempt budget before PAKE");
+        require(store.edit().putLong("budgetFrom",from).putInt("budgetUsed",used+1)
+            .putInt("windowAttempts",store.getInt("windowAttempts",0)+1).commit(),"budget durable write");
+    }
+
+    void pace(Socket s,boolean host,byte[] sid,byte[] context) throws Exception {
+        reserveAttempt();
+        note("pake_started");
+        String me=pid(host?"H":"J",context),peer=pid(host?"J":"H",context);
+        JPAKEParticipant p=Probe.participant(me,option("code","000042"));
+        send(s,Probe.r1(sid,p.createRound1PayloadToSend()));
+        p.validateRound1PayloadReceived((JPAKERound1Payload)Probe.decode(wire(s),9,sid,peer));
+        send(s,Probe.r2(sid,p.createRound2PayloadToSend()));
+        p.validateRound2PayloadReceived((JPAKERound2Payload)Probe.decode(wire(s),10,sid,peer));
+        java.math.BigInteger key=p.calculateKeyingMaterial();
+        send(s,Probe.r3(sid,p.createRound3PayloadToSend(key)));
+        p.validateRound3PayloadReceived((JPAKERound3Payload)Probe.decode(wire(s),11,sid,peer),key);
+        note("pake_r3_verified");
+    }
+
+    void phase(Socket s,int type,byte[] sid,byte[] hash,int role) throws Exception {
+        fields(s,1,type,sid,hash,role);
+        ByteBuffer b=read(s,type,5);
+        require(same(bytes(b,16),sid)&&same(bytes(b,32),hash),"binding mismatch");
+        eq(Probe.size(b,0),1-role);end(b);
+    }
+    void pair(boolean host,Identity me,int mode) throws Exception {
+        int role=host?1:0;
+        byte[] sid=host?(mode==1?load("invite"):random(16)):(mode==1?load("invite"):new byte[16]);
+        byte[] sentNonce=random(32),nonceJ,nonceH,pinJ,pinH;
+        byte[] c;
+        try(ServerSocket pairListener=host?new ServerSocket():null) {
+            try(Socket boot=socket(host,BOOT,mode==1?me:null,!host&&mode==1?load("qrpin"):null,false)) {
+                if(host) {
+                    ByteBuffer b=read(boot,1,6);
+                    eq(Probe.size(b,0),mode);
+                    require(same(bytes(b,mode==1?16:0),mode==1?sid:new byte[0]),"invitation mismatch");
+                    nonceJ=bytes(b,32);pinJ=bytes(b,32);end(b);
+                    nonceH=sentNonce;pinH=me.pin;
+                    if(flag("alterPin")) pinH=random(32);
+                    fields(boot,1,2,mode,sid,nonceH,pinH,PAIR);
+                } else {
+                    nonceJ=sentNonce;pinJ=me.pin;
+                    fields(boot,1,1,mode,mode==1?sid:new byte[0],nonceJ,pinJ);
+                    ByteBuffer b=read(boot,2,7);
+                    eq(Probe.size(b,0),mode);byte[] offered=bytes(b,16);
+                    if(mode==1) require(same(sid,offered),"QR sid mismatch");
+                    sid=offered;nonceH=bytes(b,32);pinH=bytes(b,32);eq(Probe.size(b,0),PAIR);end(b);
+                    if(mode==1) require(same(pinH,load("qrpin")),"QR pin mismatch");
+                }
+                c=Probe.encode("org.openmetronome/pair",1,"test",mode,sid,nonceJ,nonceH,pinJ,pinH,PAIR);
+                if(mode==3) pace(boot,host,sid,c);
+                else {
+                    byte[] secret=load("secret");
+                    require(!host||store.getLong("expires",0)>SystemClock.elapsedRealtime(),"expired invitation");
+                    byte[] proof=mac(secret,Probe.encode("qr-proof",c));Arrays.fill(secret,(byte)0);
+                    if(host) {
+                        ByteBuffer b=read(boot,5,4);
+                        require(same(bytes(b,16),sid)&&same(bytes(b,32),proof),"QR proof mismatch");end(b);
+                        require(store.edit().remove("secret").remove("expires").commit(),"invite consume");
+                        fields(boot,1,12,sid);
+                    } else {
+                        fields(boot,1,5,sid,proof);
+                        ByteBuffer b=read(boot,12,3);require(same(bytes(b,16),sid),"invalid QR confirmation");end(b);
+                    }
+                    note("qr_token_verified");
+                }
+                if(host && !flag("breakBeforeTls")) {
+                    pairListener.setReuseAddress(true);
+                    pairListener.bind(new InetSocketAddress(endpoint("bind"),PAIR));
+                    pairListener.setSoTimeout(10000);
+                }
+                if(!host) require(boot.getInputStream().read()==-1,"unexpected bootstrap tail");
+            }
+            if(flag("breakBeforeTls")) return;
+            byte[] peer=(host?pinJ:pinH);
+            byte[] hash=Probe.hash(c);
+            try(Socket tls=socket(host,PAIR,me,peer,true,pairListener)) {
+                phase(tls,6,sid,hash,role);
+                if(flag("early")) {fields(tls,1,14,42);return;}
+                int consent=flag("deny")?0:1;
+                fields(tls,1,7,sid,hash,role,consent);
+                ByteBuffer decision=read(tls,7,6);
+                require(same(bytes(decision,16),sid)&&same(bytes(decision,32),hash),"decision context");
+                eq(Probe.size(decision,0),1-role);
+                int answer=Probe.size(decision,0);end(decision);
+                require(consent==1&&answer==1,"one-sided consent");
+                checkpoint("before-prepared");
+                require(store.edit().putString("state","PREPARED").putString("pin",Probe.hex(peer))
+                    .putString("sid",Probe.hex(sid)).putString("hash",Probe.hex(hash)).putInt("role",role).commit(),"prepare failed");
+                note("PREPARED");
+                checkpoint("after-prepared");
+                if(flag("dropCommit")) return;
+                if(flag("lostLast")) {fields(tls,1,8,sid,hash,role);return;}
+                fields(tls,1,8,sid,hash,role);
+                checkpoint("after-send-commit");
+                ByteBuffer commit=read(tls,8,5);
+                require(same(bytes(commit,16),sid)&&same(bytes(commit,32),hash),"commit context");
+                eq(Probe.size(commit,0),1-role);end(commit);
+                checkpoint("before-active");
+                require(store.edit().putString("state","ACTIVE").commit(),"active failed");
+                note("ACTIVE");
+                checkpoint("after-active");
+            }
+        }
+    }
+
+    void checkpoint(String phase) throws Exception {
+        if (!phase.equals(option("checkpoint",""))) return;
+        android.util.Log.i("S1bCheckpoint",phase);
+        Thread.sleep(24000);
+        throw new IllegalStateException("test did not kill process at checkpoint");
+    }
+
+    final class LiveGate {
+        boolean allowed=true;
+        Socket socket;
+
+        synchronized void attach(Socket next) throws IOException {
+            if (!allowed) {
+                next.close();
+                throw new IOException("gate closed before socket attachment");
+            }
+            socket=next;
+        }
+
+        synchronized void close(String reason) {
+            if (!allowed) return;
+            allowed=false;
+            if ("peer-revoked".equals(reason)) {
+                if (!store.edit().putString("state","REVOKED").commit())
+                    android.util.Log.e("S1bGate","revocation persistence failed");
+            }
+            android.util.Log.i("S1bGate","gate_closed "+reason+" count="+store.getInt("accepted",0));
+            Socket closing=socket;
+            if(closing!=null) new Thread(() -> {
+                try {closing.close();}
+                catch(IOException failure) {
+                    android.util.Log.e("S1bGate","transport close failed",failure);
+                }
+            },"s1b-transport-close").start();
+        }
+
+        synchronized void persistAndAck(Socket transport,int index) throws Exception {
+            require(allowed && "ACTIVE".equals(store.getString("state","")),"data gate closed");
+            require(store.edit().putInt("accepted",index).commit(),"fixture record commit");
+            fields(transport,1,15,index);
+            android.util.Log.i("S1bGate","ack "+index);
+        }
+    }
+
+    void live(boolean host,Identity id) throws Exception {
+        require("ACTIVE".equals(store.getString("state","")),"data gate local inactive");
+        LiveGate gate=new LiveGate();
+        Thread controls=null;
+        if(host) {
+            require(store.edit().putInt("accepted",0).commit(),"fixture initial count");
+            GateWindow.closeGate=gate::close;
+            GateWindow.resumed=new java.util.concurrent.CountDownLatch(1);
+            getTargetContext().startActivity(new android.content.Intent(getTargetContext(),GateWindow.class)
+                .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK));
+            require(GateWindow.resumed.await(5,java.util.concurrent.TimeUnit.SECONDS),"activity not foreground");
+            controls=new Thread(() -> {
+                File trigger=new File(getTargetContext().getFilesDir(),"close-gate");
+                while(!Thread.currentThread().isInterrupted()) {
+                    try {
+                        if(trigger.isFile()) {
+                            BufferedReader reader=new BufferedReader(new FileReader(trigger));
+                            String reason;
+                            try {reason=reader.readLine();} finally {reader.close();}
+                            if("peer-revoked".equals(reason)||"sync-off".equals(reason)) gate.close(reason);
+                            return;
+                        }
+                        Thread.sleep(40);
+                    } catch(Exception failure) {return;}
+                }
+            },"s1b-fixture-control");
+            controls.start();
+        }
+        try(Socket transport=socket(host,SYNC,id,load("pin"),true)) {
+            gate.attach(transport);
+            phase(transport,13,load("sid"),load("hash"),store.getInt("role",-1));
+            android.util.Log.i("S1bGate","data_ready");
+            if(host) {
+                int index=0;
+                while(true) {
+                    ByteBuffer b=read(transport,14,3);
+                    eq(Probe.size(b,0),++index);end(b);
+                    gate.persistAndAck(transport,index);
+                }
+            } else {
+                for(int index=1;index<=125;index++) {
+                    fields(transport,1,14,index);
+                    ByteBuffer b=read(transport,15,3);
+                    eq(Probe.size(b,0),index);end(b);
+                    android.util.Log.i("S1bGate","received_ack "+index);
+                    Thread.sleep(120);
+                }
+                throw new IllegalStateException("test did not close active channel");
+            }
+        } finally {
+            if(controls!=null) controls.interrupt();
+            GateWindow.closeGate=null;
+            GateWindow.resumed=null;
+        }
+    }
+
+    void reconnect(boolean host,Identity id) throws Exception {
+        require("ACTIVE".equals(store.getString("state","")),"data gate local inactive");
+        try(Socket s=socket(host,SYNC,id,load("pin"),true)) {
+            phase(s,13,load("sid"),load("hash"),store.getInt("role",-1));
+            if(host) {
+                ByteBuffer b=read(s,14,3);eq(Probe.size(b,0),42);end(b);
+                fields(s,1,15,42);
+            } else { fields(s,1,14,42);ByteBuffer b=read(s,15,3);eq(Probe.size(b,0),42);end(b); }
+            note("synthetic_record=42");
+        }
+    }
+    byte[] load(String key) throws IOException {
+        String v=store.getString(key,null);
+        if(v==null) {
+            try(BufferedReader r=new BufferedReader(new FileReader(new File(getTargetContext().getFilesDir(),key)))){v=r.readLine();}
+        }
+        return Probe.unhex(v);
+    }
+
+    public void onStart() {
+        Bundle result=new Bundle();
+        start=SystemClock.elapsedRealtime();
+        long pssStart=android.os.Debug.getPss();
+        store=getTargetContext().getSharedPreferences("probe",0);
+        String cmd=option("action","status");
+        int status=-1;
+        try {
+            if("status".equals(cmd)) {
+                note("state="+store.getString("state","none"));
+                note("accepted="+store.getInt("accepted",0));
+            }
+            else if("reset".equals(cmd)) require(store.edit().clear().commit(),"reset");
+            else if("seedBudget".equals(cmd)) require(store.edit().putLong("budgetFrom",SystemClock.elapsedRealtime())
+                .putInt("budgetUsed",10).commit(),"budget fixture");
+            else if("revoke".equals(cmd)) require(store.edit().putString("state","REVOKED").commit(),"revoke");
+            else {
+                Identity id=new Identity(option("alias","s1b-tls-key"), flag("expiredLeaf"));
+                if("prepareQR".equals(cmd)) {
+                    byte[] sid=random(16),secret=random(32);
+                    ByteArrayOutputStream invitation=new ByteArrayOutputStream();
+                    Probe.head(invitation,128,4);
+                    for(byte[] field:new byte[][]{sid,secret,id.pin}) {
+                        Probe.head(invitation,64,field.length);
+                        invitation.write(field);
+                    }
+                    Probe.head(invitation,128,1);
+                    invitation.write(Probe.encode(endpoint("bind").getAddress(),BOOT));
+                    String qr="omsync:1:"+Base64.getUrlEncoder().withoutPadding().encodeToString(invitation.toByteArray());
+                    require(store.edit().putString("invite",Probe.hex(sid)).putString("secret",Probe.hex(secret))
+                        .putLong("expires",SystemClock.elapsedRealtime()+(flag("expire")?-1:120000)).commit(),"invitation");
+                    try(FileWriter out=new FileWriter(new File(getTargetContext().getFilesDir(),"qr"))){out.write(qr);}
+                    Arrays.fill(secret,(byte)0);
+                    note("qr_prepared");
+                } else if("loadQR".equals(cmd)) {
+                    String qr;try(BufferedReader in=new BufferedReader(new FileReader(new File(getTargetContext().getFilesDir(),"qr")))){qr=in.readLine();}
+                    require(qr.startsWith("omsync:1:"),"QR format");ByteBuffer b=ByteBuffer.wrap(Base64.getUrlDecoder().decode(qr.substring(9)));
+                    eq(Probe.size(b,128),4);byte[] sid=bytes(b,16),secret=bytes(b,32),pin=bytes(b,32);
+                    eq(Probe.size(b,128),1);eq(Probe.size(b,128),2);
+                    require(same(bytes(b,endpoint("remote").getAddress().length),endpoint("remote").getAddress()),"QR endpoint mismatch");
+                    eq(Probe.size(b,0),BOOT);end(b);
+                    require(store.edit().putString("invite",Probe.hex(sid)).putString("secret",Probe.hex(secret)).putString("qrpin",Probe.hex(pin)).commit(),"QR store");
+                    Arrays.fill(secret,(byte)0);require(new File(getTargetContext().getFilesDir(),"qr").delete(),"remove QR input");
+                    note("qr_loaded");
+                } else if("pair".equals(cmd)) pair(flag("host"),id,Integer.parseInt(option("mode","3")));
+                else if("sync".equals(cmd)) reconnect(flag("host"),id);
+                else if("sameProcess".equals(cmd)) {
+                    reconnect(flag("host"),id);
+                    reconnect(flag("host"),id);
+                } else if("live".equals(cmd)) live(flag("host"),id);
+                else throw new IllegalArgumentException("unknown action");
+            }
+            note("result=PASS");
+        } catch(Exception e) {
+            status=0;
+            note("result=REJECTED class="+e.getClass().getSimpleName()+" reason="+safe(e));
+        }
+        evidence.append("duration_ms=").append(SystemClock.elapsedRealtime()-start).append('\n');
+        note("pss_start_kib="+pssStart+" pss_end_kib="+android.os.Debug.getPss());
+        result.putString("stream",evidence.toString());
+        finish(status,result);
+    }
+    static String safe(Exception e) {
+        if(e instanceof SSLHandshakeException) return e.getMessage()+" cause="+(e.getCause()==null?"none":e.getCause())+" stack="+Arrays.toString(e.getStackTrace());
+        if(e instanceof IOException||e instanceof CryptoException||e instanceof GeneralSecurityException) return "transport-or-cryptographic-rejection";
+        return e.getMessage();
+    }
+}
