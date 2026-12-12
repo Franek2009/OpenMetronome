@@ -38,9 +38,11 @@ if [[ "$mode" = widgets ]]; then
     exit
 fi
 if [[ "$mode" = matrix ]]; then read -r -a sizes <<< "25 100 250"; else sizes=("$mode"); fi
+read -r -a sync_modes <<< "${SYNC_TEST_MODES:-false true}"
 for count in "${sizes[@]}"; do
     [[ "$count" = 25 || "$count" = 100 || "$count" = 250 ]]
-    for enabled in false true; do
+    for enabled in "${sync_modes[@]}"; do
+        [[ "$enabled" == false || "$enabled" == true ]]
         base="$result/$count-sync-$enabled"
         guest shell am force-stop "$pkg"
         guest shell run-as "$pkg" rm -f cache/sync-contention.json

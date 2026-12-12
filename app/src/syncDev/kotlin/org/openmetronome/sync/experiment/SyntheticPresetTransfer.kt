@@ -55,10 +55,14 @@ internal class SyntheticPresetTransfer(private val context: Context) {
                     val to = Route(b.actor, grant, id(4))
                     val from = Route(a.actor, grant, id(4))
                     val limits = ReplicaEndpoint.Limits(bytes = 2L * 1024 * 1024, slots = 1, reserve = 8L * 1024 * 1024)
-                    fun endpoint(repo: PresetRepository) = ReplicaEndpoint(repo, dir.name, SystemClock::elapsedRealtime,
-                        { StatFs(dir.path).availableBytes }, limits)
+                    fun endpoint(repo: PresetRepository, timing: ((Long, Long) -> Unit)? = null) =
+                        ReplicaEndpoint(repo, dir.name, SystemClock::elapsedRealtime, { StatFs(dir.path).availableBytes },
+                            limits, finishTiming = timing)
                     val sender = endpoint(a)
-                    val receiver = endpoint(b)
+                    val receiver = endpoint(b) { validationNs, receiverNs ->
+                        phases["validation"] = validationNs / 1_000_000
+                        phases["receiverTransaction"] = receiverNs / 1_000_000
+                    }
                     phase("seed") {
                         sender.enroll(to, recordIds.toSet())
                         receiver.enroll(from, recordIds.toSet())
@@ -83,7 +87,8 @@ internal class SyntheticPresetTransfer(private val context: Context) {
                         }
                         frame
                     }
-                    phase("apply") { sender.accept(b.actor, checkNotNull(receiver.accept(a.actor, finish))) }
+                    val receipt = phase("apply") { checkNotNull(receiver.accept(a.actor, finish)) }
+                    phase("commitAck") { sender.accept(b.actor, receipt) }
                     phase("verify") {
                         for (id in recordIds) check(a.project(id).values.single() == b.project(id).values.single())
                         check(sourceDb.dao().cursor("out", to.binding(1, 1))?.anchor == manifest.anchor)

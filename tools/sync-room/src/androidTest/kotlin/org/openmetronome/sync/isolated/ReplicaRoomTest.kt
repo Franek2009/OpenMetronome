@@ -29,6 +29,7 @@ internal class Harness(
     var available = Long.MAX_VALUE / 2
     var boot = "test-boot"
     var commitHook: () -> Unit = {}
+    var validationHook: () -> Unit = {}
     private fun open(path: File) =
         Room.databaseBuilder(context,SyncDatabase::class.java,path.absolutePath)
             .setJournalMode(androidx.room.RoomDatabase.JournalMode.WRITE_AHEAD_LOGGING).build()
@@ -44,7 +45,8 @@ internal class Harness(
     var receiver = endpoint(b)
         private set
 
-    private fun endpoint(repo: PresetRepository) = ReplicaEndpoint(repo,boot,{ clock },{ available },limits) { commitHook() }
+    private fun endpoint(repo: PresetRepository) = ReplicaEndpoint(repo,boot,{ clock },{ available },limits,
+        afterValidation = { validationHook() }) { commitHook() }
 
     fun configure(records: Set<String> = setOf(record)) {
         sender.enroll(routeAB,records)
@@ -103,6 +105,81 @@ class ReplicaRoomTest {
         return Harness(File(directory,"alpha.sqlite"),File(directory,"beta.sqlite"),limits)
     }
     @After fun cleanup() { files.forEach(File::deleteRecursively) }
+
+    @Test fun stagedBytesAreRecheckedAfterValidation() = harness().use { h ->
+        h.configure()
+        h.a.save(record,preset("Incoming",76))
+        h.begin()
+        val finish = h.pages()
+        val id = requireNotNull(h.b.dao.slot(routeBA.key,"in")).id
+        val page = requireNotNull(h.b.dao.page(id,0))
+        h.validationHook = {
+            h.b.db.openHelper.writableDatabase.execSQL("UPDATE PageRow SET frame = ? WHERE id = ? AND position = 0",
+                arrayOf(page.frame + " ", id))
+        }
+        val error = assertThrows(IllegalArgumentException::class.java) { h.receiver.accept(id(1),finish) }
+        assertEquals("Staging changed after validation",error.message)
+        assertEquals("missing",h.b.project(record).status)
+        assertNull(h.b.dao.cursor("in",routeBA.binding(1,1)))
+        assertNull(h.b.dao.receipt(routeBA.key,"in"))
+        h.validationHook = {}
+        h.b.db.openHelper.writableDatabase.execSQL("UPDATE PageRow SET frame = ? WHERE id = ? AND position = 0",
+            arrayOf(page.frame,id))
+        h.sender.accept(id(2),requireNotNull(h.receiver.accept(id(1),finish)))
+        assertEquals("Incoming",h.b.project(record).values.single().name)
+    }
+
+    @Test fun localEditAfterValidationRequiresFreshReviewAndPreservesBothEdits() = harness().use { h ->
+        h.configure()
+        h.a.save(record,preset("Original",76))
+        h.transfer()
+        h.a.save(record,preset("Sender edit",77),h.a.project(record).revision)
+        h.begin()
+        val finish = h.pages()
+        val cursor = h.b.dao.cursor("in",routeBA.binding(1,1))
+        val receipt = h.b.dao.receipt(routeBA.key,"in")
+        h.validationHook = { h.b.save(record,preset("Local edit",78),h.b.project(record).revision) }
+        val error = assertThrows(IllegalArgumentException::class.java) { h.receiver.accept(id(1),finish) }
+        assertEquals("Preset changed after validation",error.message)
+        assertEquals(cursor,h.b.dao.cursor("in",routeBA.binding(1,1)))
+        assertEquals(receipt,h.b.dao.receipt(routeBA.key,"in"))
+        assertEquals("Local edit",h.b.project(record).values.single().name)
+        h.validationHook = {}
+        h.sender.accept(id(2),requireNotNull(h.receiver.accept(id(1),finish)))
+        assertEquals("edit-conflict",h.b.project(record).status)
+        assertEquals(setOf("Sender edit","Local edit"),h.b.project(record).values.map(PresetValue::name).toSet())
+    }
+
+    @Test fun revokedOrChangedScopeCannotCommitAfterValidation() {
+        for (revoke in listOf(false,true)) harness().use { h ->
+            h.configure()
+            h.a.save(record,preset("Incoming",76))
+            h.begin()
+            val finish = h.pages()
+            h.validationHook = {
+                if (revoke) h.receiver.revoke(routeBA)
+                else h.receiver.share(routeBA,record,false)
+            }
+            assertThrows(IllegalArgumentException::class.java) { h.receiver.accept(id(1),finish) }
+            assertEquals("missing",h.b.project(record).status)
+            assertNull(h.b.dao.cursor("in",routeBA.binding(1,1)))
+            assertNull(h.b.dao.receipt(routeBA.key,"in"))
+        }
+    }
+
+    @Test fun cursorChangedAfterValidationCannotBeReplacedByPreparedCommit() = harness().use { h ->
+        h.configure()
+        h.a.save(record,preset("Incoming",76))
+        h.begin()
+        val finish = h.pages()
+        val binding = routeBA.binding(1,1)
+        val moved = Cursor("in",binding,"f".repeat(64),1)
+        h.validationHook = { h.b.dao.cursor(moved) }
+        assertThrows(IllegalArgumentException::class.java) { h.receiver.accept(id(1),finish) }
+        assertEquals(moved,h.b.dao.cursor("in",binding))
+        assertEquals("missing",h.b.project(record).status)
+        assertNull(h.b.dao.receipt(routeBA.key,"in"))
+    }
 
     @Test fun lostCommitAckAndReopeningBothDatabases(): Unit = harness().use { h ->
         h.configure()

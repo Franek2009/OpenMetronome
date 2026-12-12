@@ -37,7 +37,8 @@ class SyncExperimentActivity : ComponentActivity() {
                         Text(state.message)
                         state.result?.let { result ->
                             val labels = mapOf("seed" to "Przygotowanie", "snapshot" to "Migawka", "staging" to "Staging",
-                                "apply" to "Zatwierdzenie", "verify" to "Porównanie")
+                                "apply" to "Zatwierdzenie", "commitAck" to "Pokwitowanie", "verify" to "Porównanie",
+                                "validation" to "Walidacja", "receiverTransaction" to "Transakcja odbiorcy")
                             Text("${result.records} presetów · ${result.pages} stron")
                             result.phases.forEach { (phase, ms) -> Text("${labels.getValue(phase)} · $ms ms") }
                         }

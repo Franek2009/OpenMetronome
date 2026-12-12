@@ -11,7 +11,8 @@ guest() { "${adb[@]}" "$@"; }
 api=$(guest shell getprop ro.build.version.sdk)
 name=$(guest emu avd name | tr -d '\r' | head -n1)
 [[ "$serial" =~ ^emulator-[0-9]+$ ]]
-[[ "$name" = "OpenMetronomeRoomApi${api}Port${serial#emulator-}" ]]
+[[ "$name" = "OpenMetronomeRoomApi${api}Port${serial#emulator-}" ||
+   "$name" = "OpenMetronomeSyncDevApi${api}Port${serial#emulator-}" ]]
 [[ $(guest shell getprop ro.kernel.qemu) = 1 && $(guest shell getprop sys.boot_completed) = 1 ]]
 mkdir -p "$result"
 pkg=org.openmetronome.sync.isolated
@@ -34,7 +35,7 @@ case "$mode" in
     done
     ;;
  restart)
-    for cut in before after; do
+    for cut in validated before after; do
         fixture="api${api}-$(date +%s)-${cut}"
         guest shell am instrument -w -r -e cut "$cut" -e fixture "$fixture" \
             -e class "$pkg.RestartRoomTest#prepare" "$runner" > "$result/kill-$cut.log" &

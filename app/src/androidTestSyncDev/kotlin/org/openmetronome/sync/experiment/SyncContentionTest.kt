@@ -77,6 +77,7 @@ class SyncContentionTest {
         val widgetId = host.allocateAppWidgetId()
         val applyReady = CompletableDeferred<Unit>()
         val releaseApply = CountDownLatch(1)
+        val restartPlaying = CountDownLatch(1)
         try {
             data.ready.await()
             data.awaitWrites()
@@ -135,6 +136,7 @@ class SyncContentionTest {
                                     applyReady.complete(Unit)
                                     check(releaseApply.await(20, TimeUnit.SECONDS))
                                 }
+                                if (phase == "commitAck") check(restartPlaying.await(20, TimeUnit.SECONDS))
                                 phaseTimes.add(phase to time())
                             }
                         }
@@ -157,6 +159,7 @@ class SyncContentionTest {
                             activity.onActivity { model.start() }
                             waitFor { engine.state.value.status == PlaybackStatus.PLAYING }
                             val playing = time()
+                            if (index == 3) restartPlaying.countDown()
                             val widgetStart = awaitWidget(view, "Stop")
                             val session = engine.diagnosticSessionId
                             waitFor { (engine.state.value.diagnostics?.framesPlayed ?: 0) >= 48_000 * 4L }
@@ -169,11 +172,13 @@ class SyncContentionTest {
                                     val saved = time()
                                     assertTrue(data.practiceSummary(StatisticsPreferences(0), today).total.sessions >= 501)
                                     val summarized = time()
+                                    assertTrue(data.practiceSummary(StatisticsPreferences(0), today).total.sessions >= 501)
+                                    val warm = time()
                                     withTimeout(12_000) {
                                         data.observePracticeAnalysis(StatisticsPreferences(0)).filterNotNull().first().getOrThrow()
                                     }
                                     storage.add(JSONObject().put("at", before).put("presetMs", saved - before)
-                                        .put("statsMs", summarized - saved).put("analysisMs", time() - summarized))
+                                        .put("statsMs", summarized - saved).put("warmStatsMs", warm - summarized).put("analysisMs", time() - warm))
                                 }
                                 write.await()
                             }
@@ -200,7 +205,7 @@ class SyncContentionTest {
                                 checkpoints.put(JSONObject().put("at", began.time).put("ms", ended.time - began.time)
                                     .put("final", ended.finished))
                             }
-                            cycles.put(JSONObject().put("startAt", start).put("startMs", playing - start)
+                            cycles.put(JSONObject().put("startAt", start).put("playingAt", playing).put("startMs", playing - start)
                                 .put("stopAt", stop).put("stopMs", stopped - stop).put("readyMs", ready - stop)
                                 .put("widgetStartMs", widgetStart - start).put("widgetStopMs", widgetStop - stop)
                                 .put("checkpoints", checkpoints))
@@ -209,23 +214,27 @@ class SyncContentionTest {
                             cycle(1)
                             withTimeout(60_000) { applyReady.await() }
                             cycle(2)
+                            cycle(3)
                             contention.join()
                             transfer.await()?.let {
                                 output.put("transfer", JSONObject(it.phases)).put("pages", it.pages)
                                     .put("receiverBytes", it.receiverBytes)
                                 phaseTimes.forEach { (name, at) -> phases.put(name, at) }
+                                val restartAt = cycles.getJSONObject(2).getLong("playingAt")
+                                assertTrue(restartAt in phases.getLong("apply")..phases.getLong("commitAck"))
                                 val interval = phases.getLong("apply")..phases.getLong("verify")
                                 output.put("applyFrameGapsMs", distribution(frames.filter { it.at in interval }.map { it.ms }, 50))
                                     .put("applyPcmBlockGapsMs", distribution(pcmGaps.filter { it.at in interval }.map { it.ms }, 20))
                             }
                         } finally {
                             releaseApply.countDown()
+                            restartPlaying.countDown()
                             memorySampler.cancelAndJoin()
                         }
                     }
                     val summary = data.practiceSummary(StatisticsPreferences(0), today)
                     val persisted = data.dao.sessionsForExport().filterNot { it.id in fixtureIds }
-                    assertEquals(502L, summary.total.sessions)
+                    assertEquals(503L, summary.total.sessions)
                     assertEquals(persisted.sumOf(PracticeSession::durationMs), summary.todayMs)
                     assertEquals(9, data.presets.first().size)
                     assertEquals(MetronomeConfig(), data.settings.load())

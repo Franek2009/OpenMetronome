@@ -100,21 +100,6 @@ internal class PresetRepository(val db: SyncDatabase, val actor: String) {
         PresetValue.decode(requireNotNull(dao.local(record)?.value))
     }
 
-    fun merge(event: EventRow) {
-        event.validate()
-        val history = dao.history(event.record)
-        val existing = history.firstOrNull { it.author == event.author && it.revision == event.revision }
-        if (existing != null) {
-            require(existing.digest() == event.digest()) { "Operation identity changed contents" }
-        } else {
-            require(decodeBase(event.base).all { (author, rev) ->
-                history.any { it.author == author && it.revision == rev && event.covers(it) &&
-                    decodeBase(it.base).all { (parent, count) -> (decodeBase(event.base)[parent] ?: 0) >= count } }
-            }) { "Missing causal history" }
-            dao.insert(event)
-        }
-    }
-
     fun compact(record: String): Int = db.tx {
         authorized()
         val history = dao.history(record)
