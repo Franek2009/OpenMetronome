@@ -136,6 +136,26 @@ Brak automatycznej zmiany trybu. Pięć niezależnych prób daje najwyżej
 5/1 000 000 szans na odgadnięcie kodu jednego zaproszenia; nie mnoży
 entropii kodu. Wartości limitów są projektowe, do kwalifikacji S1b.
 
+### Wymagania potwierdzone w S1b
+
+Conscrypt może żądać podpisania skrótu przez `NONEwithECDSA`. Dedykowany
+klucz TLS P-256 w Android Keystore jest nieeksportowalny i dopuszcza
+`DIGEST_NONE` oraz `DIGEST_SHA256` potrzebne na kwalifikowanych platformach.
+Żaden komunikat ani interfejs aplikacji nie udostępnia prywatnego klucza
+lub podpisywania danych dostarczanych na żądanie peera. Inne zastosowania
+kryptograficzne wymagają osobnego klucza.
+
+Wycofanie autoryzacji musi przestać dopuszczać zapis i ACK, a następnie
+zamknąć listener i każde związane z grantem aktywne gniazdo. Obsługa
+zdarzeń cyklu życia nie może wykonywać zamknięcia `SSLSocket` na wątku UI.
+Nowy kanał powstaje po ponownym sprawdzeniu zgód i sieci. Po udanym
+uwierzytelnieniu bootstrapu gospodarz wiąże port mTLS przed zakończeniem
+kanału bootstrapu, a druga strona czeka na zakończenie tego etapu.
+Koniec bootstrapu stanowi wyłącznie warunek gotowości transportu.
+Piny i wiązanie kontekstu są sprawdzane od nowa przez mTLS.
+
+[Raport kwalifikacji S1b](SYNC-1.4-S1B-QUALIFICATION.md)
+
 ### Wznowienie TLS i ponowna autoryzacja
 
 W v1 wymagaj pełnego handshake na **każdym** nowym kanale, również po
