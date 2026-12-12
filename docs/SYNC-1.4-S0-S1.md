@@ -51,7 +51,7 @@ Na API 37+ przy target 37 zbadać systemowy picker NSD i dostęp przychodzący, 
 
 ## Protokół parowania v1 — propozycja do audytu
 
-**Tożsamość.** Każda instalacja generuje klucz EC secp256r1 w Android Keystore do podpisu ECDSA SHA-256 i prezentuje certyfikat X.509 tej pary. Identyfikator kryptograficzny to SHA-256 nad DER SPKI liścia. Handshake potwierdza posiadanie klucza, walidator porównuje pin w stałym czasie i sprawdza profil klucza, certyfikatu oraz rolę. Brak zaufania do systemowych CA w tym dedykowanym kontekście. Zaprojektować osobno politykę ważności certyfikatu przy złym zegarze (bez zmiany ustawień telefonu i bez cichej akceptacji nowego pinu). TLS 1.3 preferowany, na starszych urządzeniach TLS 1.2 z ECDHE/ECDSA oraz AES-GCM; zakaz starszych wersji i fallbacku po błędzie autentykacji. S1 ma wykazać interoperacyjność aliasu Keystore, mTLS i wyboru certyfikatu na obu API. [Android Keystore](https://developer.android.com/privacy-and-security/keystore) · [TLS Android](https://developer.android.com/privacy-and-security/security-ssl)
+**Tożsamość.** Każda instalacja generuje klucz EC secp256r1 w Android Keystore do podpisu ECDSA SHA-256 i prezentuje certyfikat X.509 tej pary. Identyfikator kryptograficzny to SHA-256 nad DER SPKI liścia. Handshake potwierdza posiadanie klucza, walidator porównuje pin w stałym czasie i sprawdza profil klucza, certyfikatu oraz rolę. Brak zaufania do systemowych CA w tym dedykowanym kontekście. Ważność certyfikatu i politykę wznowień opisano niżej. TLS 1.3 preferowany, na starszych urządzeniach TLS 1.2 z ECDHE/ECDSA oraz AES-GCM; zakaz starszych wersji i fallbacku po błędzie autentykacji. S1 ma wykazać interoperacyjność aliasu Keystore, mTLS i wyboru certyfikatu na obu API. [Android Keystore](https://developer.android.com/privacy-and-security/keystore) · [TLS Android](https://developer.android.com/privacy-and-security/security-ssl)
 
 **Ramki.** 4-bajtowa długość big-endian, następnie deterministyczne CBOR (RFC 8949), tablica o stałej arności zaczynająca się od `[version=1,type]`. Wyłącznie postać kanoniczna, bez długości nieokreślonych, tagów i dodatkowych pól. Typy jako liczby całkowite, ID/nonce/piny jako ciągi bajtów. Wstępny limit ramki parowania 4096 B, jeden aktywny handshake parowania, jednocześnie do dwóch gniazd do obsługi wejścia, deadline etapu 10 s i całej interakcji 120 s. Kontroluj długość przed alokacją, przerwij nadmiar i każde nieoczekiwane przejście. To wartości startowe do kwalifikacji, nie wyniki pomiaru. [Deterministyczne CBOR](https://www.rfc-editor.org/rfc/rfc8949.html#section-4.2)
 
@@ -113,7 +113,63 @@ AAD to `C`. W poprzednim szkicu proponowano
 To kandydat na mapowanie wyłącznie dla SPAKE2. Wektory RFC weryfikują rdzeń,
 oddzielne wektory weryfikują mapowanie i obudowę. [RFC 9382](https://www.rfc-editor.org/rfc/rfc9382.html)
 
-Maksymalnie pięć dopuszczonych prób PAKE na zaproszenie, szerokość okna globalna dla hosta, także przy zmianie adresu klienta. Limit obejmuje rozpoczęty kosztowny handshake, przerwanie i błędne potwierdzenie; opóźnienie po błędach 1/2/4/8 s z ograniczeniem i bez trzymania głównego wątku. Przy pięciu próbach prawdopodobieństwo trafienia kodu online to najwyżej 5/1 000 000 na zaproszenie przy losowym kodzie. Po restarcie i zmianie sieci zaproszenie przestaje istnieć. Na API 26 S1 testuje koszt walidacji także dla J-PAKE. Czas ważności i deadline mierzone zegarem monotonicznym.
+### Budżet PAKE po obu stronach
+
+Jedna kosztowna próba naraz **na instalację**. H zalicza każdą dopuszczoną
+próbę przed R1 do limitu pięciu na zaproszenie, niezależnie od adresu J.
+J uruchamia jedną próbę na ręczne naciśnięcie „Połącz”, maksymalnie pięć
+na jedno okno. Zero automatycznych prób po adresach z listy mDNS i zero
+automatycznych retry. Po obu stronach dodatkowy limit 10 kosztownych
+prób łącznie w ruchomym oknie 15 minut, także po zmianie adresu, roli,
+zaproszenia i restarcie procesu. Przechowuj same dane limitera w prywatnym
+magazynie, bez kodów, identyfikatorów i adresów. Przekroczenie limitu odrzuć
+przed alokacją uczestnika. Błędy, nieprawidłowy R3, timeout i zerwanie po
+dopuszczeniu zużywają próbę. Opóźnienia po kolejnych błędach 1/2/4/8 s,
+egzekwowane asynchronicznie. Koszt wczesnego odrzucenia złej ramki objęty
+odrębnymi limitami gniazd, bajtów i deadline'em.
+
+Terminy zaproszenia i limiter odnoszą się do zegara monotonicznego.
+Po utracie ciągłości tego zegara lub nieczytelnym stanie limitera nie
+przyznawaj świeżego budżetu automatycznie. Proponowana blokada kodu na
+15 min od wykrycia, z zachowaniem możliwości rozpoczęcia nowego QR.
+Brak automatycznej zmiany trybu. Pięć niezależnych prób daje najwyżej
+5/1 000 000 szans na odgadnięcie kodu jednego zaproszenia; nie mnoży
+entropii kodu. Wartości limitów są projektowe, do kwalifikacji S1b.
+
+### Wznowienie TLS i ponowna autoryzacja
+
+W v1 wymagaj pełnego handshake na **każdym** nowym kanale, również po
+zerwaniu, przy przejściu z bootstrapu do mTLS i po zmianie sieci.
+Bez TLS 0-RTT, wznowienia przez ID sesji lub ticket, bez cache
+dzielonego między relacjami i bez trwałego cache. Proponowane świeże
+konteksty TLS ograniczone do pojedynczego połączenia, wyłączenie ticketów
+dostępnym API i dowód w S1b na API 26/35/37, że certyfikat i dowód
+posiadania klucza są sprawdzane od nowa przez danego providera. Flaga
+`setEnableSessionCreation(false)` nie wyłącza wznowień. Gdy nie potrafimy
+zagwarantować pełnego handshake dla platformy, transfer zostaje
+zablokowany na tej konfiguracji.
+
+Niezależnie od TLS, po każdym połączeniu obie strony sprawdzają żywy grant,
+parę pinów, identyfikator relacji, generację cofnięcia i uzgodniony zakres,
+zanim odczytają kursor lub przyjmą dane. Sprawdź generację ponownie przed
+zatwierdzaniem partii. Wznowienie transferu od ostatniego zatwierdzonego
+ACK to wyłącznie funkcja aplikacji. Odłączenie, cofnięcie zgody,
+zmiana klucza i zmiana sieci unieważniają transport, nie pozwalają
+przejąć uprawnień z poprzedniego kanału. [Android TLS](https://developer.android.com/privacy-and-security/security-ssl) · [API SSLSockets](https://developer.android.com/reference/android/net/ssl/SSLSockets)
+
+### Ważność certyfikatu przy błędnej dacie
+
+W v1 sprawdzaj `notBefore <= teraz <= notAfter` według lokalnej daty
+w każdym pełnym handshake, oprócz zgodności przypiętego SPKI i profilu
+certyfikatu. Przy podejrzeniu złej daty pokaż komunikat o sprawdzeniu daty
+na obu urządzeniach. Nie pobieraj czasu z Internetu, mDNS ani od peera,
+nie zmieniaj zegara i nie pomijaj walidacji. Offline i lokalne dane
+pozostają dostępne. Wygasły certyfikat nie daje dostępu. Odnowienie
+certyfikatu z tym samym kluczem można dopuścić dopiero po kwalifikacji
+Keystore i aktualnej walidacji pinu oraz ważności; nowy klucz wymaga
+jawnego parowania. Okres ważności i zasady odnowienia są decyzją S1b.
+Złe ustawienie daty może utrudnić połączenie, lecz nie zastąpi dowodu
+posiadania klucza. Ważność zaproszenia pozostaje monotoniczna.
 
 ### Ustanowienie trwałego zaufania
 
@@ -318,7 +374,7 @@ Odmowa zgody na LAN zostawia widoczną instrukcję i działające lokalne funkcj
 
 ### Decyzje do akceptacji
 
-1. Zgoda na kwalifikację preferowanego BC J-PAKE w odizolowanym środowisku. Przegląd profilu przewodowego, powiązania z TLS, polityki ważności certyfikatu przy złym zegarze i limitów przed akceptacją zależności. Pakery jest alternatywą wymagającą osobnej decyzji.
+1. Decyzja o rozpoczęciu izolowanego S1b po wynikach kwalifikacji preferowanego BC J-PAKE. Zob. [wyniki kwalifikacji S1a](SYNC-1.4-S1A-QUALIFICATION.md). Przegląd profilu przewodowego, powiązania z TLS, polityki ważności certyfikatu przy złym zegarze i limitów przed akceptacją zależności. Pakery jest alternatywą wymagającą osobnej decyzji.
 2. Jedna sesja na instalację z wieloma zapamiętanymi urządzeniami. Zatwierdzić okno pracy w widocznym UI oraz decyzję o uprawnieniu LAN po próbach pickera dla obu ról.
 3. Zatwierdzić pilotaż presetów bez własnych sampli. Osobne zgody na historię, FIT, bloby i ewentualne przekazywanie cudzych operacji.
 4. Równoległe konflikty: podgląd i zachowanie obu wersji, zasada delete-wins w widoku do świadomego przywrócenia oraz wybór widocznej rewizji roboczej.
