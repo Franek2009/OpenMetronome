@@ -1,5 +1,7 @@
 # Odtworzenie sond S1b
 
+Aktualną kwalifikację połączeń bezpośrednich, DNS-SD, uprawnień Androida i Conscrypt odtwarza [izolowane stanowisko platformowe](platform/README.md).
+
 Sonda działa jako testowa aplikacja `org.openmetronome.s1b` z własnym manifestem, bez zależności od modułów OpenMetronome. Uruchamiaj ją na nowych AVD bez danych użytkownika. Katalog wskazany przez `S1_TOOLS_ROOT` powinien zawierać JDK 21 jako `jdk-21` oraz `android-sdk` z platformą android-37.0, build-tools 36.0.0, emulatorami, ADB i obrazami użytych API. Umieść JAR `org.bouncycastle:bcprov-jdk18on:1.87` w `deps/` i sprawdź jego sumę z `SHA256SUMS`. Sonda bazuje na wektorach z S1a z lokalnego `../sync-s1a/s1a-evidence.zip`.
 
 1. Uruchom `bash build.sh`. Przy pierwszej kompilacji skrypt generuje własny tymczasowy klucz do podpisania testowego APK. To odrębny klucz od kluczy P-256 tworzonych wewnątrz emulatorów.

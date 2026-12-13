@@ -34,7 +34,7 @@ public final class Runner extends Instrumentation {
     DurableFence.Store safetyStore;
     AttemptBudget budget;
     public void onCreate(Bundle b) { super.onCreate(b); args=b; start(); }
-    void note(String text) { evidence.append(text).append('\n'); }
+    synchronized void note(String text) { evidence.append(text).append('\n'); }
     String option(String key,String fallback) { return args.getString(key,fallback); }
     boolean flag(String key) { return "yes".equals(option(key,"no")); }
     static void require(boolean good,String reason) { if(!good) throw new IllegalStateException(reason); }
@@ -478,6 +478,10 @@ public final class Runner extends Instrumentation {
             else if("reset".equals(cmd)) require(store.edit().clear().commit() && safety.edit().clear().commit(),"reset");
             else if("seedBudget".equals(cmd)) require(store.edit().putLong("budgetFrom",SystemClock.elapsedRealtime())
                 .putInt("budgetUsed",10).commit(),"budget fixture");
+            else if("reviewDeadlines".equals(cmd)) new TransportReview(this).deadlines();
+            else if("reviewCorruption".equals(cmd)) new TransportReview(this).corruptedRecord();
+            else if("reviewCachedTls".equals(cmd)) new TransportReview(this).cachedTls();
+            else if("reviewBudget".equals(cmd)) new TransportReview(this).concurrentBudget();
             else if("revoke".equals(cmd)) require(store.edit().putString("state","REVOKED").commit(),"revoke");
             else {
                 Identity id=new Identity(option("alias","s1b-tls-key"), flag("expiredLeaf"));
@@ -509,6 +513,12 @@ public final class Runner extends Instrumentation {
                     require(store.edit().putString("invite",Probe.hex(sid)).putString("secret",Probe.hex(secret)).putString("qrpin",Probe.hex(pin)).commit(),"QR store");
                     Arrays.fill(secret,(byte)0);require(new File(getTargetContext().getFilesDir(),"qr").delete(),"remove QR input");
                     note("qr_loaded");
+                } else if("reviewUnknownCandidate".equals(cmd)) {
+                    require(flag("host"),"test candidate host only");
+                    try(Socket rejected=socket(true,SYNC,id,null,false)) {
+                        require(rejected.getInputStream().read()==-1,"untrusted candidate received an application byte");
+                        note("candidate_closed_without_record");
+                    }
                 } else if("pair".equals(cmd)) pair(flag("host"),id,Integer.parseInt(option("mode","3")));
                 else if("sync".equals(cmd)) reconnect(flag("host"),id);
                 else if("sameProcess".equals(cmd)) {
