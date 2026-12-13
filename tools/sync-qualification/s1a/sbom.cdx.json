@@ -1,0 +1,47 @@
+{
+  "bomFormat": "CycloneDX",
+  "specVersion": "1.5",
+  "version": 1,
+  "metadata": {
+    "component": {
+      "type": "application",
+      "name": "OpenMetronome S1a qualification probe",
+      "bom-ref": "urn:openmetronome:sync-s1a-probe"
+    }
+  },
+  "components": [
+    {
+      "type": "library",
+      "group": "org.bouncycastle",
+      "name": "bcprov-jdk18on",
+      "version": "1.87",
+      "bom-ref": "pkg:maven/org.bouncycastle/bcprov-jdk18on@1.87",
+      "purl": "pkg:maven/org.bouncycastle/bcprov-jdk18on@1.87",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "12d2d3dd82a9ec15e92ec7c7943ee64f6097c6dc12c07e984f1693b77565b9aa"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ]
+    }
+  ],
+  "dependencies": [
+    {
+      "ref": "urn:openmetronome:sync-s1a-probe",
+      "dependsOn": [
+        "pkg:maven/org.bouncycastle/bcprov-jdk18on@1.87"
+      ]
+    },
+    {
+      "ref": "pkg:maven/org.bouncycastle/bcprov-jdk18on@1.87",
+      "dependsOn": []
+    }
+  ]
+}
