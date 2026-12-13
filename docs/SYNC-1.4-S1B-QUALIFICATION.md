@@ -1,5 +1,7 @@
 # OpenMetronome 1.4 — kwalifikacja S1b
 
+Aktualną macierz po zmianie stanowiska oraz plan zamknięcia brakujących bramek zawiera [raport platformowy S1b](SYNC-1.4-S1B-PLATFORM.md).
+
 **NO-GO do S2.** Próby potwierdziły transport i odcięcie danych w kwalifikowanych przypadkach. Do zamknięcia pozostają pełna próba pośrednika z fałszywym ogłoszeniem, przełączenie sieci podczas bezpośredniego mTLS oraz odbiór trybu API 36 i lokalnej topologii API 26.
 
 Projekt odniesienia to [draft PR #66](https://github.com/Franek2009/OpenMetronome/pull/66). Próba używa BC 1.87, J-PAKE NIST_3072/SHA-256 i kodeka S1a. Manifest sondy ma target 37. Testy były wykonywane na osobnych AVD w przestrzeni sieciowej hosta zawierającej tylko loopback. W sieci wirtualnej działały wyłącznie emulatory. Most ADB używał dedykowanego serwera i tymczasowych mapowań. Wymienianym rekordem była liczba `42`. Bez zmian aplikacji i globalnej konfiguracji hosta.
