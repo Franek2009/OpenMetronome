@@ -8,8 +8,10 @@ import java.io.EOFException;
 import java.io.OutputStream;
 import java.io.IOException;
 import java.net.InetAddress;
+import java.net.InetSocketAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
+import java.net.SocketException;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -250,7 +252,56 @@ final class TransportReview {
         }
     }
 
-    /** Fixed loopback-only fixture. Flip at most one byte after the positive exchange. */
+    /** One bounded, synthetic session on the guarded three-emulator network. */
+    void lanFixture() throws Exception {
+        require(android.os.Build.VERSION.SDK_INT == 35 && "ranchu".equals(android.os.Build.HARDWARE),
+            "private API 35 emulator required");
+        InetAddress local = runner.endpoint("bind"), remote = runner.endpoint("remote");
+        require(labAddress(local) && labAddress(remote) && !local.equals(remote), "private fixture addresses");
+        ExecutorService worker = Executors.newSingleThreadExecutor();
+        AtomicBoolean altered = new AtomicBoolean();
+        try (ServerSocket listener = new ServerSocket()) {
+            listener.setReuseAddress(true);
+            listener.bind(new InetSocketAddress(local, Runner.SYNC), 1);
+            listener.setSoTimeout(7000);
+            android.util.Log.i("S1bGate", "relay_ready");
+            try (Socket downstream = listener.accept(); Socket upstream = new Socket()) {
+                upstream.connect(new InetSocketAddress(remote, Runner.SYNC), 2500);
+                downstream.setSoTimeout(6500);
+                upstream.setSoTimeout(6500);
+                Future<?> response = worker.submit(() -> passFixtureRecords(
+                    upstream, downstream, new AtomicBoolean(), new AtomicBoolean()));
+                passFixtureRecords(downstream, upstream, new AtomicBoolean(runner.flag("damage")), altered);
+                response.get(7, TimeUnit.SECONDS);
+            }
+            require(runner.flag("damage") == altered.get(), "unexpected fixture record count");
+            runner.note("fixture_forwarded damage_injected=" + altered.get());
+        } finally {
+            worker.shutdownNow();
+        }
+    }
+
+    void holdFixture() throws Exception {
+        require(Build.VERSION.SDK_INT == 35 && "ranchu".equals(Build.HARDWARE), "private API 35 emulator required");
+        InetAddress remote = runner.endpoint("remote");
+        require(labAddress(remote), "private fixture address");
+        try (Socket idle = new Socket()) {
+            idle.connect(new InetSocketAddress(remote, Runner.SYNC), 2000);
+            idle.setSoTimeout(10_000);
+            try {
+                require(idle.getInputStream().read() == -1, "idle fixture received a byte");
+            } catch (SocketException reset) {
+                // Both FIN and RST close the synthetic connection before it can exchange data.
+            }
+            runner.note("idle_tcp_closed");
+        }
+    }
+
+    private static boolean labAddress(InetAddress address) {
+        return address.getHostAddress().matches("10[.]0[.]2[.]1[6-8]");
+    }
+
+    /** Bounded transport fixture. Flip at most one byte when armed. */
     private static void passFixtureRecords(Socket from, Socket to, AtomicBoolean arm, AtomicBoolean altered) {
         try {
             DataInputStream input = new DataInputStream(from.getInputStream());

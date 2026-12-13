@@ -31,8 +31,10 @@ public final class Runner extends Instrumentation {
     Deadline pairing;
     Socket lastTransport;
     final ScheduledThreadPoolExecutor deadlines = new ScheduledThreadPoolExecutor(1);
+    final ScheduledThreadPoolExecutor expiry = new ScheduledThreadPoolExecutor(1);
     DurableFence.Store safetyStore;
     AttemptBudget budget;
+    PreparedPairing prepared;
     public void onCreate(Bundle b) { super.onCreate(b); args=b; start(); }
     synchronized void note(String text) { evidence.append(text).append('\n'); }
     String option(String key,String fallback) { return args.getString(key,fallback); }
@@ -113,6 +115,12 @@ public final class Runner extends Instrumentation {
         return socket(host,port,identity,pin,mutual,null);
     }
     Socket socket(boolean host,int port,Identity identity,byte[] pin,boolean mutual,ServerSocket pairListener) throws Exception {
+        return socket(host,port,identity,pin,mutual,pairListener,null);
+    }
+
+    Socket socket(boolean host,int port,Identity identity,byte[] pin,boolean mutual,ServerSocket pairListener,
+                  ConnectionScope scope) throws Exception {
+        if(scope!=null) scope.admit();
         SSLContext ssl=null;Pins trust=null;
         if(identity!=null) {
             trust=new Pins(pin);
@@ -126,22 +134,27 @@ public final class Runner extends Instrumentation {
             if(pairListener!=null) {
                 pairListener.setSoTimeout(stage.remainingMs(8000));
                 plain=pairListener.accept();
+                if(scope!=null) scope.track(plain);
             } else {
                 try(ServerSocket listener=new ServerSocket()){
+                    if(scope!=null) scope.track(listener);
                     listener.setReuseAddress(true);
-                    listener.bind(new InetSocketAddress(endpoint("bind"),port));
+                    listener.bind(new InetSocketAddress(endpoint("bind"),port),1);
                     listener.setSoTimeout(stage.remainingMs(8000));
                     if(port==BOOT || port==SYNC) android.util.Log.i("S1bGate","listen "+port);
                     plain=listener.accept();
+                    if(scope!=null) scope.track(plain);
                 }
             }
         } else {
             InetSocketAddress address=new InetSocketAddress(endpoint("remote"),port);
             while(true) {
                 plain=new Socket();
+                if(scope!=null) scope.track(plain);
                 try {plain.connect(address,stage.remainingMs(600));break;}
                 catch(ConnectException e) {
                     plain.close();
+                    if(scope!=null) scope.forget(plain);
                     Thread.sleep(stage.remainingMs(100));
                 } catch(Exception e) {plain.close();throw e;}
             }
@@ -154,7 +167,9 @@ public final class Runner extends Instrumentation {
                 SSLSocket secured=(SSLSocket)ssl.getSocketFactory().createSocket(
                     plain,plain.getInetAddress().getHostAddress(),plain.getPort(),true);
                 configure(secured,host,mutual);
+                if(scope!=null) android.util.Log.i("S1bGate","handshake_tcp_admitted");
                 secured.startHandshake();
+                if(scope!=null) scope.requireOpen();
                 stage.remainingMs(8000);
                 require(host&&!mutual||trust.validations>0,"full-validation-missing");
                 note("tls="+secured.getSession().getProtocol()+" pin_checks="+trust.validations);
@@ -178,10 +193,13 @@ public final class Runner extends Instrumentation {
     static byte[] bytes(ByteBuffer b,int n) {return Probe.field(b,64,n);}
     static String pid(String role,byte[] c) throws Exception {return "omsync-jpake-v1:"+role+":"+Probe.hex(Probe.hash(c));}
 
-    void reserveAttempt() {
-        long boot=android.provider.Settings.Global.getInt(getTargetContext().getContentResolver(),
+    long bootCount() {
+        return android.provider.Settings.Global.getInt(getTargetContext().getContentResolver(),
             android.provider.Settings.Global.BOOT_COUNT,-1);
-        require(budget.reserve(boot,SystemClock.elapsedRealtime()),"attempt budget before PAKE");
+    }
+
+    void reserveAttempt() {
+        require(budget.reserve(bootCount(),SystemClock.elapsedRealtime()),"attempt budget before PAKE");
     }
 
     void pace(Socket s,boolean host,byte[] sid,byte[] context) throws Exception {
@@ -291,8 +309,10 @@ public final class Runner extends Instrumentation {
                 require(consent==1&&answer==1,"one-sided consent");
                 checkpoint("before-prepared");
                 pairing.remainingMs(8000);
-                require(store.edit().putString("state","PREPARED").putString("pin",Probe.hex(peer))
-                    .putString("sid",Probe.hex(sid)).putString("hash",Probe.hex(hash)).putInt("role",role).commit(),"prepare failed");
+                boolean shortFixture=flag("reviewShortPrepared");
+                require(!shortFixture || flag("lostLast") || flag("dropCommit"),"short expiry only for incomplete fixtures");
+                prepared.prepare(Probe.hex(peer),Probe.hex(sid),Probe.hex(hash),role,
+                    shortFixture ? 2500 : PreparedPairing.LIFETIME_MS);
                 note("PREPARED");
                 checkpoint("after-prepared");
                 if(flag("dropCommit")) return;
@@ -304,7 +324,7 @@ public final class Runner extends Instrumentation {
                 eq(Probe.size(commit,0),1-role);end(commit);
                 checkpoint("before-active");
                 pairing.remainingMs(8000);
-                require(store.edit().putString("state","ACTIVE").commit(),"active failed");
+                prepared.activate(Probe.hex(sid));
                 note("ACTIVE");
                 checkpoint("after-active");
             }
@@ -343,6 +363,7 @@ public final class Runner extends Instrumentation {
         }
 
         void persistAndAck(Socket transport,int index) throws Exception {
+            requireActive();
             require(gate.beginWrite(),"data gate closed");
             try {
                 require(store.edit().putInt("accepted",index).commit(),"fixture record commit");
@@ -356,19 +377,39 @@ public final class Runner extends Instrumentation {
         }
     }
 
-    void live(boolean host,Identity id) throws Exception {
+    void requireActive() {
         require("ACTIVE".equals(store.getString("state","")),"data gate local inactive");
+    }
+
+    void live(boolean host,Identity id) throws Exception {
+        requireActive();
         LiveGate gate=new LiveGate();
+        ConnectionScope sockets=new ConnectionScope();
+        gate.gate.attach(sockets::close);
         Thread controls=null;
-        if(host) {
-            require(gate.recovery.armExplicitly(),"durable listener fence unavailable");
-            require(store.edit().putInt("accepted",0).commit(),"fixture initial count");
+        java.util.concurrent.ScheduledFuture<?> permissions=null;
+        try {
+            if(host) {
+                require(gate.recovery.armExplicitly(),"durable listener fence unavailable");
+                require(store.edit().putInt("accepted",0).commit(),"fixture initial count");
+            }
+            String watched=option("watchPermission","");
+            if(!watched.isEmpty()) {
+                require("android.permission.NEARBY_WIFI_DEVICES".equals(watched) ||
+                    "android.permission.ACCESS_LOCAL_NETWORK".equals(watched),"unrecognized LAN permission");
+                require(getTargetContext().checkSelfPermission(watched)==android.content.pm.PackageManager.PERMISSION_GRANTED,
+                    "LAN permission unavailable");
+                permissions=deadlines.scheduleWithFixedDelay(() -> {
+                    if(getTargetContext().checkSelfPermission(watched)!=android.content.pm.PackageManager.PERMISSION_GRANTED)
+                        gate.close("lan-permission-lost");
+                },0,125,java.util.concurrent.TimeUnit.MILLISECONDS);
+            }
             GateWindow.closeGate=gate::close;
             GateWindow.resumed=new java.util.concurrent.CountDownLatch(1);
             getTargetContext().startActivity(new android.content.Intent(getTargetContext(),GateWindow.class)
                 .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK));
             require(GateWindow.resumed.await(5,java.util.concurrent.TimeUnit.SECONDS),"activity not foreground");
-            controls=new Thread(() -> {
+            if(host) controls=new Thread(() -> {
                 File trigger=new File(getTargetContext().getFilesDir(),"close-gate");
                 while(!Thread.currentThread().isInterrupted()) {
                     try {
@@ -383,15 +424,11 @@ public final class Runner extends Instrumentation {
                     } catch(Exception failure) {return;}
                 }
             },"s1b-fixture-control");
-            controls.start();
-        }
-        try(Socket transport=socket(host,SYNC,id,load("pin"),true)) {
-            Socket abortTransport=lastTransport;
-            gate.gate.attach(() -> {
-                try {abortTransport.close();}
-                catch(IOException failure) {android.util.Log.e("S1bGate","transport close failed",failure);}
-            });
-            phase(transport,13,load("sid"),load("hash"),store.getInt("role",-1));
+            if(controls!=null) controls.start();
+            try(Socket transport=socket(host,SYNC,id,load("pin"),true,null,sockets)) {
+                sockets.requireOpen();
+                requireActive();
+                phase(transport,13,load("sid"),load("hash"),store.getInt("role",-1));
             android.util.Log.i("S1bGate","data_ready");
             if(host) {
                 int index=0;
@@ -410,12 +447,13 @@ public final class Runner extends Instrumentation {
                 }
                 throw new IllegalStateException("test did not close active channel");
             }
+            }
         } finally {
             if(controls!=null) controls.interrupt();
-            if(host) {
-                gate.close("transport-ended");
-                gate.settled.await(5,java.util.concurrent.TimeUnit.SECONDS);
-            }
+            if(permissions!=null) permissions.cancel(false);
+            gate.close("transport-ended");
+            if(host) gate.settled.await(5,java.util.concurrent.TimeUnit.SECONDS);
+            sockets.close();
             GateWindow.closeGate=null;
             GateWindow.resumed=null;
         }
@@ -423,11 +461,15 @@ public final class Runner extends Instrumentation {
 
     void reconnect(boolean host,Identity id) throws Exception {
         require(DurableFence.canStartProbe(safetyStore),"network recovery required or disabled");
-        require("ACTIVE".equals(store.getString("state","")),"data gate local inactive");
+        requireActive();
         try(Socket s=socket(host,SYNC,id,load("pin"),true)) {
+            require(DurableFence.canStartProbe(safetyStore),"network recovery required or disabled");
+            requireActive();
             phase(s,13,load("sid"),load("hash"),store.getInt("role",-1));
             if(host) {
                 ByteBuffer b=read(s,14,3);eq(Probe.size(b,0),42);end(b);
+                if(flag("reviewCount")) require(store.edit().putInt("accepted",
+                    store.getInt("accepted",0)+1).commit(),"fixture record commit");
                 fields(s,1,15,42);
             } else { fields(s,1,14,42);ByteBuffer b=read(s,15,3);eq(Probe.size(b,0),42);end(b); }
             note("synthetic_record=42");
@@ -445,94 +487,121 @@ public final class Runner extends Instrumentation {
         Bundle result=new Bundle();
         start=SystemClock.elapsedRealtime();
         long pssStart=android.os.Debug.getPss();
-        store=getTargetContext().getSharedPreferences("probe",0);
-        budget=new AttemptBudget(new AttemptBudget.Store() {
-            public AttemptBudget.State read() {
-                return new AttemptBudget.State(store.getLong("budgetBoot",-1),store.getLong("budgetFrom",0),
-                    store.getInt("budgetUsed",0),store.getInt("windowAttempts",0));
-            }
-            public boolean commit(AttemptBudget.State state) {
-                return store.edit().putLong("budgetBoot",state.boot).putLong("budgetFrom",state.start)
-                    .putInt("budgetUsed",state.global).putInt("windowAttempts",state.invite).commit();
-            }
-        });
-        SharedPreferences safety=getTargetContext().getSharedPreferences("transport-safety",0);
-        safetyStore=new DurableFence.Store() {
-            public DurableFence.State read() {
-                try {return DurableFence.State.valueOf(safety.getString("state","STOPPED"));}
-                catch(RuntimeException failure) {return DurableFence.State.UNREADABLE;}
-            }
-            public boolean commit(DurableFence.State state) {
-                if (state==DurableFence.State.DISABLED && flag("failDisable")) return false;
-                return safety.edit().putString("state",state.name()).commit();
-            }
-        };
-        String cmd=option("action","status");
         int status=-1;
-        try {
-            if("status".equals(cmd)) {
-                note("state="+store.getString("state","none"));
-                note("accepted="+store.getInt("accepted",0));
-                note("safety="+safetyStore.read());
-            }
-            else if("reset".equals(cmd)) require(store.edit().clear().commit() && safety.edit().clear().commit(),"reset");
-            else if("seedBudget".equals(cmd)) require(store.edit().putLong("budgetFrom",SystemClock.elapsedRealtime())
-                .putInt("budgetUsed",10).commit(),"budget fixture");
-            else if("reviewDeadlines".equals(cmd)) new TransportReview(this).deadlines();
-            else if("reviewCorruption".equals(cmd)) new TransportReview(this).corruptedRecord();
-            else if("reviewCachedTls".equals(cmd)) new TransportReview(this).cachedTls();
-            else if("reviewBudget".equals(cmd)) new TransportReview(this).concurrentBudget();
-            else if("revoke".equals(cmd)) require(store.edit().putString("state","REVOKED").commit(),"revoke");
-            else {
-                Identity id=new Identity(option("alias","s1b-tls-key"), flag("expiredLeaf"));
-                // Only the cross-instrumentation fixture stages an invitation on disk.
-                // The proposed on-device lifetime contract is exercised by RamInvitation.
-                if("prepareQR".equals(cmd)) {
-                    byte[] sid=random(16),secret=random(32);
-                    ByteArrayOutputStream invitation=new ByteArrayOutputStream();
-                    Probe.head(invitation,128,4);
-                    for(byte[] field:new byte[][]{sid,secret,id.pin}) {
-                        Probe.head(invitation,64,field.length);
-                        invitation.write(field);
+        try (ProbeOwner owner=ProbeOwner.acquire(getTargetContext())) {
+            try {
+                store=getTargetContext().getSharedPreferences("probe",0);
+                prepared=new PreparedPairing(store,this::bootCount,SystemClock::elapsedRealtime,expiry);
+                if(prepared.recover()) note("expired_prepared_removed");
+                budget=new AttemptBudget(new AttemptBudget.Store() {
+                    public AttemptBudget.State read() {
+                        return new AttemptBudget.State(store.getLong("budgetBoot",-1),store.getLong("budgetFrom",0),
+                            store.getInt("budgetUsed",0),store.getInt("windowAttempts",0));
                     }
-                    Probe.head(invitation,128,1);
-                    invitation.write(Probe.encode(endpoint("bind").getAddress(),BOOT));
-                    String qr="omsync:1:"+Base64.getUrlEncoder().withoutPadding().encodeToString(invitation.toByteArray());
-                    require(store.edit().putString("invite",Probe.hex(sid)).putString("secret",Probe.hex(secret))
-                        .putLong("expires",SystemClock.elapsedRealtime()+(flag("expire")?-1:120000)).commit(),"invitation");
-                    try(FileWriter out=new FileWriter(new File(getTargetContext().getFilesDir(),"qr"))){out.write(qr);}
-                    Arrays.fill(secret,(byte)0);
-                    note("qr_prepared");
-                } else if("loadQR".equals(cmd)) {
-                    String qr;try(BufferedReader in=new BufferedReader(new FileReader(new File(getTargetContext().getFilesDir(),"qr")))){qr=in.readLine();}
-                    require(qr.startsWith("omsync:1:"),"QR format");ByteBuffer b=ByteBuffer.wrap(Base64.getUrlDecoder().decode(qr.substring(9)));
-                    eq(Probe.size(b,128),4);byte[] sid=bytes(b,16),secret=bytes(b,32),pin=bytes(b,32);
-                    eq(Probe.size(b,128),1);eq(Probe.size(b,128),2);
-                    require(same(bytes(b,endpoint("remote").getAddress().length),endpoint("remote").getAddress()),"QR endpoint mismatch");
-                    eq(Probe.size(b,0),BOOT);end(b);
-                    require(store.edit().putString("invite",Probe.hex(sid)).putString("secret",Probe.hex(secret)).putString("qrpin",Probe.hex(pin)).commit(),"QR store");
-                    Arrays.fill(secret,(byte)0);require(new File(getTargetContext().getFilesDir(),"qr").delete(),"remove QR input");
-                    note("qr_loaded");
-                } else if("reviewUnknownCandidate".equals(cmd)) {
-                    require(flag("host"),"test candidate host only");
-                    try(Socket rejected=socket(true,SYNC,id,null,false)) {
-                        require(rejected.getInputStream().read()==-1,"untrusted candidate received an application byte");
-                        note("candidate_closed_without_record");
+                    public boolean commit(AttemptBudget.State state) {
+                        return store.edit().putLong("budgetBoot",state.boot).putLong("budgetFrom",state.start)
+                            .putInt("budgetUsed",state.global).putInt("windowAttempts",state.invite).commit();
                     }
-                } else if("pair".equals(cmd)) pair(flag("host"),id,Integer.parseInt(option("mode","3")));
-                else if("sync".equals(cmd)) reconnect(flag("host"),id);
-                else if("sameProcess".equals(cmd)) {
-                    reconnect(flag("host"),id);
-                    reconnect(flag("host"),id);
-                } else if("live".equals(cmd)) live(flag("host"),id);
-                else throw new IllegalArgumentException("unknown action");
+                });
+                SharedPreferences safety=getTargetContext().getSharedPreferences("transport-safety",0);
+                safetyStore=new DurableFence.Store() {
+                    public DurableFence.State read() {
+                        try {return DurableFence.State.valueOf(safety.getString("state","STOPPED"));}
+                        catch(RuntimeException failure) {return DurableFence.State.UNREADABLE;}
+                    }
+                    public boolean commit(DurableFence.State state) {
+                        if (state==DurableFence.State.DISABLED && flag("failDisable")) return false;
+                        return safety.edit().putString("state",state.name()).commit();
+                    }
+                };
+                String cmd=option("action","status");
+                if("status".equals(cmd)) {
+                    note("state="+store.getString("state","none"));
+                    note("accepted="+store.getInt("accepted",0));
+                    note("safety="+safetyStore.read());
+                }
+                else if("reset".equals(cmd)) require(store.edit().clear().commit() && safety.edit().clear().commit(),"reset");
+                else if("seedBudget".equals(cmd)) require(store.edit().putLong("budgetFrom",SystemClock.elapsedRealtime())
+                    .putInt("budgetUsed",10).commit(),"budget fixture");
+                else if("reviewOwner".equals(cmd)) {
+                    boolean rejected=false;
+                    try(ProbeOwner duplicate=ProbeOwner.acquire(getTargetContext())) { }
+                    catch(IOException expected) { rejected=true; }
+                    require(rejected,"second owner accepted");
+                    note("second_owner_rejected");
+                }
+                else if("reviewExpiry".equals(cmd)) {
+                    prepared.prepare("fixture","fixture","fixture",0,300);
+                    long until=SystemClock.elapsedRealtime()+2500;
+                    while(store.contains("state") && SystemClock.elapsedRealtime()<until) Thread.sleep(25);
+                    require(!store.contains("state") && !store.contains("pin") && !store.contains("sid")
+                        && !store.contains("hash") && !store.contains("role"),"timer did not expire PREPARED");
+                    note("prepared_timer_removed");
+                }
+                else if("reviewDeadlines".equals(cmd)) new TransportReview(this).deadlines();
+                else if("reviewCorruption".equals(cmd)) new TransportReview(this).corruptedRecord();
+                else if("reviewCachedTls".equals(cmd)) new TransportReview(this).cachedTls();
+                else if("reviewBudget".equals(cmd)) new TransportReview(this).concurrentBudget();
+                else if("revoke".equals(cmd)) require(store.edit().putString("state","REVOKED").commit(),"revoke");
+                else {
+                    Identity id=new Identity(option("alias","s1b-tls-key"), flag("expiredLeaf"));
+                    // Only the cross-instrumentation fixture stages an invitation on disk.
+                    // The proposed on-device lifetime contract is exercised by RamInvitation.
+                    if("prepareQR".equals(cmd)) {
+                        byte[] sid=random(16),secret=random(32);
+                        ByteArrayOutputStream invitation=new ByteArrayOutputStream();
+                        Probe.head(invitation,128,4);
+                        for(byte[] field:new byte[][]{sid,secret,id.pin}) {
+                            Probe.head(invitation,64,field.length);
+                            invitation.write(field);
+                        }
+                        Probe.head(invitation,128,1);
+                        invitation.write(Probe.encode(endpoint("bind").getAddress(),BOOT));
+                        String qr="omsync:1:"+Base64.getUrlEncoder().withoutPadding().encodeToString(invitation.toByteArray());
+                        require(store.edit().putString("invite",Probe.hex(sid)).putString("secret",Probe.hex(secret))
+                            .putLong("expires",SystemClock.elapsedRealtime()+(flag("expire")?-1:120000)).commit(),"invitation");
+                        try(FileWriter out=new FileWriter(new File(getTargetContext().getFilesDir(),"qr"))){out.write(qr);}
+                        Arrays.fill(secret,(byte)0);
+                        note("qr_prepared");
+                    } else if("loadQR".equals(cmd)) {
+                        String qr;try(BufferedReader in=new BufferedReader(new FileReader(new File(getTargetContext().getFilesDir(),"qr")))){qr=in.readLine();}
+                        require(qr.startsWith("omsync:1:"),"QR format");ByteBuffer b=ByteBuffer.wrap(Base64.getUrlDecoder().decode(qr.substring(9)));
+                        eq(Probe.size(b,128),4);byte[] sid=bytes(b,16),secret=bytes(b,32),pin=bytes(b,32);
+                        eq(Probe.size(b,128),1);eq(Probe.size(b,128),2);
+                        require(same(bytes(b,endpoint("remote").getAddress().length),endpoint("remote").getAddress()),"QR endpoint mismatch");
+                        eq(Probe.size(b,0),BOOT);end(b);
+                        require(store.edit().putString("invite",Probe.hex(sid)).putString("secret",Probe.hex(secret)).putString("qrpin",Probe.hex(pin)).commit(),"QR store");
+                        Arrays.fill(secret,(byte)0);require(new File(getTargetContext().getFilesDir(),"qr").delete(),"remove QR input");
+                        note("qr_loaded");
+                    } else if("reviewLanFixture".equals(cmd)) {
+                        new TransportReview(this).lanFixture();
+                    } else if("reviewHoldFixture".equals(cmd)) {
+                        new TransportReview(this).holdFixture();
+                    } else if("reviewUnknownCandidate".equals(cmd)) {
+                        require(flag("host"),"test candidate host only");
+                        try(Socket rejected=socket(true,SYNC,id,null,false)) {
+                            require(rejected.getInputStream().read()==-1,"untrusted candidate received an application byte");
+                            note("candidate_closed_without_record");
+                        }
+                    } else if("pair".equals(cmd)) pair(flag("host"),id,Integer.parseInt(option("mode","3")));
+                    else if("sync".equals(cmd)) reconnect(flag("host"),id);
+                    else if("sameProcess".equals(cmd)) {
+                        reconnect(flag("host"),id);
+                        reconnect(flag("host"),id);
+                    } else if("live".equals(cmd)) live(flag("host"),id);
+                    else throw new IllegalArgumentException("unknown action");
+                }
+                note("result=PASS");
+            } finally {
+                deadlines.shutdownNow();
+                expiry.shutdownNow();
+                require(deadlines.awaitTermination(5,java.util.concurrent.TimeUnit.SECONDS) &&
+                    expiry.awaitTermination(5,java.util.concurrent.TimeUnit.SECONDS),"probe timer did not stop");
             }
-            note("result=PASS");
         } catch(Exception e) {
             status=0;
             note("result=REJECTED class="+e.getClass().getSimpleName()+" reason="+safe(e));
         }
-        deadlines.shutdownNow();
         evidence.append("duration_ms=").append(SystemClock.elapsedRealtime()-start).append('\n');
         note("pss_start_kib="+pssStart+" pss_end_kib="+android.os.Debug.getPss());
         result.putString("stream",evidence.toString());

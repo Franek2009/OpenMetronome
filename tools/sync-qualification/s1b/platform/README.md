@@ -25,4 +25,38 @@ Zaliczenie kwalifikacji wymaga trzech różnych adresów w tej samej podsieci, e
 
 `transport.py` przyjmuje APK właściwej sondy z [katalogu nadrzędnego](../REPRODUCE.md). Tryb `provider` sprawdza odcięcie po deadline, granicę ramki, izolowaną integralność rekordów na Conscrypt, próby wznowienia oraz trwałość budżetu przy restartach. Kod sondy rozróżnia odmowę przeniesienia rekordu od potwierdzenia samego wznowienia przez provider. Tryb `direct` wymaga udowodnionej łączności między 5680 i `--peer`. Odtwarza niesymetryczne parowanie, zamyka procesy, sprawdza odzyskanie przez jawne ponowne parowanie i weryfikuje cykl życia mTLS pod testowym PIN-em. Celowana powtórka `pin` wymaga aktywnej pary i stanu STOPPED na gospodarzu. Blokada ekranu i PIN są ograniczone do świeżego emulatora i przywracane w `finally`. Tryb `candidate` wymaga trzech sprawnych AVD, istniejącej syntetycznej pary oraz `--lab-apk`. Powiązanie adresu rozwiązanego z DNS-SD z odrębnym, nieprzypiętym certyfikatem musi zakończyć się odmową rekordu.
 
+### Bramki izolowanego DEV
+
+Użyj zakwalifikowanych portów 5680/5682/5690 dla API 35/36/35. Wskaż
+`probe.apk` sondy S1b i osobny `platform.apk` z kwalifikacji DNS-SD.
+Przed `dev-live` na zweryfikowanym gościu 5682 zainstaluj sondę
+`org.openmetronome.s1b`, włącz `am compat enable RESTRICT_LOCAL_NETWORK
+org.openmetronome.s1b`, zrestartuj AVD i sprawdź jego obecność w testowym
+AndroidWifi. Przyznaj Nearby pakietowi sondy przed próbą `dev-chain`.
+Wykonuj te polecenia przez dedykowane ADB w tym samym namespace.
+
+Uruchom warianty kolejno i użyj odrębnych katalogów raportów:
+
+```bash
+nsenter -t "$(cat "$lab/namespace.pid")" -U -n --preserve-credentials \
+  python3 transport.py "$probe" "$lab/results/dev-owner" dev-owner
+nsenter -t "$(cat "$lab/namespace.pid")" -U -n --preserve-credentials \
+  python3 transport.py "$probe" "$lab/results/dev-chain" dev-chain \
+  --candidate 5690 --lab-apk "$platform_apk"
+nsenter -t "$(cat "$lab/namespace.pid")" -U -n --preserve-credentials \
+  python3 transport.py "$probe" "$lab/results/dev-live" dev-live
+```
+
+`dev-owner` sprawdza właściciela, budżet PAKE i automatyczne wygasanie
+PREPARED przy działającym procesie oraz po restarcie. `dev-chain` wykorzystuje
+skończoną sondę trzeciego AVD wyłącznie w prywatnym segmencie emulatorów.
+Zaliczenie wymaga rzeczywistego DNS-SD, kontrolnego zapisu i ACK, odmowy
+zmienionej ramki i obcej tożsamości oraz zachowania licznika zapisanych
+rekordów. `dev-live` weryfikuje przyjęcie maksymalnie jednego handshake
+i odcięcie aktywnego kanału. Opcja `--cut network` lub `--cut permission`
+pozwala powtórzyć tylko konkretny scenariusz. Każdy scenariusz cyklu życia
+tworzy nową syntetyczną parę. Stan ARMED z poprzedniej próby wymaga jawnego
+odzyskania. Sonda zachowuje go do sprawdzenia przed rozpoczęciem kolejnej
+syntetycznej próby.
+
 Zakończ AVD przez `emu kill` dla zweryfikowanych portów i zatrzymaj dedykowany serwer ADB. Raporty mogą zawierać dane generowanych AVD. Nie dołączaj kluczy, stanu emulatorów ani binariów do Git.
