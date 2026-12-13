@@ -186,6 +186,16 @@ SPKI wymagają ponownego parowania. Sonda nie implementuje odnowienia.
 
 [Raport kwalifikacji S1b](SYNC-1.4-S1B-QUALIFICATION.md)
 
+Dla izolowanego `syncDevDebug` kwalifikujemy jeden aktywnie obsługiwany kanał
+danych, niezależnie od liczby zapamiętanych urządzeń. Nasłuch i gniazda przed
+zakończeniem handshake należą do tego samego zakresu co autoryzowany kanał.
+Budżet PAKE ma jednego właściciela w domyślnym procesie. PREPARED ma 120 s
+od zapisu w zegarze monotonicznym i znika automatycznie przy wygaśnięciu lub
+przy następnym uruchomieniu właściciela. Inny rozruch wygasza PREPARED.
+Wyniki dla API 35/36/35 oraz odrębne bramki wydania zawiera
+[raport izolowanego DEV](SYNC-1.4-S1B-DEV-GATES.md).
+
+
 ### Wznowienie TLS i ponowna autoryzacja
 
 W v1 wymagaj pełnego handshake na **każdym** nowym kanale, również po
