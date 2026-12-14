@@ -19,7 +19,7 @@ import java.util.concurrent.CountDownLatch;
 import java.util.function.Consumer;
 
 /** Foreground owner for the isolated transport probe. */
-public final class GateWindow extends Activity {
+public class GateWindow extends Activity {
     public static volatile Consumer<String> closeGate;
     public static volatile CountDownLatch resumed;
     private ConnectivityManager manager;
@@ -88,7 +88,7 @@ public final class GateWindow extends Activity {
         super.onDestroy();
     }
 
-    private void signal(String reason) {
+    protected void signal(String reason) {
         Consumer<String> callback = closeGate;
         if (callback != null) callback.accept(reason);
         Log.i("S1bGate", reason);

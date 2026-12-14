@@ -4,6 +4,7 @@
     <uses-permission android:name="android.permission.NEARBY_WIFI_DEVICES"
         android:usesPermissionFlags="neverForLocation" />
     <application>
+        <activity android:name="s1a.NetworkScreen" android:exported="false" />
         <activity android:name="s1a.GateWindow" android:exported="false" />
         <activity
             android:name="org.openmetronome.sync.experiment.SyncExperimentActivity"

@@ -29,24 +29,68 @@ import java.util.UUID
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
-/** The only LAN entry point is in the separate syncDevDebug instrumentation APK. */
-internal class ReplicationRunner(context: Context, args: Bundle) : Runner(context, args) {
+/** One foreground operation, with a single owner of the durable pairing store. */
+internal class ReplicationRunner(context: Context, args: Bundle, private val screen: NetworkScreen? = null) : Runner(context, args) {
     private val host get() = flag("host")
     private val lanPermission = "android.permission.NEARBY_WIFI_DEVICES"
     private val limits = ReplicaEndpoint.Limits(bytes = 2L * 1024 * 1024, slots = 1, reserve = 8L * 1024 * 1024)
     private val ids = (100L..<125L).map { UUID(0, it).toString() }
 
+    private val library = (100L..<150L).map { UUID(0, it).toString() }
+    private var sent = 0L
+    private var received = 0L
+
+    override fun approve(hash: ByteArray): Boolean =
+        screen?.confirm(Probe.hex(hash).take(12)) ?: super.approve(hash)
+
+    override fun onListening(port: Int) {
+        screen?.listening(port, invitation)
+    }
+
     override fun execute(command: String) {
         check(targetContext.packageName == "org.openmetronome.dev.sync.debug")
         check(Build.HARDWARE == "ranchu" && Build.VERSION.SDK_INT in 35..36) { "Isolated API 35/36 emulator required" }
-        val id = Identity("s1b-dev-replication", false)
+        val id = Identity(if (screen == null) "s1b-dev-replication" else "screen-v1", false)
+        if (screen != null) {
+            screen.requireForeground()
+            if (command == "forget") {
+                // Invalidate the grant before allowing new invitations. Preserve PAKE budget and library.
+                check(safetyStore.commit(DurableFence.State.REVOKED))
+                check(store.edit().remove("pin").remove("sid").remove("role").remove("hash")
+                    .remove("state").remove("preparedBoot").remove("preparedUntil").commit())
+                check(safetyStore.commit(DurableFence.State.STOPPED))
+                return
+            }
+            if (command == "library" || command == "add") {
+                library(id) { db, repo ->
+                    if (command == "add") {
+                        val parity = if (Build.VERSION.SDK_INT == 35) 0 else 1
+                        val record = library.filterIndexed { index, _ -> index % 2 == parity }
+                            .first { repo.project(it).status == "missing" }
+                        repo.save(record, value(record), null)
+                    }
+                    screen.showLibrary(db.dao().count(), library.mapNotNull {
+                        repo.project(it).values.singleOrNull()?.name
+                    })
+                }
+                return
+            }
+            if (command == "pairReplica") {
+                check(store.getString("state", null) == null)
+                if (flag("qr")) {
+                    invitation = if (host) random(16) + id.pin + random(32) else screen.takeInvitation()
+                    invitationExpiry = SystemClock.elapsedRealtime() + 120000
+                }
+            }
+        }
         when (command) {
             "pairReplica" -> withWindow(requireGrant = false) { channel ->
                 pairingSockets = channel.sockets
                 pairingAuthorization = Runnable { channel.checkOpen() }
                 try {
-                    pair(host, id, 3)
+                    pair(host, id, if (flag("qr")) 1 else 3)
                 } finally {
+                    invitation?.fill(0)
                     pairingSockets = null
                     pairingAuthorization = null
                 }
@@ -82,6 +126,7 @@ internal class ReplicationRunner(context: Context, args: Bundle) : Runner(contex
         }
 
         fun checkOpen() {
+            screen?.requireForeground()
             fence.requireOpen()
             check(hasPermission()) { "LAN permission unavailable" }
             if (requireGrant) requireActive()
@@ -163,11 +208,16 @@ internal class ReplicationRunner(context: Context, args: Bundle) : Runner(contex
             if (!hasPermission()) channel.abort("lan-permission-lost")
         }, 0, 125, TimeUnit.MILLISECONDS)
         try {
-            val resumed = CountDownLatch(1)
-            GateWindow.resumed = resumed
-            GateWindow.closeGate = java.util.function.Consumer(channel::abort)
-            targetContext.startActivity(Intent(targetContext, GateWindow::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-            check(resumed.await(5, TimeUnit.SECONDS)) { "qualification activity not foreground" }
+            if (screen != null) {
+                screen.attach(channel::abort)
+                channel.checkOpen()
+            } else {
+                val resumed = CountDownLatch(1)
+                GateWindow.resumed = resumed
+                GateWindow.closeGate = java.util.function.Consumer(channel::abort)
+                targetContext.startActivity(Intent(targetContext, GateWindow::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                check(resumed.await(5, TimeUnit.SECONDS)) { "qualification activity not foreground" }
+            }
             val deadline = Deadline(SystemClock::elapsedRealtime, if (requireGrant) 45_000 else 120_000)
             deadline.abortAtDeadline(deadlines, Closeable { channel.abort("absolute-deadline") }).use {
                 operation(channel)
@@ -178,6 +228,7 @@ internal class ReplicationRunner(context: Context, args: Bundle) : Runner(contex
             channel.abort("operation-ended")
             channel.sockets.close()
             channel.awaitShutdown()
+            screen?.detach()
             GateWindow.closeGate = null
             GateWindow.resumed = null
         }
@@ -191,21 +242,26 @@ internal class ReplicationRunner(context: Context, args: Bundle) : Runner(contex
     }
 
     private fun <T> replica(id: Identity, use: (SyncDatabase, PresetRepository, Route) -> T): T {
+        val route = Route(syntheticId("actor", load("pin")), syntheticId("grant", load("sid")), UUID(0, 4).toString())
+        return library(id, route.grant) { db, repo -> use(db, repo, route) }
+    }
+
+    private fun <T> library(id: Identity, grant: String = "", use: (SyncDatabase, PresetRepository) -> T): T {
         val folder = File(targetContext.noBackupFilesDir, "sync-network-qualification").apply {
             check(isDirectory || mkdir())
         }
-        val route = Route(syntheticId("actor", load("pin")), syntheticId("grant", load("sid")), UUID(0, 4).toString())
-        val db = Room.databaseBuilder(targetContext, SyncDatabase::class.java, File(folder, "${route.grant}.sqlite").path)
+        val name = if (screen != null) "screen-library" else grant
+        val db = Room.databaseBuilder(targetContext, SyncDatabase::class.java, File(folder, "$name.sqlite").path)
             .setJournalMode(androidx.room.RoomDatabase.JournalMode.WRITE_AHEAD_LOGGING).build()
         return try {
-            use(db, PresetRepository(db, syntheticId("actor", id.pin)), route)
+            use(db, PresetRepository(db, syntheticId("actor", id.pin)))
         } finally {
             db.close()
         }
     }
 
     private fun value(id: String): PresetValue {
-        val index = ids.indexOf(id)
+        val index = library.indexOf(id)
         return PresetValue("Preset syntetyczny ${index + 1}",
             ConfigCodec.encode(MetronomeConfig(tempo = Tempo(70 + index))))
     }
@@ -217,8 +273,8 @@ internal class ReplicationRunner(context: Context, args: Bundle) : Runner(contex
             phase(tls, 13, load("sid"), load("hash"), store.getInt("role", -1))
             channel.checkOpen()
             android.util.Log.i(TAG, "replica_channel_ready")
-            val frames = Payloads(tls)
             replica(id) { db, repo, route ->
+                val frames = Payloads(tls, route, repo.actor)
                 val endpoint = ReplicaEndpoint(repo, bootCount().also { check(it >= 0) }.toString(),
                     SystemClock::elapsedRealtime, { StatFs(targetContext.noBackupFilesDir.path).availableBytes },
                     limits, beforeCommit = {
@@ -229,11 +285,16 @@ internal class ReplicationRunner(context: Context, args: Bundle) : Runner(contex
                         channel.checkOpen()
                     })
                 channel.mutate {
-                    if (db.dao().policy(route.key) == null) endpoint.enroll(route, ids.toSet())
-                    if (host && db.dao().count() == 0) ids.forEach { repo.save(it, value(it), null) }
+                    if (db.dao().policy(route.key) == null) endpoint.enroll(route, (if (screen == null) ids else library).toSet())
+                    if (screen == null && host && db.dao().count() == 0) ids.forEach { repo.save(it, value(it), null) }
                 }
                 if (host) sendReplica(channel, frames, endpoint, route, trial)
                 else receiveReplica(channel, frames, endpoint, route, trial)
+                if (screen != null) {
+                    if (host) receiveReplica(channel, frames, endpoint, route, trial)
+                    else sendReplica(channel, frames, endpoint, route, trial)
+                    screen.transferred(sent, received)
+                }
             }
         }
     }
@@ -241,7 +302,10 @@ internal class ReplicationRunner(context: Context, args: Bundle) : Runner(contex
     private fun sendReplica(channel: Channel, wire: Payloads, replica: ReplicaEndpoint, route: Route, trial: String) {
         if (trial != "retry") {
             val want = wire.read("WANT")
-            channel.respond({ checkNotNull(replica.accept(route.peer, want)) }, wire::write)
+            channel.respond({ checkNotNull(replica.accept(route.peer, want)) }) {
+                sent = org.openmetronome.sync.isolated.Manifest.read(Frame.decode(it, limits.frame)).count
+                wire.write(it)
+            }
         }
         repeat(96) {
             val outbound = channel.mutate { replica.next(route) }
@@ -274,6 +338,7 @@ internal class ReplicationRunner(context: Context, args: Bundle) : Runner(contex
         if (trial != "retry") {
             channel.respond({ replica.want(route) }, wire::write)
             val begin = wire.read("BEGIN")
+            received = org.openmetronome.sync.isolated.Manifest.read(Frame.decode(begin, limits.frame)).count
             channel.mutate { check(replica.accept(route.peer, begin) == null) }
         }
         repeat(96) {
@@ -300,7 +365,7 @@ internal class ReplicationRunner(context: Context, args: Bundle) : Runner(contex
         error("Transfer exceeded page budget")
     }
 
-    private inner class Payloads(socket: Socket) {
+    private inner class Payloads(socket: Socket, val route: Route, val actor: String) {
         private val input = DataInputStream(socket.getInputStream())
         private val output = DataOutputStream(socket.getOutputStream())
 
@@ -310,7 +375,7 @@ internal class ReplicationRunner(context: Context, args: Bundle) : Runner(contex
             val bytes = ByteArray(size).also(input::readFully)
             val frame = Charsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT)
                 .onUnmappableCharacter(CodingErrorAction.REPORT).decode(ByteBuffer.wrap(bytes)).toString()
-            return frame to Frame.decode(frame, limits.frame).kind
+            return frame to authorizedFrame(frame, limits.frame, route, actor).kind
         }
 
         fun read(expected: String): String = readKind().let { (frame, kind) ->
@@ -331,3 +396,8 @@ internal class ReplicationRunner(context: Context, args: Bundle) : Runner(contex
         const val TAG = "S1bReplica"
     }
 }
+
+// A new pairing with the same SPKI still has a distinct grant. Never select a
+// historical policy by a peer-supplied route, even for an authenticated peer.
+internal fun authorizedFrame(raw: String, limit: Int, route: Route, actor: String): Frame =
+    Frame.decode(raw, limit).also { require(it.route == route && it.to == actor) }
