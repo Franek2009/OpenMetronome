@@ -1,0 +1,420 @@
+package s1a;
+
+import android.content.Context;
+import android.content.SharedPreferences;
+import android.os.Bundle;
+import android.os.SystemClock;
+import android.security.keystore.KeyGenParameterSpec;
+import android.security.keystore.KeyProperties;
+import java.io.*;
+import java.net.*;
+import java.nio.ByteBuffer;
+import java.security.*;
+import java.security.cert.X509Certificate;
+import java.security.cert.CertificateException;
+import java.security.spec.ECGenParameterSpec;
+import java.util.*;
+import java.util.concurrent.ScheduledThreadPoolExecutor;
+import javax.crypto.Mac;
+import javax.crypto.spec.SecretKeySpec;
+import javax.net.ssl.*;
+import org.bouncycastle.crypto.CryptoException;
+import org.bouncycastle.crypto.agreement.jpake.*;
+
+public class Runner {
+    static final int BOOT=43521, PAIR=43522, SYNC=43523;
+    static final SecureRandom RNG=new SecureRandom();
+    final Bundle args;
+    private final Context targetContext;
+    SharedPreferences store;
+    final StringBuilder evidence=new StringBuilder();
+    long start;
+    Deadline pairing;
+    Socket lastTransport;
+    ConnectionScope pairingSockets;
+    Runnable pairingAuthorization;
+    final ScheduledThreadPoolExecutor deadlines = new ScheduledThreadPoolExecutor(1);
+    final ScheduledThreadPoolExecutor expiry = new ScheduledThreadPoolExecutor(1);
+    DurableFence.Store safetyStore;
+    AttemptBudget budget;
+    PreparedPairing prepared;
+    protected Runner(Context context, Bundle args) {
+        this.targetContext = context;
+        this.args = args;
+    }
+
+    protected Context getTargetContext() { return targetContext; }
+    synchronized void note(String text) { evidence.append(text).append('\n'); }
+    String option(String key,String fallback) { return args.getString(key,fallback); }
+    boolean flag(String key) { return "yes".equals(option(key,"no")); }
+    static void require(boolean good,String reason) { if(!good) throw new IllegalStateException(reason); }
+    static byte[] random(int size) { byte[] b=new byte[size];RNG.nextBytes(b);return b; }
+    static byte[] mac(byte[] key,byte[] data) throws Exception {
+        Mac m=Mac.getInstance("HmacSHA256");m.init(new SecretKeySpec(key,"HmacSHA256"));return m.doFinal(data);
+    }
+    static boolean same(byte[] a,byte[] b) { return MessageDigest.isEqual(a,b); }
+    final class Identity extends X509ExtendedKeyManager {
+        final PrivateKey key; final X509Certificate leaf; final byte[] pin;
+        Identity(String alias,boolean expired) throws Exception {
+            KeyStore ks=KeyStore.getInstance("AndroidKeyStore");ks.load(null);
+            if(!ks.containsAlias(alias)) {
+                KeyPairGenerator generator=KeyPairGenerator.getInstance("EC","AndroidKeyStore");
+                long now=System.currentTimeMillis();
+                long day=86400000L;
+                generator.initialize(new KeyGenParameterSpec.Builder(alias,KeyProperties.PURPOSE_SIGN|KeyProperties.PURPOSE_VERIFY)
+                    .setAlgorithmParameterSpec(new ECGenParameterSpec("secp256r1"))
+                    .setDigests(KeyProperties.DIGEST_NONE,KeyProperties.DIGEST_SHA256)
+                    .setCertificateNotBefore(new Date(now-7*day)).setCertificateNotAfter(new Date(now+(expired?-1:365)*day)).build());
+                generator.generateKeyPair();
+            }
+            key=(PrivateKey)ks.getKey(alias,null);leaf=(X509Certificate)ks.getCertificate(alias);
+            require(key.getEncoded()==null,"exportable-private-key");
+            pin=Probe.hash(leaf.getPublicKey().getEncoded());
+        }
+        String aliasFor(String type) { return "EC".equals(type) ? "identity" : null; }
+        public String[] getClientAliases(String t,Principal[] p){return aliasFor(t)==null?null:new String[]{"identity"};}
+        public String[] getServerAliases(String t,Principal[] p){return getClientAliases(t,p);}
+        public String chooseClientAlias(String[] types,Principal[] p,Socket s){
+            if(types!=null) for(String type:types) if(aliasFor(type)!=null) return "identity";
+            return null;
+        }
+        public String chooseServerAlias(String t,Principal[] p,Socket s){note("choose_server:"+t);return aliasFor(t);}
+        public String chooseEngineServerAlias(String t,Principal[] p,SSLEngine e){return aliasFor(t);}
+        public String chooseEngineClientAlias(String[] t,Principal[] p,SSLEngine e){return chooseClientAlias(t,p,null);}
+        public PrivateKey getPrivateKey(String a){note("get_key");return "identity".equals(a)?key:null;}
+        public X509Certificate[] getCertificateChain(String a){note("get_chain");return "identity".equals(a)?new X509Certificate[]{leaf}:null;}
+    }
+    final class Pins implements X509TrustManager {
+        final byte[] expected;
+        int validations;
+        Pins(byte[] p){expected=p;}
+        void check(X509Certificate[] chain) throws CertificateException {
+            note("trust_callback chainsize="+chain.length);
+            try {
+                if(expected==null||chain.length!=1||!same(expected,Probe.hash(chain[0].getPublicKey().getEncoded())))
+                    throw new CertificateException("SPKI rejected");
+                chain[0].checkValidity(new Date(flag("clockBad")?0:System.currentTimeMillis()));
+                if(!(chain[0].getPublicKey() instanceof java.security.interfaces.ECPublicKey)||
+                    !CertificateProfile.isP256((java.security.interfaces.ECPublicKey)chain[0].getPublicKey()))
+                    throw new CertificateException("EC profile rejected");
+                validations++;
+            } catch(CertificateException e){throw e;}catch(Exception e){throw new CertificateException(e);}
+        }
+        public void checkClientTrusted(X509Certificate[] c,String t) throws CertificateException{check(c);}
+        public void checkServerTrusted(X509Certificate[] c,String t) throws CertificateException{check(c);}
+        public X509Certificate[] getAcceptedIssuers(){return new X509Certificate[0];}
+    }
+    InetAddress endpoint(String key) throws Exception {
+        String literal=option(key,"127.0.0.1");
+        require(literal.equals("10.0.2.16") || literal.equals("10.0.2.17"),
+            "fixture endpoint outside the qualified IPv4 addresses");
+        return InetAddress.getByName(literal);
+    }
+    void configure(SSLSocket s,boolean host,boolean mutual) {
+        s.setUseClientMode(!host);
+        if(host) s.setNeedClientAuth(mutual);
+        String version=option("tls",android.os.Build.VERSION.SDK_INT<29?"TLSv1.2":"TLSv1.3");
+        require(version.equals("TLSv1.2")||version.equals("TLSv1.3"),"TLS policy");
+        s.setEnabledProtocols(new String[]{version});
+        if(version.equals("TLSv1.2")) s.setEnabledCipherSuites(new String[]{"TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256"});
+        if(android.os.Build.VERSION.SDK_INT>=29 && android.net.ssl.SSLSockets.isSupportedSocket(s))
+            android.net.ssl.SSLSockets.setUseSessionTickets(s,false);
+    }
+    Socket socket(boolean host,int port,Identity identity,byte[] pin,boolean mutual) throws Exception {
+        return socket(host,port,identity,pin,mutual,null);
+    }
+    Socket socket(boolean host,int port,Identity identity,byte[] pin,boolean mutual,ServerSocket pairListener) throws Exception {
+        return socket(host,port,identity,pin,mutual,pairListener,pairingSockets);
+    }
+
+    Socket socket(boolean host,int port,Identity identity,byte[] pin,boolean mutual,ServerSocket pairListener,
+                  ConnectionScope scope) throws Exception {
+        if(scope!=null) scope.requireOpen();
+        SSLContext ssl=null;Pins trust=null;
+        if(identity!=null) {
+            trust=new Pins(pin);
+            ssl=SSLContext.getInstance("TLS");
+            ssl.init(new KeyManager[]{identity},new TrustManager[]{trust},RNG);
+        }
+        Deadline stage = new Deadline(SystemClock::elapsedRealtime,
+            pairing == null ? 8000 : pairing.remainingMs(8000));
+        Socket plain;
+        if(host) {
+            if(pairListener!=null) {
+                pairListener.setSoTimeout(stage.remainingMs(8000));
+                plain=pairListener.accept();
+                if(scope!=null) scope.track(plain);
+                pairListener.close();
+            } else {
+                try(ServerSocket listener=new ServerSocket()){
+                    if(scope!=null) scope.track(listener);
+                    listener.setReuseAddress(true);
+                    listener.bind(new InetSocketAddress(endpoint("bind"),port),1);
+                    listener.setSoTimeout(stage.remainingMs(8000));
+                    if(port==BOOT || port==SYNC) android.util.Log.i("S1bGate","listen "+port);
+                    plain=listener.accept();
+                    if(scope!=null) scope.track(plain);
+                }
+            }
+        } else {
+            InetSocketAddress address=new InetSocketAddress(endpoint("remote"),port);
+            while(true) {
+                plain=new Socket();
+                if(scope!=null) scope.track(plain);
+                try {plain.connect(address,stage.remainingMs(600));break;}
+                catch(ConnectException e) {
+                    plain.close();
+                    if(scope!=null) scope.forget(plain);
+                    Thread.sleep(stage.remainingMs(100));
+                } catch(Exception e) {plain.close();throw e;}
+            }
+        }
+        try {
+            lastTransport=plain;
+            plain.setSoTimeout(8000);
+            if(identity==null) return plain;
+            try(Deadline.Registration timer=stage.abortAtDeadline(deadlines,plain)) {
+                SSLSocket secured=(SSLSocket)ssl.getSocketFactory().createSocket(
+                    plain,plain.getInetAddress().getHostAddress(),plain.getPort(),true);
+                configure(secured,host,mutual);
+                if(scope!=null) android.util.Log.i("S1bGate","handshake_tcp_admitted");
+                secured.startHandshake();
+                if(scope!=null) scope.requireOpen();
+                stage.remainingMs(8000);
+                require(host&&!mutual||trust.validations>0,"full-validation-missing");
+                note("tls="+secured.getSession().getProtocol()+" pin_checks="+trust.validations);
+                return secured;
+            }
+        } catch(Exception e) {plain.close();throw e;}
+    }
+    static void send(Socket s,byte[] b) throws Exception {s.getOutputStream().write(b);s.getOutputStream().flush();}
+    static void fields(Socket s,Object... v) throws Exception {send(s,Probe.frame(Probe.encode(v)));}
+    static byte[] wire(Socket s) throws Exception {
+        DataInputStream in=new DataInputStream(s.getInputStream());int n=in.readInt();
+        require(n>0&&n<=4096,"frame-limit");
+        byte[] b=new byte[n];in.readFully(b);return Probe.frame(b);
+    }
+    static ByteBuffer read(Socket s,int type,int count) throws Exception {
+        ByteBuffer b=ByteBuffer.wrap(wire(s));b.getInt();
+        require(Probe.size(b,128)==count&&Probe.size(b,0)==1&&Probe.size(b,0)==type,"phase/type");return b;
+    }
+    static void eq(int n,int expected) {require(n==expected,"numeric field");}
+    static void end(ByteBuffer b) {require(!b.hasRemaining(),"unexpected tail");}
+    static byte[] bytes(ByteBuffer b,int n) {return Probe.field(b,64,n);}
+    static String pid(String role,byte[] c) throws Exception {return "omsync-jpake-v1:"+role+":"+Probe.hex(Probe.hash(c));}
+
+    long bootCount() {
+        return android.provider.Settings.Global.getInt(getTargetContext().getContentResolver(),
+            android.provider.Settings.Global.BOOT_COUNT,-1);
+    }
+
+    void reserveAttempt() {
+        require(budget.reserve(bootCount(),SystemClock.elapsedRealtime()),"attempt budget before PAKE");
+    }
+
+    void pace(Socket s,boolean host,byte[] sid,byte[] context) throws Exception {
+        pairing.remainingMs(8000);
+        reserveAttempt();
+        note("pake_started");
+        String me=pid(host?"H":"J",context),peer=pid(host?"J":"H",context);
+        JPAKEParticipant p=Probe.participant(me,option("code",""));
+        byte[] first=Probe.r1(sid,p.createRound1PayloadToSend());
+        pairing.remainingMs(8000);
+        send(s,first);
+        p.validateRound1PayloadReceived((JPAKERound1Payload)Probe.decode(wire(s),9,sid,peer));
+        pairing.remainingMs(8000);
+        byte[] second=Probe.r2(sid,p.createRound2PayloadToSend());
+        pairing.remainingMs(8000);
+        send(s,second);
+        p.validateRound2PayloadReceived((JPAKERound2Payload)Probe.decode(wire(s),10,sid,peer));
+        pairing.remainingMs(8000);
+        java.math.BigInteger key=p.calculateKeyingMaterial();
+        byte[] third=Probe.r3(sid,p.createRound3PayloadToSend(key));
+        pairing.remainingMs(8000);
+        send(s,third);
+        p.validateRound3PayloadReceived((JPAKERound3Payload)Probe.decode(wire(s),11,sid,peer),key);
+        pairing.remainingMs(8000);
+        note("pake_r3_verified");
+    }
+
+    void phase(Socket s,int type,byte[] sid,byte[] hash,int role) throws Exception {
+        fields(s,1,type,sid,hash,role);
+        ByteBuffer b=read(s,type,5);
+        require(same(bytes(b,16),sid)&&same(bytes(b,32),hash),"binding mismatch");
+        eq(Probe.size(b,0),1-role);end(b);
+    }
+    void pair(boolean host,Identity me,int mode) throws Exception {
+        pairingAuthorization.run();
+        pairing=new Deadline(SystemClock::elapsedRealtime,120000);
+        try {
+            pairWithinDeadline(host,me,mode);
+        } finally {
+            pairing=null;
+        }
+    }
+
+    void pairWithinDeadline(boolean host,Identity me,int mode) throws Exception {
+        int role=host?1:0;
+        byte[] sid=host?(mode==1?load("invite"):random(16)):(mode==1?load("invite"):new byte[16]);
+        byte[] sentNonce=random(32),nonceJ,nonceH,pinJ,pinH;
+        byte[] c;
+        try(ServerSocket pairListener=host?new ServerSocket():null) {
+            try(Socket boot=socket(host,BOOT,mode==1?me:null,!host&&mode==1?load("qrpin"):null,false);
+                Deadline.Registration timer=pairing.abortAtDeadline(deadlines,lastTransport)) {
+                if(host) {
+                    ByteBuffer b=read(boot,1,6);
+                    eq(Probe.size(b,0),mode);
+                    require(same(bytes(b,mode==1?16:0),mode==1?sid:new byte[0]),"invitation mismatch");
+                    nonceJ=bytes(b,32);pinJ=bytes(b,32);end(b);
+                    nonceH=sentNonce;pinH=me.pin;
+                    if(flag("alterPin")) pinH=random(32);
+                    fields(boot,1,2,mode,sid,nonceH,pinH,PAIR);
+                } else {
+                    nonceJ=sentNonce;pinJ=me.pin;
+                    fields(boot,1,1,mode,mode==1?sid:new byte[0],nonceJ,pinJ);
+                    ByteBuffer b=read(boot,2,7);
+                    eq(Probe.size(b,0),mode);byte[] offered=bytes(b,16);
+                    if(mode==1) require(same(sid,offered),"QR sid mismatch");
+                    sid=offered;nonceH=bytes(b,32);pinH=bytes(b,32);eq(Probe.size(b,0),PAIR);end(b);
+                    if(mode==1) require(same(pinH,load("qrpin")),"QR pin mismatch");
+                }
+                c=Probe.encode("org.openmetronome/pair",1,"test",mode,sid,nonceJ,nonceH,pinJ,pinH,PAIR);
+                if(mode==3) pace(boot,host,sid,c);
+                else {
+                    byte[] secret=load("secret");
+                    require(!host||store.getLong("expires",0)>SystemClock.elapsedRealtime(),"expired invitation");
+                    byte[] proof=mac(secret,Probe.encode("qr-proof",c));Arrays.fill(secret,(byte)0);
+                    if(host) {
+                        ByteBuffer b=read(boot,5,4);
+                        require(same(bytes(b,16),sid)&&same(bytes(b,32),proof),"QR proof mismatch");end(b);
+                        require(store.edit().remove("secret").remove("expires").commit(),"invite consume");
+                        fields(boot,1,12,sid);
+                    } else {
+                        fields(boot,1,5,sid,proof);
+                        ByteBuffer b=read(boot,12,3);require(same(bytes(b,16),sid),"invalid QR confirmation");end(b);
+                    }
+                    note("qr_token_verified");
+                }
+                pairing.remainingMs(8000);
+                if(host && !flag("breakBeforeTls")) {
+                    if(pairingSockets!=null) pairingSockets.track(pairListener);
+                    pairListener.setReuseAddress(true);
+                    pairListener.bind(new InetSocketAddress(endpoint("bind"),PAIR),1);
+                    pairListener.setSoTimeout(10000);
+                }
+                if(!host) require(boot.getInputStream().read()==-1,"unexpected bootstrap tail");
+            }
+            if(flag("breakBeforeTls")) return;
+            byte[] peer=(host?pinJ:pinH);
+            byte[] hash=Probe.hash(c);
+            try(Socket tls=socket(host,PAIR,me,peer,true,pairListener);
+                Deadline.Registration timer=pairing.abortAtDeadline(deadlines,lastTransport)) {
+                phase(tls,6,sid,hash,role);
+                if(flag("early")) {fields(tls,1,14,42);return;}
+                int consent=flag("consent")?1:0;
+                fields(tls,1,7,sid,hash,role,consent);
+                ByteBuffer decision=read(tls,7,6);
+                require(same(bytes(decision,16),sid)&&same(bytes(decision,32),hash),"decision context");
+                eq(Probe.size(decision,0),1-role);
+                int answer=Probe.size(decision,0);end(decision);
+                require(consent==1&&answer==1,"one-sided consent");
+                checkpoint("before-prepared");
+                pairing.remainingMs(8000);
+                boolean shortFixture=flag("reviewShortPrepared");
+                require(!shortFixture || flag("lostLast") || flag("dropCommit"),"short expiry only for incomplete fixtures");
+                pairingAuthorization.run();
+                prepared.prepare(Probe.hex(peer),Probe.hex(sid),Probe.hex(hash),role,
+                    shortFixture ? 2500 : PreparedPairing.LIFETIME_MS);
+                note("PREPARED");
+                checkpoint("after-prepared");
+                if(flag("dropCommit")) return;
+                if(flag("lostLast")) {fields(tls,1,8,sid,hash,role);return;}
+                fields(tls,1,8,sid,hash,role);
+                checkpoint("after-send-commit");
+                ByteBuffer commit=read(tls,8,5);
+                require(same(bytes(commit,16),sid)&&same(bytes(commit,32),hash),"commit context");
+                eq(Probe.size(commit,0),1-role);end(commit);
+                checkpoint("before-active");
+                pairing.remainingMs(8000);
+                pairingAuthorization.run();
+                prepared.activate(Probe.hex(sid));
+                note("ACTIVE");
+                checkpoint("after-active");
+            }
+        }
+    }
+
+    void checkpoint(String phase) throws Exception {
+        if (!phase.equals(option("checkpoint",""))) return;
+        android.util.Log.i("S1bCheckpoint",phase);
+        Thread.sleep(24000);
+        throw new IllegalStateException("test did not kill process at checkpoint");
+    }
+
+    void requireActive() {
+        require("ACTIVE".equals(store.getString("state","")),"data gate local inactive");
+    }
+
+    void execute(String command) throws Exception {
+        throw new IllegalArgumentException("unknown action");
+    }
+
+    byte[] load(String key) throws IOException {
+        String v=store.getString(key,null);
+        if(v==null) {
+            try(BufferedReader r=new BufferedReader(new FileReader(new File(getTargetContext().getFilesDir(),key)))){v=r.readLine();}
+        }
+        return Probe.unhex(v);
+    }
+
+    public String runAction() {
+        start=SystemClock.elapsedRealtime();
+        long pssStart=android.os.Debug.getPss();
+        try (ProbeOwner owner=ProbeOwner.acquire(getTargetContext())) {
+            try {
+                store=getTargetContext().getSharedPreferences("sync-network-test-pairing",0);
+                prepared=new PreparedPairing(store,this::bootCount,SystemClock::elapsedRealtime,expiry);
+                if(prepared.recover()) note("expired_prepared_removed");
+                budget=new AttemptBudget(new AttemptBudget.Store() {
+                    public AttemptBudget.State read() {
+                        return new AttemptBudget.State(store.getLong("budgetBoot",-1),store.getLong("budgetFrom",0),
+                            store.getInt("budgetUsed",0),store.getInt("windowAttempts",0));
+                    }
+                    public boolean commit(AttemptBudget.State state) {
+                        return store.edit().putLong("budgetBoot",state.boot).putLong("budgetFrom",state.start)
+                            .putInt("budgetUsed",state.global).putInt("windowAttempts",state.invite).commit();
+                    }
+                });
+                SharedPreferences safety=getTargetContext().getSharedPreferences("sync-network-test-fence",0);
+                safetyStore=new DurableFence.Store() {
+                    public DurableFence.State read() {
+                        try {return DurableFence.State.valueOf(safety.getString("state","STOPPED"));}
+                        catch(RuntimeException failure) {return DurableFence.State.UNREADABLE;}
+                    }
+                    public boolean commit(DurableFence.State state) {
+                        if (state==DurableFence.State.DISABLED && flag("failDisable")) return false;
+                        return safety.edit().putString("state",state.name()).commit();
+                    }
+                };
+                String cmd=option("syncNetworkAction","");
+                execute(cmd);
+                note("result=PASS");
+            } finally {
+                deadlines.shutdownNow();
+                expiry.shutdownNow();
+                require(deadlines.awaitTermination(5,java.util.concurrent.TimeUnit.SECONDS) &&
+                    expiry.awaitTermination(5,java.util.concurrent.TimeUnit.SECONDS),"probe timer did not stop");
+            }
+        } catch(Exception e) {
+            note("result=REJECTED class="+e.getClass().getSimpleName()+" reason="+safe(e));
+        }
+        evidence.append("duration_ms=").append(SystemClock.elapsedRealtime()-start).append('\n');
+        note("pss_start_kib="+pssStart+" pss_end_kib="+android.os.Debug.getPss());
+        return evidence.toString();
+    }
+    static String safe(Exception e) {
+        if(e instanceof SSLHandshakeException) return e.getMessage()+" cause="+(e.getCause()==null?"none":e.getCause())+" stack="+Arrays.toString(e.getStackTrace());
+        if(e instanceof IOException||e instanceof CryptoException||e instanceof GeneralSecurityException) return "transport-or-cryptographic-rejection";
+        return e.getMessage();
+    }
+}

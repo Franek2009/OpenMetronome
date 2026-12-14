@@ -126,6 +126,10 @@ dependencies {
     debugImplementation(libs.androidx.compose.ui.tooling)
     debugImplementation(libs.androidx.compose.ui.test.manifest)
 
+    if (experimentalSync.get()) {
+        add("androidTestSyncDevImplementation", "org.bouncycastle:bcprov-jdk18on:1.87")
+    }
+
     testImplementation(libs.junit)
     androidTestImplementation(platform(libs.androidx.compose.bom))
     androidTestImplementation(libs.androidx.compose.ui.test.junit4)
