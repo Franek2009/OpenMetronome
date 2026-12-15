@@ -5,6 +5,8 @@ Zakres dotyczy wyłącznie izolowanych emulatorów API 35 i 36. Aplikacja zawier
 mTLS i replikację. Instrumentacja operuje na elementach ekranu. Do projektu
 produkcyjnego nie dodano uprawnień, zależności ani podłączenia danych.
 
+[Ponowny odbiór funkcjonalny](SCREEN-REVIEW.md)
+
 ## Granice zaufania
 
 - Uruchomienie wymaga prywatnej przestrzeni sieciowej hosta z samym lo, osobnego ADB
@@ -16,15 +18,15 @@ produkcyjnego nie dodano uprawnień, zależności ani podłączenia danych.
 - Kod jest sześciocyfrowy. Alternatywny QR zawiera prefiks OMDEV1 i Base64URL
   z 16 bajtami sid, 32 bajtami skrótu SPKI gospodarza i 32 bajtami losowego sekretu.
   ZXing Core 3.5.3 (Apache 2.0) koduje i odczytuje obraz tylko w wariancie eksperymentalnym.
-  W testach dwa prywatne FIFO zastępują optyczny kanał odczytu. Nie ma obsługi aparatu.
+  W testach dwa prywatne FIFO zastępują optyczny kanał odczytu. Aktualny wariant zawiera dodatkowo skaner z podglądem.
   Ekran jest chroniony przez FLAG_SECURE. Oba urządzenia potwierdzają skrót kontekstu.
 - Operacje danych używają pary pinów, bieżącej zgody i nowego mTLS. Każdy kierunek
   zatwierdza własny FINISH w Room. Zerwanie pomiędzy kierunkami może pozostawić
   pierwszy z nich zatwierdzony. Nie ma rozproszonej transakcji dwóch urządzeń.
 - Jeden lokalny plik screen-library.sqlite na instalację, niezależny od sid.
   Dla tej próby grant obejmuje 50 z góry określonych syntetycznych UUID.
-  Obie strony mają rozłączne pule nowych identyfikatorów. Ograniczony ekran
-  bada jeden bieżący grant, bez zarządzania listą urządzeń.
+  Obie strony mają rozłączne pule nowych identyfikatorów. Ekran pamięta wiele urządzeń i
+  wykorzystuje jeden wybrany grant jednocześnie.
 - Zatwierdzenie transferu sprawdzamy na podstawie liczby rewizji z BEGIN,
   zatwierdzonych pokwitowań oraz ponownego odczytu lokalnej biblioteki.
   Liczba rewizji w przyroście nie jest miarą całkowitej pracy SQLite.
@@ -55,7 +57,7 @@ W trybie forget oba ekrany potwierdzają odłączenie. Nie usuwaj danych aplikac
   LAN API 37, zmiana dwóch działających sieci i wymuszone wznowienie
   TLS 1.2 na Conscrypt. Nie zastępuj tych prób testem syntetycznym.
 
-## Wyniki stanowiska 35 ↔ 36
+## Pierwszy audyt b6c2b64. Wyniki stanowiska 35 ↔ 36
 
 Oba emulatory miały Wi-Fi netsim oraz osobny ADB w przestrzeni z samym lo.
 Na API 36 potwierdzono override RESTRICT_LOCAL_NETWORK dla eksperymentalnego pakietu.

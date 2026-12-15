@@ -42,7 +42,7 @@ class SyncContentionTest {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
     private val context = instrumentation.targetContext
     private val arguments = InstrumentationRegistry.getArguments()
-    private data class Gap(val at: Long, val ms: Long)
+    internal data class Gap(val at: Long, val ms: Long)
     private data class Mark(val time: Long, val kind: TraceControlKind, val session: Long, val finished: Boolean)
     private fun time() = SystemClock.elapsedRealtimeNanos() / 1_000_000
 
@@ -287,7 +287,7 @@ class SyncContentionTest {
         return result
     }
 
-    private class TimedMemorySink(private val gaps: ConcurrentLinkedQueue<Gap>) : PcmSink {
+    internal class TimedMemorySink(private val gaps: ConcurrentLinkedQueue<Gap>) : PcmSink {
         override val sampleRate = 48_000
         override val blockFrames = 480
         override val bufferFrames = 960

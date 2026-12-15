@@ -110,6 +110,16 @@ public class Runner {
             "fixture endpoint outside the qualified IPv4 addresses");
         return InetAddress.getByName(literal);
     }
+    android.net.Network selectedNetwork;
+    private void checkInterface(InetAddress bound) throws Exception {
+        require(selectedNetwork != null, "missing network");
+        android.net.ConnectivityManager cm = targetContext.getSystemService(android.net.ConnectivityManager.class);
+        android.net.LinkProperties lp = cm.getLinkProperties(selectedNetwork);
+        NetworkInterface nic = NetworkInterface.getByInetAddress(bound);
+        require(selectedNetwork.equals(cm.getActiveNetwork()) && lp != null && nic != null &&
+            nic.getName().equals(lp.getInterfaceName()) && bound.equals(endpoint("bind")) &&
+            lp.getLinkAddresses().stream().anyMatch(a -> bound.equals(a.getAddress())), "network binding changed");
+    }
     void onListening(int port) throws Exception {}
     void configure(SSLSocket s,boolean host,boolean mutual) {
         s.setUseClientMode(!host);
@@ -130,6 +140,7 @@ public class Runner {
 
     Socket socket(boolean host,int port,Identity identity,byte[] pin,boolean mutual,ServerSocket pairListener,
                   ConnectionScope scope) throws Exception {
+        require(selectedNetwork != null, "missing network");
         if(scope!=null) scope.requireOpen();
         SSLContext ssl=null;Pins trust=null;
         if(identity!=null) {
@@ -151,6 +162,7 @@ public class Runner {
                     if(scope!=null) scope.track(listener);
                     listener.setReuseAddress(true);
                     listener.bind(new InetSocketAddress(endpoint("bind"),port),1);
+                    checkInterface(listener.getInetAddress());
                     if (port==BOOT || port==SYNC) onListening(port);
                     listener.setSoTimeout(stage.remainingMs(90000));
                     if(port==BOOT || port==SYNC) android.util.Log.i("S1bGate","listen "+port);
@@ -164,7 +176,12 @@ public class Runner {
             while(true) {
                 plain=new Socket();
                 if(scope!=null) scope.track(plain);
-                try {plain.connect(address,stage.remainingMs(600));break;}
+                try {
+                    selectedNetwork.bindSocket(plain);
+                    plain.bind(new InetSocketAddress(endpoint("bind"),0));
+                    plain.connect(address,stage.remainingMs(600));
+                    break;
+                }
                 catch(ConnectException e) {
                     plain.close();
                     if(scope!=null) scope.forget(plain);
@@ -173,6 +190,7 @@ public class Runner {
             }
         }
         try {
+            checkInterface(plain.getLocalAddress());
             lastTransport=plain;
             plain.setSoTimeout(8000);
             if(identity==null) return plain;
@@ -307,6 +325,7 @@ public class Runner {
                     if(pairingSockets!=null) pairingSockets.track(pairListener);
                     pairListener.setReuseAddress(true);
                     pairListener.bind(new InetSocketAddress(endpoint("bind"),PAIR),1);
+                    checkInterface(pairListener.getInetAddress());
                     pairListener.setSoTimeout(10000);
                 }
                 if(!host) require(boot.getInputStream().read()==-1,"unexpected bootstrap tail");

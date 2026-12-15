@@ -1,6 +1,10 @@
 package s1a
 
 import android.app.AlertDialog
+import org.openmetronome.data.ConfigCodec
+import android.net.Network
+import org.openmetronome.sync.isolated.PresetProjection
+import org.openmetronome.sync.isolated.PresetValue
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.net.ConnectivityManager
@@ -17,10 +21,23 @@ import java.io.File
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
+internal data class LibraryRow(val record: String, val state: PresetProjection, val variants: List<PresetValue>)
+
 /** Private lab only. No deep links, saved invitations, automatic pairing or background discovery. */
 class NetworkScreen : GateWindow() {
     private val local = if (Build.VERSION.SDK_INT == 35) "10.0.2.16" else "10.0.2.17"
     private val remote = if (Build.VERSION.SDK_INT == 35) "10.0.2.17" else "10.0.2.16"
+    companion object {
+        // Serializes administrative intents even when an Activity has already paused.
+        private val worker = java.util.concurrent.Executors.newSingleThreadExecutor()
+    }
+    @Volatile internal var currentNetwork: Network? = null
+    @Volatile internal var beforeAck: (() -> Unit)? = null
+    @Volatile internal var controlPending: String? = null
+    private var sequence = 0
+    private val devices by lazy { panel() }
+    private val rows by lazy { panel() }
+    private fun panel() = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
     private val status by lazy { TextView(this) }
     private val library by lazy { TextView(this) }
     private val peer by lazy { EditText(this) }
@@ -51,6 +68,7 @@ class NetworkScreen : GateWindow() {
         }
         column.addView(TextView(this).apply { text = "Synchronizacja DEV · tylko presety syntetyczne"; textSize = 21f })
         column.addView(status)
+        column.addView(devices)
         column.addView(qr)
         column.addView(peer.apply { hint = "Adres drugiego emulatora"; isSaveEnabled = false })
         column.addView(code.apply {
@@ -67,22 +85,72 @@ class NetworkScreen : GateWindow() {
         }
         action("Połącz kodem") { start("pairReplica") }
         action("Pokaż QR") { start("pairReplica", true, true) }
-        action("Połącz przez QR") { start("pairReplica", false, true) }
+        action("Połącz przez QR") {
+            if (incoming != null) start("pairReplica", false, true)
+            else if (checkSelfPermission(android.Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED)
+                requestPermissions(arrayOf(android.Manifest.permission.CAMERA), 45)
+            else scan()
+        }
         action("Przyjmij synchronizację") { start("transferReplica", true) }
         action("Synchronizuj") { start("transferReplica") }
         action("Dodaj preset testowy") { start("add") }
         action("Odśwież bibliotekę") { start("library") }
-        column.addView(Button(this).apply {
-            text = "Zatrzymaj"
-            setOnClickListener { signal("disable") }
-        })
-        action("Cofnij zaufanie") {
-            prompt = AlertDialog.Builder(this).setTitle("Odłączyć urządzenie?")
+        fun control(label: String, command: () -> Unit) {
+            column.addView(Button(this).apply { text = label; setOnClickListener { command() } })
+        }
+        control("Anuluj transfer") { signal("cancel") }
+        control("Wyłącz synchronizację") { control("disable") }
+        action("Włącz synchronizację") { start("enable") }
+        control("Cofnij zaufanie") {
+            prompt = AlertDialog.Builder(this).setTitle("Odłączyć wybrane urządzenie?")
                 .setMessage("Biblioteka zostanie zachowana. Kolejne połączenie wymaga nowego parowania.")
-                .setPositiveButton("Odłącz") { _, _ -> start("forget") }
+                .setPositiveButton("Odłącz") { _, _ -> control("forget") }
                 .setNegativeButton("Anuluj", null).show()
         }
         column.addView(library)
+        column.addView(rows)
+        val prefs = getSharedPreferences("screen-v1-pairing", 0)
+        val book = GrantBook(prefs)
+        devices(book.peers(), book.selected())
+    }
+
+    private fun control(command: String) {
+        if (controlPending != null) return
+        controlPending = command
+        signal(command)
+        start(command)
+    }
+
+    override fun onRequestPermissionsResult(request: Int, permissions: Array<out String>, results: IntArray) {
+        super.onRequestPermissionsResult(request, permissions, results)
+        if (request == 45 && results.firstOrNull() == PackageManager.PERMISSION_GRANTED)
+            status.post { if (foreground) scan() }
+    }
+
+    @Volatile internal var previewSeen = false
+
+    private fun scan() {
+        if (peer.text.toString() != remote) return unavailable()
+        prompt = ScanDialog.open(this, { previewSeen = true }) { image ->
+            if (foreground && !running) {
+                acceptScan(image)
+                start("pairReplica", false, true)
+            }
+        }
+    }
+
+    internal fun devices(pins: List<String>, selected: String?) = runOnUiThread {
+        devices.removeAllViews()
+        pins.forEach { pin ->
+            devices.addView(Button(this).apply {
+                text = (if (pin == selected) "✓ " else "") + "Urządzenie " + pin.take(16)
+                setOnClickListener { start("select", fields = bundle("device" to pin)) }
+            })
+        }
+    }
+
+    private fun bundle(vararg fields: Pair<String, String>) = Bundle().apply {
+        fields.forEach { (key, value) -> putString(key, value) }
     }
 
     override fun onResume() {
@@ -107,6 +175,7 @@ class NetworkScreen : GateWindow() {
         abort?.invoke(reason)
     }
 
+    internal fun activeForTest() = foreground && !cancelled
     internal fun requireForeground() = check(foreground && !cancelled)
     internal fun attach(callback: (String) -> Unit) { abort = callback }
     internal fun detach() { abort = null }
@@ -115,12 +184,16 @@ class NetworkScreen : GateWindow() {
         check(Build.HARDWARE == "ranchu" && Build.VERSION.SDK_INT in 35..36)
         check(Build.VERSION.SDK_INT == 35 ||
             checkSelfPermission("android.permission.NEARBY_WIFI_DEVICES") == PackageManager.PERMISSION_GRANTED)
+        val prefs = getSharedPreferences("screen-v1-pairing", 0)
+        check(!prefs.getBoolean("disabled", false))
+        check(getSharedPreferences("screen-v1-fence", 0).getString("state", "STOPPED") == "STOPPED")
         val boot = Settings.Global.getInt(contentResolver, Settings.Global.BOOT_COUNT)
         check(File(noBackupFilesDir, "lab-boot").readText().trim() == boot.toString())
         val cm = getSystemService(ConnectivityManager::class.java)
         val wifi = checkNotNull(cm.activeNetwork)
         check(cm.getNetworkCapabilities(wifi)?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true)
         check(cm.getLinkProperties(wifi)?.linkAddresses?.any { it.address.hostAddress == local } == true)
+        currentNetwork = wifi
         return LocalDiscovery(getSystemService(NsdManager::class.java), wifi)
     }
 
@@ -189,12 +262,62 @@ class NetworkScreen : GateWindow() {
         counts = " · wysłano $sent · odebrano $received"
     }
 
-    internal fun showLibrary(size: Int, names: List<String>) = runOnUiThread {
-        library.text = "Presety: ${names.size} · rewizje: $size\n" + names.joinToString("\n")
+    internal fun showLibrary(size: Int, records: List<LibraryRow>) = runOnUiThread {
+        rows.removeAllViews()
+        val visible = records.filter { it.state.status == "visible" }
+        library.text = "Presety: ${visible.size} · rewizje: $size\n" +
+            visible.joinToString("\n") { it.variants.single().name }
+        records.forEach { row ->
+            val key = row.record.takeLast(4)
+            val state = row.state.status
+            val args = bundle("record" to row.record, "expected" to row.state.revision)
+            fun button(label: String, click: () -> Unit) {
+                rows.addView(Button(this).apply {
+                    text = label
+                    setOnClickListener { if (!running) click() }
+                })
+            }
+            if (state == "visible") {
+                val name = row.variants.single().name
+                button("Edytuj $name") {
+                    val input = EditText(this).apply { setText(name); isSingleLine = true; hint = "Nazwa" }
+                    val tempo = EditText(this).apply {
+                        hint = "BPM"
+                        inputType = InputType.TYPE_CLASS_NUMBER
+                        setText(ConfigCodec.decode(row.variants.single().config).tempo.bpm.toString())
+                    }
+                    prompt = AlertDialog.Builder(this).setTitle("Edytuj preset").setView(panel().apply { addView(input); addView(tempo) })
+                        .setNegativeButton("Anuluj", null)
+                        .setPositiveButton("Zapisz") { _, _ ->
+                            args.putString("name", input.text.toString())
+                            args.putString("tempo", tempo.text.toString())
+                            start("edit", fields = args)
+                        }.show()
+                }
+            } else if (state.endsWith("-conflict")) {
+                rows.addView(TextView(this).apply { text = "Konflikt $key" })
+                row.variants.forEachIndexed { index, value ->
+                    val prefix = if (state == "deletion-conflict") "Przywróć" else "Wybierz"
+                    button("$prefix ${value.name} · ${ConfigCodec.decode(value.config).tempo.bpm} BPM") {
+                        args.putString("choice", index.toString())
+                        start("resolve", fields = args)
+                    }
+                }
+            } else {
+                rows.addView(TextView(this).apply { text = if (state == "deleted") "Usunięto $key" else "Oczekuje $key" })
+                return@forEach
+            }
+            button("Usuń $key") {
+                prompt = AlertDialog.Builder(this).setTitle("Usunąć preset $key?")
+                    .setNegativeButton("Anuluj", null)
+                    .setPositiveButton("Usuń") { _, _ -> start("delete", fields = args) }.show()
+            }
+        }
     }
 
-    private fun start(command: String, host: Boolean = false, optical: Boolean = false) {
-        if (!foreground || running) return
+    private fun start(command: String, host: Boolean = false, optical: Boolean = false, fields: Bundle = Bundle()) {
+        val admin = command == "forget" || command == "disable"
+        if ((!foreground || running) && !admin) return
         val network = command.endsWith("Replica")
         if (network && !host && peer.text.toString() != remote) return unavailable()
         if (command == "pairReplica" && !optical && !code.text.matches(Regex("[0-9]{6}"))) {
@@ -207,14 +330,15 @@ class NetworkScreen : GateWindow() {
         }
         discovery?.stop()
         discovery = if (network) runCatching { lab() }.getOrNull() ?: return unavailable() else null
-        cancelled = false
+        if (!admin) cancelled = false
+        val operation = ++sequence
         running = true
         counts = ""
         status.text = "Przetwarzanie…"
         actions.forEach { it.isEnabled = false }
         peer.isEnabled = false
         code.isEnabled = false
-        val args = Bundle().apply {
+        val args = Bundle(fields).apply {
             putString("namespace", "screen-v1-")
             putString("syncNetworkAction", command)
             putString("host", if (host) "yes" else "no")
@@ -223,10 +347,12 @@ class NetworkScreen : GateWindow() {
             putString("remote", remote)
             putString("code", code.text.toString())
         }
-        Thread({
+        worker.execute {
             val result = ReplicationRunner(applicationContext, args, this).runAction()
             args.clear()
+            if (admin) controlPending = null
             runOnUiThread {
+                if (operation != sequence) return@runOnUiThread
                 discovery?.stop()
                 discovery = null
                 prompt?.dismiss()
@@ -236,9 +362,13 @@ class NetworkScreen : GateWindow() {
                 peer.isEnabled = true
                 running = false
                 actions.forEach { it.isEnabled = true }
-                status.text = if ("result=PASS" in result) "Gotowe$counts" else
-                    "Operacja odrzucona. Przy blokadzie po przerwaniu cofnij zaufanie i sparuj ponownie."
+                status.text = when {
+                    "result=PASS" in result -> "Gotowe$counts"
+                    admin -> "Nie potwierdzono trwałego zapisu decyzji"
+                    cancelled -> "Transfer anulowany"
+                    else -> "Operacja odrzucona. Sprawdź dostęp lub ponów synchronizację."
+                }
             }
-        }, "sync-dev-operation").start()
+        }
     }
 }

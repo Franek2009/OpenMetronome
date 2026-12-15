@@ -35,6 +35,21 @@ run() {
 }
 for mode in "$@"; do
     echo "$mode"
+    if [[ $mode == revoked ]]; then
+        run 5682 revoked
+        continue
+    fi
+    if [[ $mode == camera ]]; then
+        for port in 5680 5682; do device "$port" shell pm grant "$pkg" android.permission.CAMERA; done
+    fi
+    if [[ $mode == offline ]]; then
+        # The lab guard and both AVD names were checked before the first ADB mutation.
+        since=$(device 5682 shell date "+%m-%d\ %H:%M:%S.000" | tr -d "\r")
+        (
+            timeout 65 adb -s emulator-5682 logcat -T "$since" -m 1 -e network_cut_ready -s ScreenFlow:I > "$out/cut.txt" || true
+            grep -q network_cut_ready "$out/cut.txt" && device 5682 shell svc wifi disable
+        ) & cutter=$!
+    fi
     run 5680 "$mode" & left=$!
     run 5682 "$mode" & right=$!
     if [[ $mode == qr || $mode == number ]]; then
@@ -44,5 +59,17 @@ for mode in "$@"; do
     result=0
     wait "$left" || result=1
     wait "$right" || result=1
+    if [[ $mode == offline ]]; then
+        wait "$cutter" || result=1
+        device 5682 shell ip -4 -o a show dev wlan0 > "$out/offline.txt"
+        [[ ! -s "$out/offline.txt" ]] || result=1
+        device 5682 shell svc wifi enable
+        device 5682 shell cmd wifi connect-network AndroidWifi open
+    fi
     [[ $result == 0 ]]
+    if [[ $mode == reconcile || $mode == conflict || $mode == resolve || $mode == tomb ]]; then
+        for port in 5680 5682; do
+            device "$port" exec-out run-as "$pkg" cat "cache/$mode.png" > "$out/$mode-$port.png"
+        done
+    fi
 done
