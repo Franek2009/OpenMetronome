@@ -31,6 +31,7 @@ class SyncExperimentActivity : ComponentActivity() {
                     Column(Modifier.fillMaxSize().systemBarsPadding().verticalScroll(rememberScrollState()).padding(20.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         Text("Próba replikacji", style = MaterialTheme.typography.headlineSmall)
+                        Button(onClick = { startActivity(android.content.Intent(this@SyncExperimentActivity, s1a.NetworkScreen::class.java)) }) { Text("Synchronizacja LAN") }
                         listOf(25, 100, 250).forEach { size ->
                             Button(enabled = !state.running, onClick = { model.start(size) }) { Text("$size presetów syntetycznych") }
                         }

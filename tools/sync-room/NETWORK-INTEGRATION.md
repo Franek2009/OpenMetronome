@@ -1,4 +1,6 @@
 # Izolowana integracja sieciowa syncDevDebug
+> Raport historyczny dla #72 (526888c). Aktualny zakres i położenie kodu opisuje [odbiór ekranu DEV](SCREEN-LAB.md).
+
 
 Punkt wyjścia to silnik Kotlin/Room z PR #71 (`43f9fe6`) oraz kwalifikacja
 transportu S1b z PR #67 (`3f502f2`). Te PR-y pozostają niezależnymi draftami.

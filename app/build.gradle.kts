@@ -127,7 +127,8 @@ dependencies {
     debugImplementation(libs.androidx.compose.ui.test.manifest)
 
     if (experimentalSync.get()) {
-        add("androidTestSyncDevImplementation", "org.bouncycastle:bcprov-jdk18on:1.87")
+        add("syncDevImplementation", "org.bouncycastle:bcprov-jdk18on:1.87")
+        add("syncDevImplementation", "com.google.zxing:core:3.5.3")
     }
 
     testImplementation(libs.junit)

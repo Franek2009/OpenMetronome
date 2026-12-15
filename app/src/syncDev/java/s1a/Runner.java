@@ -110,6 +110,17 @@ public class Runner {
             "fixture endpoint outside the qualified IPv4 addresses");
         return InetAddress.getByName(literal);
     }
+    android.net.Network selectedNetwork;
+    private void checkInterface(InetAddress bound) throws Exception {
+        require(selectedNetwork != null, "missing network");
+        android.net.ConnectivityManager cm = targetContext.getSystemService(android.net.ConnectivityManager.class);
+        android.net.LinkProperties lp = cm.getLinkProperties(selectedNetwork);
+        NetworkInterface nic = NetworkInterface.getByInetAddress(bound);
+        require(selectedNetwork.equals(cm.getActiveNetwork()) && lp != null && nic != null &&
+            nic.getName().equals(lp.getInterfaceName()) && bound.equals(endpoint("bind")) &&
+            lp.getLinkAddresses().stream().anyMatch(a -> bound.equals(a.getAddress())), "network binding changed");
+    }
+    void onListening(int port) throws Exception {}
     void configure(SSLSocket s,boolean host,boolean mutual) {
         s.setUseClientMode(!host);
         if(host) s.setNeedClientAuth(mutual);
@@ -129,6 +140,7 @@ public class Runner {
 
     Socket socket(boolean host,int port,Identity identity,byte[] pin,boolean mutual,ServerSocket pairListener,
                   ConnectionScope scope) throws Exception {
+        require(selectedNetwork != null, "missing network");
         if(scope!=null) scope.requireOpen();
         SSLContext ssl=null;Pins trust=null;
         if(identity!=null) {
@@ -137,7 +149,7 @@ public class Runner {
             ssl.init(new KeyManager[]{identity},new TrustManager[]{trust},RNG);
         }
         Deadline stage = new Deadline(SystemClock::elapsedRealtime,
-            pairing == null ? 8000 : pairing.remainingMs(8000));
+            host && (port==BOOT || port==SYNC) ? (port==BOOT ? 90000 : 30000) : 8000);
         Socket plain;
         if(host) {
             if(pairListener!=null) {
@@ -150,9 +162,12 @@ public class Runner {
                     if(scope!=null) scope.track(listener);
                     listener.setReuseAddress(true);
                     listener.bind(new InetSocketAddress(endpoint("bind"),port),1);
-                    listener.setSoTimeout(stage.remainingMs(8000));
+                    checkInterface(listener.getInetAddress());
+                    if (port==BOOT || port==SYNC) onListening(port);
+                    listener.setSoTimeout(stage.remainingMs(90000));
                     if(port==BOOT || port==SYNC) android.util.Log.i("S1bGate","listen "+port);
                     plain=listener.accept();
+                    stage = new Deadline(SystemClock::elapsedRealtime,8000);
                     if(scope!=null) scope.track(plain);
                 }
             }
@@ -161,7 +176,12 @@ public class Runner {
             while(true) {
                 plain=new Socket();
                 if(scope!=null) scope.track(plain);
-                try {plain.connect(address,stage.remainingMs(600));break;}
+                try {
+                    selectedNetwork.bindSocket(plain);
+                    plain.bind(new InetSocketAddress(endpoint("bind"),0));
+                    plain.connect(address,stage.remainingMs(600));
+                    break;
+                }
                 catch(ConnectException e) {
                     plain.close();
                     if(scope!=null) scope.forget(plain);
@@ -170,6 +190,7 @@ public class Runner {
             }
         }
         try {
+            checkInterface(plain.getLocalAddress());
             lastTransport=plain;
             plain.setSoTimeout(8000);
             if(identity==null) return plain;
@@ -243,6 +264,10 @@ public class Runner {
         require(same(bytes(b,16),sid)&&same(bytes(b,32),hash),"binding mismatch");
         eq(Probe.size(b,0),1-role);end(b);
     }
+    byte[] invitation;
+    long invitationExpiry;
+    boolean approve(byte[] hash) { return flag("consent"); }
+
     void pair(boolean host,Identity me,int mode) throws Exception {
         pairingAuthorization.run();
         pairing=new Deadline(SystemClock::elapsedRealtime,120000);
@@ -282,12 +307,12 @@ public class Runner {
                 if(mode==3) pace(boot,host,sid,c);
                 else {
                     byte[] secret=load("secret");
-                    require(!host||store.getLong("expires",0)>SystemClock.elapsedRealtime(),"expired invitation");
+                    require(!host||invitationExpiry>SystemClock.elapsedRealtime(),"expired invitation");
                     byte[] proof=mac(secret,Probe.encode("qr-proof",c));Arrays.fill(secret,(byte)0);
                     if(host) {
                         ByteBuffer b=read(boot,5,4);
                         require(same(bytes(b,16),sid)&&same(bytes(b,32),proof),"QR proof mismatch");end(b);
-                        require(store.edit().remove("secret").remove("expires").commit(),"invite consume");
+                        Arrays.fill(invitation,(byte)0);
                         fields(boot,1,12,sid);
                     } else {
                         fields(boot,1,5,sid,proof);
@@ -300,6 +325,7 @@ public class Runner {
                     if(pairingSockets!=null) pairingSockets.track(pairListener);
                     pairListener.setReuseAddress(true);
                     pairListener.bind(new InetSocketAddress(endpoint("bind"),PAIR),1);
+                    checkInterface(pairListener.getInetAddress());
                     pairListener.setSoTimeout(10000);
                 }
                 if(!host) require(boot.getInputStream().read()==-1,"unexpected bootstrap tail");
@@ -311,7 +337,9 @@ public class Runner {
                 Deadline.Registration timer=pairing.abortAtDeadline(deadlines,lastTransport)) {
                 phase(tls,6,sid,hash,role);
                 if(flag("early")) {fields(tls,1,14,42);return;}
-                int consent=flag("consent")?1:0;
+                tls.setSoTimeout(pairing.remainingMs(30000));
+                int consent=approve(hash)?1:0;
+                pairingAuthorization.run();
                 fields(tls,1,7,sid,hash,role,consent);
                 ByteBuffer decision=read(tls,7,6);
                 require(same(bytes(decision,16),sid)&&same(bytes(decision,32),hash),"decision context");
@@ -360,10 +388,11 @@ public class Runner {
     }
 
     byte[] load(String key) throws IOException {
+        if ("invite".equals(key)) return Arrays.copyOfRange(invitation,0,16);
+        if ("qrpin".equals(key)) return Arrays.copyOfRange(invitation,16,48);
+        if ("secret".equals(key)) return Arrays.copyOfRange(invitation,48,80);
         String v=store.getString(key,null);
-        if(v==null) {
-            try(BufferedReader r=new BufferedReader(new FileReader(new File(getTargetContext().getFilesDir(),key)))){v=r.readLine();}
-        }
+        if(v==null) throw new IOException("Missing grant");
         return Probe.unhex(v);
     }
 
@@ -372,7 +401,7 @@ public class Runner {
         long pssStart=android.os.Debug.getPss();
         try (ProbeOwner owner=ProbeOwner.acquire(getTargetContext())) {
             try {
-                store=getTargetContext().getSharedPreferences("sync-network-test-pairing",0);
+                store=getTargetContext().getSharedPreferences(option("namespace","sync-network-test-")+"pairing",0);
                 prepared=new PreparedPairing(store,this::bootCount,SystemClock::elapsedRealtime,expiry);
                 if(prepared.recover()) note("expired_prepared_removed");
                 budget=new AttemptBudget(new AttemptBudget.Store() {
@@ -385,7 +414,7 @@ public class Runner {
                             .putInt("budgetUsed",state.global).putInt("windowAttempts",state.invite).commit();
                     }
                 });
-                SharedPreferences safety=getTargetContext().getSharedPreferences("sync-network-test-fence",0);
+                SharedPreferences safety=getTargetContext().getSharedPreferences(option("namespace","sync-network-test-")+"fence",0);
                 safetyStore=new DurableFence.Store() {
                     public DurableFence.State read() {
                         try {return DurableFence.State.valueOf(safety.getString("state","STOPPED"));}

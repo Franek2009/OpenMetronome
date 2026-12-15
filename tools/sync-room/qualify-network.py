@@ -52,7 +52,7 @@ class Lab:
     def instrument(self, port, log, action, **opts):
         config = {"class": "s1a.ReplicationNetworkTest", "syncNetworkAction": action,
                   "allowAudio": "false", "allowHaptics": "false",
-                  "host": "yes" if port == HOST else "no", "bind": "10.0.2.16", "remote": "10.0.2.16", **opts}
+                  "host": "yes" if port == HOST else "no", "bind": "10.0.2.16" if port == HOST else "10.0.2.17", "remote": "10.0.2.16", **opts}
         extras = [part for key, value in config.items() for part in ("-e", key, value)]
         # Never reproduce the instrumentation command in failures because it may contain a PAKE code.
         try:
