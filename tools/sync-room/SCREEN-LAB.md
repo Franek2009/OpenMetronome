@@ -1,6 +1,7 @@
 # Synchronizacja w syncDevDebug
 
-Zakres dotyczy wyłącznie izolowanych emulatorów API 35 i 36. Aplikacja zawiera ekran
+Poniższa procedura dotyczy izolowanych emulatorów API 35 i 36.
+[Osobny plan prób fizycznych](FIELD-READINESS.md) wymaga osobnej zgody. Aplikacja zawiera ekran
 „Synchronizacja LAN” dostępny z aktywności eksperymentu, kod DNS-SD, J-PAKE, QR,
 mTLS i replikację. Instrumentacja operuje na elementach ekranu. Do projektu
 produkcyjnego nie dodano uprawnień, zależności ani podłączenia danych.
@@ -10,8 +11,8 @@ produkcyjnego nie dodano uprawnień, zależności ani podłączenia danych.
 ## Granice zaufania
 
 - Uruchomienie wymaga prywatnej przestrzeni sieciowej hosta z samym lo, osobnego ADB
-  i dwóch świeżych AVD. Skrypt zapisuje opt-in w no_backup/lab-boot na jeden rozruch.
-  Sama kontrola w Androidzie (ranchu, SDK, Wi-Fi, adres i opt-in) nie dowodzi izolacji hosta.
+  i dwóch świeżych AVD. Instrumentacja włącza zgodę na ekranie na jeden rozruch.
+  Kontrola Wi-Fi i podsieci nie dowodzi izolacji hosta.
 - Adresy stanowiska to 10.0.2.16 i 10.0.2.17. Odkrycie usługi jedynie wypełnia
   adres. Można go wpisać ręcznie. Porty, profil kryptograficzny i rozmiary ramek
   pozostają ograniczone. Każda sesja wymaga jawnego uruchomienia po obu stronach.
@@ -25,7 +26,7 @@ produkcyjnego nie dodano uprawnień, zależności ani podłączenia danych.
   pierwszy z nich zatwierdzony. Nie ma rozproszonej transakcji dwóch urządzeń.
 - Jeden lokalny plik screen-library.sqlite na instalację, niezależny od sid.
   Dla tej próby grant obejmuje 50 z góry określonych syntetycznych UUID.
-  Obie strony mają rozłączne pule nowych identyfikatorów. Ekran pamięta wiele urządzeń i
+  Na stanowisku API 35/36 obie strony mają rozłączne pule nowych identyfikatorów. Ekran pamięta wiele urządzeń i
   wykorzystuje jeden wybrany grant jednocześnie.
 - Zatwierdzenie transferu sprawdzamy na podstawie liczby rewizji z BEGIN,
   zatwierdzonych pokwitowań oraz ponownego odczytu lokalnej biblioteki.
