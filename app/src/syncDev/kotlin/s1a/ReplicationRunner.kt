@@ -59,21 +59,28 @@ internal class ReplicationRunner(context: Context, args: Bundle, private val scr
         val id = Identity(if (screen == null) "s1b-dev-replication" else "screen-v1", false)
         if (screen != null) {
             val book = GrantBook(store)
+            val journal = PendingDecision(targetContext.noBackupFilesDir)
+            if (command in setOf("disable", "forget", "recover")) {
+                journal.replay { action, pin ->
+                    if (action == "forget") {
+                        check(safetyStore.commit(DurableFence.State.REVOKED))
+                        book.revoke(checkNotNull(pin))
+                        check(safetyStore.commit(if (store.getBoolean("disabled", false))
+                            DurableFence.State.DISABLED else DurableFence.State.STOPPED))
+                    } else {
+                        check(store.edit().putBoolean("disabled", true).remove("enabledBoot").commit())
+                        if (safetyStore.read() in setOf(DurableFence.State.STOPPED, DurableFence.State.DISABLED))
+                            check(safetyStore.commit(DurableFence.State.DISABLED))
+                    }
+                }
+                screen.devices(book.peers(), book.selected())
+                return
+            }
+            check(!journal.pending())
             book.promote()
             wifiScope = screen.currentScope
             selectedNetwork = wifiScope?.network
             when (command) {
-                "forget" -> {
-                    check(safetyStore.commit(DurableFence.State.REVOKED))
-                    book.revoke(book.selected())
-                    check(safetyStore.commit(if (store.getBoolean("disabled", false))
-                        DurableFence.State.DISABLED else DurableFence.State.STOPPED))
-                }
-                "disable" -> {
-                    check(store.edit().putBoolean("disabled", true).commit())
-                    if (safetyStore.read() in setOf(DurableFence.State.STOPPED, DurableFence.State.DISABLED))
-                        check(safetyStore.commit(DurableFence.State.DISABLED))
-                }
                 "enable" -> {
                     check(safetyStore.read() in setOf(DurableFence.State.DISABLED, DurableFence.State.STOPPED))
                     val boot = bootCount()

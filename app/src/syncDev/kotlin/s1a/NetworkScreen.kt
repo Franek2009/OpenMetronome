@@ -26,11 +26,15 @@ class NetworkScreen : GateWindow() {
     private val remote get() = peer.text.toString().trim()
     companion object {
         // Serializes administrative intents even when an Activity has already paused.
+        private val deciding = java.util.concurrent.atomic.AtomicBoolean()
+        private val journalWriter = java.util.concurrent.Executors.newSingleThreadExecutor()
         private val worker = java.util.concurrent.Executors.newSingleThreadExecutor()
     }
     @Volatile internal var currentScope: WifiScope? = null
     @Volatile internal var beforeAck: (() -> Unit)? = null
     @Volatile internal var controlPending: String? = null
+    private val journal by lazy { PendingDecision(noBackupFilesDir) }
+    private var displayedPin: String? = null
     private var sequence = 0
     private val devices by lazy { panel() }
     private val rows by lazy { panel() }
@@ -103,9 +107,14 @@ class NetworkScreen : GateWindow() {
             else start("enable")
         }
         control("Cofnij zaufanie") {
-            prompt = AlertDialog.Builder(this).setTitle("Odłączyć wybrane urządzenie?")
+            val target = displayedPin
+            if (target == null) {
+                status.text = "Wybierz urządzenie"
+                return@control
+            }
+            prompt = AlertDialog.Builder(this).setTitle("Odłączyć ${target.take(16)}?")
                 .setMessage("Biblioteka zostanie zachowana. Kolejne połączenie wymaga nowego parowania.")
-                .setPositiveButton("Odłącz") { _, _ -> control("forget") }
+                .setPositiveButton("Odłącz") { _, _ -> control("forget", target) }
                 .setNegativeButton("Anuluj", null).show()
         }
         column.addView(library)
@@ -115,11 +124,31 @@ class NetworkScreen : GateWindow() {
         devices(book.peers(), book.selected())
     }
 
-    private fun control(command: String) {
-        if (controlPending != null) return
+    private fun control(command: String, pin: String? = null) {
+        if (command == "forget" && (pin == null || pin != displayedPin)) {
+            status.text = "Wybierz urządzenie"
+            return
+        }
+        if (!deciding.compareAndSet(false, true)) return
         controlPending = command
-        signal(command)
-        start(command)
+        sequence++ // Ignore stale success from the interrupted operation.
+        status.text = "Zapisywanie decyzji…"
+        journalWriter.execute {
+            val prepared = runCatching { journal.prepare(command, pin) }.isSuccess
+            runOnUiThread {
+                signal(command)
+                if (prepared) start(command)
+                else {
+                    controlPending = null
+                    deciding.set(false)
+                    running = false
+                    actions.forEach { it.isEnabled = true }
+                    peer.isEnabled = true
+                    code.isEnabled = true
+                    status.text = "Nie potwierdzono trwałego zapisu decyzji"
+                }
+            }
+        }
     }
 
     override fun onRequestPermissionsResult(request: Int, permissions: Array<out String>, results: IntArray) {
@@ -145,6 +174,7 @@ class NetworkScreen : GateWindow() {
     }
 
     internal fun devices(pins: List<String>, selected: String?) = runOnUiThread {
+        displayedPin = selected
         devices.removeAllViews()
         pins.forEach { pin ->
             devices.addView(Button(this).apply {
@@ -161,6 +191,7 @@ class NetworkScreen : GateWindow() {
     override fun onResume() {
         super.onResume()
         foreground = true
+        if (journal.pending() && deciding.compareAndSet(false, true)) start("recover")
     }
 
     override fun onPause() {
@@ -181,11 +212,12 @@ class NetworkScreen : GateWindow() {
     }
 
     internal fun activeForTest() = foreground && !cancelled
-    internal fun requireForeground() = check(foreground && !cancelled)
+    internal fun requireForeground() = check(foreground && !cancelled && !deciding.get())
     internal fun attach(callback: (String) -> Unit) { abort = callback }
     internal fun detach() { abort = null }
 
     private fun lab(client: Boolean = false): LocalDiscovery {
+        check(!deciding.get() && !journal.pending())
         check(Build.VERSION.SDK_INT in 34..36)
         check(Build.VERSION.SDK_INT < 36 ||
             checkSelfPermission("android.permission.NEARBY_WIFI_DEVICES") == PackageManager.PERMISSION_GRANTED)
@@ -319,7 +351,8 @@ class NetworkScreen : GateWindow() {
     }
 
     private fun start(command: String, host: Boolean = false, optical: Boolean = false, fields: Bundle = Bundle()) {
-        val admin = command == "forget" || command == "disable"
+        val admin = command == "forget" || command == "disable" || command == "recover"
+        if (!admin && (deciding.get() || journal.pending())) return
         if ((!foreground || running) && !admin) return
         val network = command.endsWith("Replica")
         if (command == "pairReplica" && !optical && !code.text.matches(Regex("[0-9]{6}"))) {
@@ -352,7 +385,10 @@ class NetworkScreen : GateWindow() {
         worker.execute {
             val result = ReplicationRunner(applicationContext, args, this).runAction()
             args.clear()
-            if (admin) controlPending = null
+            if (admin) {
+                controlPending = null
+                deciding.set(false)
+            }
             runOnUiThread {
                 if (operation != sequence) return@runOnUiThread
                 discovery?.stop()
