@@ -2,13 +2,11 @@ package s1a
 
 import android.app.AlertDialog
 import org.openmetronome.data.ConfigCodec
-import android.net.Network
 import org.openmetronome.sync.isolated.PresetProjection
 import org.openmetronome.sync.isolated.PresetValue
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.net.ConnectivityManager
-import android.net.NetworkCapabilities
 import android.net.nsd.NsdManager
 import android.os.Build
 import android.os.Bundle
@@ -17,7 +15,6 @@ import android.text.InputFilter
 import android.text.InputType
 import android.view.WindowManager
 import android.widget.*
-import java.io.File
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
@@ -25,13 +22,13 @@ internal data class LibraryRow(val record: String, val state: PresetProjection, 
 
 /** Private lab only. No deep links, saved invitations, automatic pairing or background discovery. */
 class NetworkScreen : GateWindow() {
-    private val local = if (Build.VERSION.SDK_INT == 35) "10.0.2.16" else "10.0.2.17"
-    private val remote = if (Build.VERSION.SDK_INT == 35) "10.0.2.17" else "10.0.2.16"
+    private val local get() = currentScope?.subnet?.local?.hostAddress.orEmpty()
+    private val remote get() = peer.text.toString().trim()
     companion object {
         // Serializes administrative intents even when an Activity has already paused.
         private val worker = java.util.concurrent.Executors.newSingleThreadExecutor()
     }
-    @Volatile internal var currentNetwork: Network? = null
+    @Volatile internal var currentScope: WifiScope? = null
     @Volatile internal var beforeAck: (() -> Unit)? = null
     @Volatile internal var controlPending: String? = null
     private var sequence = 0
@@ -70,7 +67,7 @@ class NetworkScreen : GateWindow() {
         column.addView(status)
         column.addView(devices)
         column.addView(qr)
-        column.addView(peer.apply { hint = "Adres drugiego emulatora"; isSaveEnabled = false })
+        column.addView(peer.apply { hint = "Adres IPv4 drugiego urządzenia"; isSaveEnabled = false })
         column.addView(code.apply {
             hint = "Kod sześciocyfrowy"
             inputType = InputType.TYPE_CLASS_NUMBER
@@ -100,7 +97,11 @@ class NetworkScreen : GateWindow() {
         }
         control("Anuluj transfer") { signal("cancel") }
         control("Wyłącz synchronizację") { control("disable") }
-        action("Włącz synchronizację") { start("enable") }
+        action("Włącz synchronizację") {
+            if (Build.VERSION.SDK_INT == 36 && checkSelfPermission("android.permission.NEARBY_WIFI_DEVICES") != PackageManager.PERMISSION_GRANTED)
+                requestPermissions(arrayOf("android.permission.NEARBY_WIFI_DEVICES"), 46)
+            else start("enable")
+        }
         control("Cofnij zaufanie") {
             prompt = AlertDialog.Builder(this).setTitle("Odłączyć wybrane urządzenie?")
                 .setMessage("Biblioteka zostanie zachowana. Kolejne połączenie wymaga nowego parowania.")
@@ -123,6 +124,10 @@ class NetworkScreen : GateWindow() {
 
     override fun onRequestPermissionsResult(request: Int, permissions: Array<out String>, results: IntArray) {
         super.onRequestPermissionsResult(request, permissions, results)
+        if (request == 46) status.post {
+            if (foreground && results.firstOrNull() == PackageManager.PERMISSION_GRANTED) start("enable")
+            else unavailable()
+        }
         if (request == 45 && results.firstOrNull() == PackageManager.PERMISSION_GRANTED)
             status.post { if (foreground) scan() }
     }
@@ -130,7 +135,7 @@ class NetworkScreen : GateWindow() {
     @Volatile internal var previewSeen = false
 
     private fun scan() {
-        if (peer.text.toString() != remote) return unavailable()
+        if (runCatching { lab(true) }.isFailure) return unavailable()
         prompt = ScanDialog.open(this, { previewSeen = true }) { image ->
             if (foreground && !running) {
                 acceptScan(image)
@@ -180,21 +185,19 @@ class NetworkScreen : GateWindow() {
     internal fun attach(callback: (String) -> Unit) { abort = callback }
     internal fun detach() { abort = null }
 
-    private fun lab(): LocalDiscovery {
-        check(Build.HARDWARE == "ranchu" && Build.VERSION.SDK_INT in 35..36)
-        check(Build.VERSION.SDK_INT == 35 ||
+    private fun lab(client: Boolean = false): LocalDiscovery {
+        check(Build.VERSION.SDK_INT in 34..36)
+        check(Build.VERSION.SDK_INT < 36 ||
             checkSelfPermission("android.permission.NEARBY_WIFI_DEVICES") == PackageManager.PERMISSION_GRANTED)
         val prefs = getSharedPreferences("screen-v1-pairing", 0)
         check(!prefs.getBoolean("disabled", false))
+        check(prefs.getInt("enabledBoot", -1) == Settings.Global.getInt(contentResolver, Settings.Global.BOOT_COUNT))
         check(getSharedPreferences("screen-v1-fence", 0).getString("state", "STOPPED") == "STOPPED")
-        val boot = Settings.Global.getInt(contentResolver, Settings.Global.BOOT_COUNT)
-        check(File(noBackupFilesDir, "lab-boot").readText().trim() == boot.toString())
         val cm = getSystemService(ConnectivityManager::class.java)
-        val wifi = checkNotNull(cm.activeNetwork)
-        check(cm.getNetworkCapabilities(wifi)?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true)
-        check(cm.getLinkProperties(wifi)?.linkAddresses?.any { it.address.hostAddress == local } == true)
-        currentNetwork = wifi
-        return LocalDiscovery(getSystemService(NsdManager::class.java), wifi)
+        val scope = WifiScope.select(cm, checkNotNull(cm.activeNetwork))
+        if (client) check(scope.subnet.accepts(LanSubnet.literal(remote)))
+        currentScope = scope
+        return LocalDiscovery(getSystemService(NsdManager::class.java), scope, mainExecutor)
     }
 
     private fun discover() {
@@ -202,7 +205,7 @@ class NetworkScreen : GateWindow() {
         val session = runCatching { lab() }.getOrNull() ?: return unavailable()
         discovery = session
         status.text = "Wyszukiwanie…"
-        session.discover(remote) { port ->
+        session.discover { remote, port ->
             runOnUiThread {
                 if (session === discovery && foreground) {
                     peer.setText(remote)
@@ -221,7 +224,7 @@ class NetworkScreen : GateWindow() {
         }, 15000)
     }
 
-    private fun unavailable() { status.text = "Sprawdź izolację laboratorium, Wi-Fi i dostęp LAN" }
+    private fun unavailable() { status.text = "Włącz synchronizację i sprawdź Wi-Fi, adres IPv4 oraz dostęp LAN (Android 14–16)" }
 
     internal fun acceptScan(bitmap: Bitmap) {
         check(foreground && !running)
@@ -319,7 +322,6 @@ class NetworkScreen : GateWindow() {
         val admin = command == "forget" || command == "disable"
         if ((!foreground || running) && !admin) return
         val network = command.endsWith("Replica")
-        if (network && !host && peer.text.toString() != remote) return unavailable()
         if (command == "pairReplica" && !optical && !code.text.matches(Regex("[0-9]{6}"))) {
             status.text = "Wprowadź sześć cyfr"
             return
@@ -329,7 +331,7 @@ class NetworkScreen : GateWindow() {
             return
         }
         discovery?.stop()
-        discovery = if (network) runCatching { lab() }.getOrNull() ?: return unavailable() else null
+        discovery = if (network) runCatching { lab(!host) }.getOrNull() ?: return unavailable() else null
         if (!admin) cancelled = false
         val operation = ++sequence
         running = true
@@ -344,7 +346,7 @@ class NetworkScreen : GateWindow() {
             putString("host", if (host) "yes" else "no")
             putString("qr", if (optical) "yes" else "no")
             putString("bind", local)
-            putString("remote", remote)
+            putString("remote", if (host) "" else remote)
             putString("code", code.text.toString())
         }
         worker.execute {

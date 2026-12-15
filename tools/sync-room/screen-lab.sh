@@ -17,9 +17,7 @@ for port in 5680 5682; do
     device "$port" install -r app/build/outputs/apk/androidTest/syncDev/debug/app-syncDev-debug-androidTest.apk
     device "$port" shell input keyevent KEYCODE_WAKEUP
     device "$port" shell wm dismiss-keyguard
-    boot=$(device "$port" shell settings get global boot_count | tr -d '\r')
-    [[ $boot =~ ^[0-9]+$ ]]
-    device "$port" shell "run-as $pkg sh -c 'mkdir -p no_backup && echo $boot > no_backup/lab-boot && (test -p no_backup/input-pipe || mkfifo no_backup/input-pipe) && chmod 600 no_backup/input-pipe'"
+    device "$port" shell "run-as $pkg sh -c 'mkdir -p no_backup && (test -p no_backup/input-pipe || mkfifo no_backup/input-pipe) && chmod 600 no_backup/input-pipe'"
 done
 device 5682 shell pm grant "$pkg" android.permission.NEARBY_WIFI_DEVICES
 for port in 5680 5682; do

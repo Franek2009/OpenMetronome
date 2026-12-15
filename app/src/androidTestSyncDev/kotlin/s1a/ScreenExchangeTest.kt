@@ -218,7 +218,7 @@ class ScreenExchangeTest {
                 }
                 click("Przyjmij synchronizację")
                 waitFor("denied") { ui -> texts(ui).any {
-                    it.text.startsWith(if (mode == "disabled") "Sprawdź izolację" else "Operacja odrzucona")
+                    it.text.startsWith(if (mode == "disabled") "Włącz synchronizację i sprawdź" else "Operacja odrzucona")
                 } }
                 return@use
             }
@@ -236,6 +236,8 @@ class ScreenExchangeTest {
                 return@use
             }
             if (mode == "number" || mode == "qr") {
+                click("Włącz synchronizację")
+                expect("Gotowe")
                 if (host) {
                     click(if (mode == "number") "Zaproś kodem" else "Pokaż QR")
                     expect("Oczekiwanie")

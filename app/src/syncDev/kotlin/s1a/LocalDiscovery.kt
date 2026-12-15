@@ -1,12 +1,13 @@
 package s1a
 
-import android.net.Network
+import java.util.concurrent.Executor
 import android.net.nsd.NsdManager
 import android.net.nsd.NsdServiceInfo
 
 /** Hints only. Neither service name nor address authorizes a pairing or transfer. */
 @Suppress("DEPRECATION")
-internal class LocalDiscovery(private val nsd: NsdManager, private val wifi: Network) {
+internal class LocalDiscovery(private val nsd: NsdManager, private val scope: WifiScope, private val executor: Executor) {
+    private val wifi = scope.network
     private val type = "_omdev._tcp."
     private var registration: NsdManager.RegistrationListener? = null
     private var search: NsdManager.DiscoveryListener? = null
@@ -27,7 +28,7 @@ internal class LocalDiscovery(private val nsd: NsdManager, private val wifi: Net
         registration = listener
     }
 
-    fun discover(expected: String, found: (Int) -> Unit) {
+    fun discover(found: (String, Int) -> Unit) {
         var resolving = false
         val listener = object : NsdManager.DiscoveryListener {
             override fun onDiscoveryStarted(t: String) = Unit
@@ -39,19 +40,22 @@ internal class LocalDiscovery(private val nsd: NsdManager, private val wifi: Net
                 if (resolving || search !== this || info.network != wifi || !info.serviceName.startsWith("OM-")) return
                 resolving = true
                 val active = this
-                nsd.resolveService(info, object : NsdManager.ResolveListener {
+                nsd.resolveService(info, executor, object : NsdManager.ResolveListener {
                     override fun onResolveFailed(service: NsdServiceInfo, code: Int) { resolving = false }
                     override fun onServiceResolved(service: NsdServiceInfo) {
                         resolving = false
                         if (search === active && service.network == wifi &&
-                            service.hostAddresses.any { it.hostAddress == expected } &&
-                            service.port in setOf(Runner.BOOT, Runner.SYNC)) found(service.port)
+                            service.port in setOf(Runner.BOOT, Runner.SYNC)) {
+                            service.hostAddresses.firstOrNull(scope.subnet::accepts)?.hostAddress?.let {
+                                found(it, service.port)
+                            }
+                        }
                     }
                 })
             }
         }
         search = listener
-        nsd.discoverServices(type, NsdManager.PROTOCOL_DNS_SD, listener)
+        nsd.discoverServices(type, NsdManager.PROTOCOL_DNS_SD, wifi, executor, listener)
     }
 
     fun stop() {

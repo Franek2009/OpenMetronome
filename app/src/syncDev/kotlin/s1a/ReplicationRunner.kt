@@ -50,17 +50,18 @@ internal class ReplicationRunner(context: Context, args: Bundle, private val scr
 
     override fun execute(command: String) {
         check(targetContext.packageName == "org.openmetronome.dev.sync.debug")
-        check(Build.HARDWARE == "ranchu" && Build.VERSION.SDK_INT in 35..36) { "Isolated API 35/36 emulator required" }
+        check(Build.VERSION.SDK_INT in 34..36)
         if (screen == null && command != "reportReplica") {
             val cm = targetContext.getSystemService(android.net.ConnectivityManager::class.java)
             selectedNetwork = checkNotNull(cm.activeNetwork)
-            check(cm.getNetworkCapabilities(selectedNetwork)?.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI) == true)
+            wifiScope = WifiScope.select(cm, selectedNetwork)
         }
         val id = Identity(if (screen == null) "s1b-dev-replication" else "screen-v1", false)
         if (screen != null) {
             val book = GrantBook(store)
             book.promote()
-            selectedNetwork = screen.currentNetwork
+            wifiScope = screen.currentScope
+            selectedNetwork = wifiScope?.network
             when (command) {
                 "forget" -> {
                     check(safetyStore.commit(DurableFence.State.REVOKED))
@@ -75,7 +76,9 @@ internal class ReplicationRunner(context: Context, args: Bundle, private val scr
                 }
                 "enable" -> {
                     check(safetyStore.read() in setOf(DurableFence.State.DISABLED, DurableFence.State.STOPPED))
-                    check(store.edit().putBoolean("disabled", false).commit())
+                    val boot = bootCount()
+                    check(boot >= 0)
+                    check(store.edit().putBoolean("disabled", false).putInt("enabledBoot", Math.toIntExact(boot)).commit())
                     check(safetyStore.commit(DurableFence.State.STOPPED))
                 }
                 "select" -> book.select(option("device", ""))
@@ -198,6 +201,7 @@ internal class ReplicationRunner(context: Context, args: Bundle, private val scr
             screen?.requireForeground()
             fence.requireOpen()
             check(hasPermission()) { "LAN permission unavailable" }
+            verifyPath(lastTransport?.inetAddress)
             if (requireGrant) {
                 if (screen == null) requireActive()
                 else check(GrantBook(store).grant(peerPin) == grant && !store.getBoolean("disabled", false))
@@ -290,7 +294,7 @@ internal class ReplicationRunner(context: Context, args: Bundle, private val scr
         channel.open()
         val watched = deadlines.scheduleWithFixedDelay({
             if (!hasPermission()) channel.abort("lan-permission-lost")
-            else if (targetContext.getSystemService(android.net.ConnectivityManager::class.java).activeNetwork != selectedNetwork)
+            else if (runCatching { verifyPath(lastTransport?.inetAddress) }.isFailure)
                 channel.abort("network-changed")
         }, 0, 125, TimeUnit.MILLISECONDS)
         try {

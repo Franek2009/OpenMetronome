@@ -30,7 +30,7 @@ public class Runner {
     final StringBuilder evidence=new StringBuilder();
     long start;
     Deadline pairing;
-    Socket lastTransport;
+    volatile Socket lastTransport;
     ConnectionScope pairingSockets;
     Runnable pairingAuthorization;
     final ScheduledThreadPoolExecutor deadlines = new ScheduledThreadPoolExecutor(1);
@@ -104,21 +104,22 @@ public class Runner {
         public void checkServerTrusted(X509Certificate[] c,String t) throws CertificateException{check(c);}
         public X509Certificate[] getAcceptedIssuers(){return new X509Certificate[0];}
     }
-    InetAddress endpoint(String key) throws Exception {
-        String literal=option(key,"127.0.0.1");
-        require(literal.equals("10.0.2.16") || literal.equals("10.0.2.17"),
-            "fixture endpoint outside the qualified IPv4 addresses");
-        return InetAddress.getByName(literal);
+    InetAddress endpoint(String key) {
+        return LanSubnet.literal(option(key,""));
     }
     android.net.Network selectedNetwork;
+    WifiScope wifiScope;
+    private InetAddress admittedPeer;
+
+    void verifyPath(InetAddress peer) throws Exception {
+        require(selectedNetwork != null && wifiScope != null && selectedNetwork.equals(wifiScope.network),
+            "missing network");
+        wifiScope.verify(targetContext.getSystemService(android.net.ConnectivityManager.class), endpoint("bind"), peer);
+    }
+
     private void checkInterface(InetAddress bound) throws Exception {
-        require(selectedNetwork != null, "missing network");
-        android.net.ConnectivityManager cm = targetContext.getSystemService(android.net.ConnectivityManager.class);
-        android.net.LinkProperties lp = cm.getLinkProperties(selectedNetwork);
-        NetworkInterface nic = NetworkInterface.getByInetAddress(bound);
-        require(selectedNetwork.equals(cm.getActiveNetwork()) && lp != null && nic != null &&
-            nic.getName().equals(lp.getInterfaceName()) && bound.equals(endpoint("bind")) &&
-            lp.getLinkAddresses().stream().anyMatch(a -> bound.equals(a.getAddress())), "network binding changed");
+        require(bound.equals(endpoint("bind")), "wrong local address");
+        verifyPath(null);
     }
     void onListening(int port) throws Exception {}
     void configure(SSLSocket s,boolean host,boolean mutual) {
@@ -173,6 +174,7 @@ public class Runner {
             }
         } else {
             InetSocketAddress address=new InetSocketAddress(endpoint("remote"),port);
+            verifyPath(address.getAddress());
             while(true) {
                 plain=new Socket();
                 if(scope!=null) scope.track(plain);
@@ -191,6 +193,9 @@ public class Runner {
         }
         try {
             checkInterface(plain.getLocalAddress());
+            verifyPath(plain.getInetAddress());
+            if (admittedPeer == null) admittedPeer = plain.getInetAddress();
+            require(admittedPeer.equals(plain.getInetAddress()), "peer changed during pairing");
             lastTransport=plain;
             plain.setSoTimeout(8000);
             if(identity==null) return plain;
