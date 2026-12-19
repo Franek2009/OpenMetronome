@@ -16,10 +16,4 @@ class HardwareSafetyTest {
             assertThrows(IllegalStateException::class.java) { engine.start(MetronomeConfig()) }
         } finally { engine.close() }
     }
-
-    @Test fun vibrationCannotReachHardwareWithoutSeparateOptIn() {
-        assumeTrue(InstrumentationRegistry.getArguments().getString("allowHaptics") != "true")
-        val app = ApplicationProvider.getApplicationContext<TestApplication>()
-        assertThrows(IllegalStateException::class.java) { app.vibratePulse() }
-    }
 }

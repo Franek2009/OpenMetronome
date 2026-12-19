@@ -7,7 +7,6 @@ data class MetronomeConfig(
     val accentFirstBeat: Boolean = true,
     val silence: SilenceConfig = SilenceConfig(),
     val visualPulse: Boolean = true,
-    val vibration: Boolean = false,
     val progression: SilenceProgression = SilenceProgression(),
     val ramp: TempoRamp = TempoRamp(),
     val rhythm: RhythmConfig = RhythmConfig(),

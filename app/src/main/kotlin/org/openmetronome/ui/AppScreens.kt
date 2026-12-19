@@ -560,11 +560,6 @@ private fun SettingsScreen(model: MetronomeViewModel, data: AppData,
             Switch(config.visualPulse, { onChange(config.copy(visualPulse = it)) },
                 Modifier.semantics { contentDescription = "Wizualny puls" })
         }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Wibracje", Modifier.weight(1f))
-            Switch(config.vibration, { onChange(config.copy(vibration = it)) },
-                Modifier.semantics { contentDescription = "Wibracje" })
-        }
         notificationPermission?.let { TextButton(it) { Text("Zezwól na powiadomienia") } }
         OutlinedButton(diagnostics) { Text(stringResource(R.string.diagnostics_open)) }
         DistributionDiagnostics(data)

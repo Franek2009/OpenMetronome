@@ -1,5 +1,13 @@
 # Zmiany
 
+## 1.3.0 — w przygotowaniu
+
+Android 8+, `versionCode 25`. [Pełna lista zmian od 1.2.1](docs/releases/1.3.0.md).
+
+- Względem RC2 usunięto wibracje metronomu i uprawnienie `VIBRATE`.
+  Wizualny puls nadal działa. Stare konfiguracje, presety i kopie zapasowe
+  pozostają czytelne. Aplikacja pomija dawne ustawienie wibracji.
+
 ## 1.3.0-rc.2 — Release Candidate
 
 Zmiany względem stabilnego 1.2.1. Android 8+, `versionCode 24`.

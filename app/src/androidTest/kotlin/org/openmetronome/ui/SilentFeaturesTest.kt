@@ -91,7 +91,6 @@ class SilentFeaturesTest {
         compose.runOnIdle {
             assertEquals(expected, model.state.value.config)
             assertEquals(PlaybackStatus.STOPPED, model.state.value.audio.status)
-            assertFalse(model.state.value.config.vibration)
         }
     }
 

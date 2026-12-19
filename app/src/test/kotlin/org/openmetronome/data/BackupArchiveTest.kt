@@ -201,6 +201,21 @@ class BackupArchiveTest {
         mapOf(sampleId to wav),
     )
 
+    @Test fun `legacy vibration in settings presets and sessions does not prevent restore`() {
+        val legacy = "$config\nvibration=true"
+        val original = snapshot()
+        val archive = original.copy(
+            settings = legacy,
+            presets = original.presets.map { it.copy(config = legacy) },
+            sessions = original.sessions.map { it.copy(config = legacy) },
+        )
+        val restored = BackupArchive.read(encoded(archive).inputStream())
+        for (payload in listOf(restored.settings, restored.presets.single().config, restored.sessions.single().config)) {
+            assertEquals(ConfigCodec.decode(config), ConfigCodec.decode(payload))
+        }
+        assertArrayEquals(wav, restored.sampleFiles.getValue(sampleId))
+    }
+
     @Test fun `round trip preserves complete backup`() {
         val bytes = ByteArrayOutputStream().also { BackupArchive.write(snapshot(), it) }.toByteArray()
         val restored = BackupArchive.read(ByteArrayInputStream(bytes))

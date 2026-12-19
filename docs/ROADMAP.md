@@ -57,12 +57,11 @@ publicznych plików. Stabilne 1.3.0 pozostaje osobnym etapem.
   Ręczny wybór strefy importu i próby problematycznych dostawców na
   fizycznym telefonie pozostają otwarte. Automatyczna synchronizacja jest
   osobnym tematem.
-  **Otwarte, nie blokuje 1.3:** odczuwalność wibracji na Samsungu A14.
-  Przy 120 BPM system rejestrował impulsy 20 ms o domyślnej amplitudzie.
-  Po zmianie kategorii z `TOUCH` na `MEDIA` logi potwierdziły zakończone
-  impulsy przy starcie z aplikacji i widgetu oraz przy zablokowanym ekranie.
-  Użytkownik nadal nie odczuwał wibracji. Fizyczna przyczyna pozostaje
-  nieustalona. Dalsze próby, w tym porównanie 20/40 ms, odłożono.
+  W 1.3.0 usuwamy wibracje metronomu. Wyniki wcześniejszych prób na
+  Samsungu A14 zachowano w [raporcie RC2](V1.3-RC2-VALIDATION.md).
+- **1.3.1:** zaplanowano diagnostykę sporadycznego przekroczenia czasu testu
+  `statisticsWidgetInstancesOpenTheirOwnScope` i automatyzację aktualizacji z RC2.
+  Po wydaniu 1.3.0 można równolegle rozpocząć audyt ergonomii i projekt UI.
 - **1.4:** rozważana opcjonalna synchronizacja local-first, z możliwością
   samodzielnego hostowania serwera i pełną pracą offline. Architektura nie jest
   jeszcze zatwierdzona.

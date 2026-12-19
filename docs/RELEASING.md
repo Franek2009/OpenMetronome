@@ -40,6 +40,10 @@ Klucz jest używany tylko w zadaniu podpisującym, nie w CI pull requestów.
 
 ## Stan wydań i najbliższe metadane
 
+Przygotowywane 1.3.0 ma versionCode 25. [Odbiór 1.3.0](V1.3-VALIDATION.md)
+obejmuje także aktualizację z publicznego RC2 i kontrolę braku uprawnienia
+do wibracji. Wydanie tylko PROD wymaga `include_dev=false`.
+
 1.2.1 ma versionCode 22; poprzednie 1.2.0 ma code 21.
 Tag `v1.2.1` wskazuje `f63088045057e8bfa74d65e61f7f34935c8b6490`.
 Tag `v1.2.0` pozostaje na `22c19cfb8a6917f1b4cdd675b21429a1097907be`.

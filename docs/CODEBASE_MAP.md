@@ -25,7 +25,7 @@ Nie zastępuje wyników testów ani aktualnego stanu wydania.
 
 - Logika: testy JVM w `app/src/test/`; implementacja DEV także `app/src/testDev/`.
 - UI, Room, recovery i izolacja: `app/src/androidTest/` oraz `androidTestDev/`,
-  zawsze na izolowanych danych. `OpenMetronomeTestRunner` blokuje audio/wibracje.
+  zawsze na izolowanych danych. `OpenMetronomeTestRunner` blokuje audio. CI sprawdza brak uprawnienia `VIBRATE` w APK.
 - PCM offline: `scripts/analyze-click-bank.py`; nigdy nie oznacza fizycznego pomiaru audio.
 - Zakres CI: zamknięta lista Markdown daje docs; aplikacja/skrypty/workflow i nieznane zmiany dają full. Ręczne uruchomienie zawsze full. Przed tagiem pełna regresja dokładnego main; zielone docs nie zastępuje tego wyniku. [Procedura](CI.md).
 - Regresja wydania jawnie wyklucza oznaczony benchmark DEV; nie zalicza go jako PASS.

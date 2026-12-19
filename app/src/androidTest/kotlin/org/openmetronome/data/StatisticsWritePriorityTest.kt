@@ -50,7 +50,6 @@ class StatisticsWritePriorityTest {
         var starts = 0
             private set
         override fun start(config: MetronomeConfig) {
-            check(!config.vibration)
             starts++
             val timeline = ConfigurationTimeline().apply { record(0, config) }
             state.value = AudioEngineState(PlaybackStatus.PLAYING, config, diagnostics = AudioDiagnostics(
@@ -104,7 +103,7 @@ class StatisticsWritePriorityTest {
         val checkpoints = Channel<Checkpoint>(Channel.UNLIMITED)
         val holdThirdFinal = CompletableDeferred<Unit>()
         val zone = ZoneId.systemDefault()
-        val config = MetronomeConfig(tempo = Tempo(120), vibration = false)
+        val config = MetronomeConfig(tempo = Tempo(120))
         val initialKnown = 25_000L * 300_000
         var reopened: AppData? = null
         try {

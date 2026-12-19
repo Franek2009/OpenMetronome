@@ -28,6 +28,9 @@ release_badging="$($release_tools/aapt dump badging "$release_input")"
 grep -q "^package: name='$release_package' versionCode='$release_code' versionName='$release_expected_version'" <<< "$release_badging" || {
     echo "Refusing a non-$release_distribution package or incorrect version" >&2; exit 1;
 }
+if grep -Fq 'android.permission.VIBRATE' <<< "$release_badging"; then
+    echo 'Refusing an APK with vibration permission' >&2; exit 1
+fi
 if grep -q 'application-debuggable' <<< "$release_badging"; then
     echo 'Refusing a debuggable APK' >&2; exit 1
 fi
