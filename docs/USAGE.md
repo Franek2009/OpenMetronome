@@ -119,9 +119,8 @@ ciszy można łączyć. Zmiana programu resetuje jego postęp na granicy taktu;
 ręczna zmiana BPM wyłącza rampę tempa. Nowy Start resetuje cały trening.
 
 Wizualizacja głównego pulsu działa również podczas treningowej ciszy.
-Wibracje są domyślnie wyłączone. Podziały nie zwiększają częstotliwości wibracji.
-Sygnalizacja podąża za licznikiem odtworzonych ramek, lecz dokładność
-rzeczywistej synchronizacji audio/wibracji wymaga pomiaru urządzeniowego.
+Sygnalizacja podąża za licznikiem odtworzonych ramek. Od wersji 1.3.0
+metronom nie wibruje. Dawna opcja wibracji w presetach i kopiach jest pomijana.
 
 DataStore przechowuje ostatnie ustawienia. Ekran „Presety” zapisuje, wczytuje,
 zmienia nazwy i usuwa konfiguracje (po potwierdzeniu). „Statystyki” pokazują

@@ -7,7 +7,7 @@ import sys
 import zipfile
 
 DEFAULTS = dict(version="1", bpm="120", meter="FOUR_FOUR", accent="true", probability="0",
-                cycle="false", audibleBars="2", silentBars="2", visual="true", vibration="false",
+                cycle="false", audibleBars="2", silentBars="2", visual="true",
                 progression="false", increment="10", interval="60", ramp="false", start="60",
                 target="120", step="5", barsPerStep="4", subdivision="SINGLE", accents="",
                 volumePercent="100", clickSound="CLASSIC", customSampleId="", beatAccents="",
@@ -15,7 +15,9 @@ DEFAULTS = dict(version="1", bpm="120", meter="FOUR_FOUR", accent="true", probab
 
 
 def config(value):
-    return DEFAULTS | dict(line.split("=", 1) for line in value.splitlines() if line.strip())
+    fields = dict(line.split("=", 1) for line in value.splitlines() if line.strip())
+    fields.pop("vibration", None)  # Removed in 1.3.0, including for old presets and sessions.
+    return DEFAULTS | fields
 
 
 PREFERENCE_DEFAULTS = dict(version="1", awake="false", reduceMotion="false", minimumSessionSeconds="20", activeDayMinutes="5",

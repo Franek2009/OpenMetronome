@@ -5,6 +5,15 @@ import org.junit.Test
 import org.openmetronome.domain.model.*
 
 class ConfigCodecTest {
+    @Test fun `legacy vibration flag is ignored without changing visual pulse or tempo`() {
+        val expected = MetronomeConfig(tempo = Tempo(91), visualPulse = false)
+        val payload = ConfigCodec.encode(expected)
+        assertFalse(payload.contains("vibration="))
+        for (flag in listOf(true, false)) {
+            assertEquals(expected, ConfigCodec.decode("$payload\nvibration=$flag"))
+        }
+    }
+
     @Test fun `version one legacy sound IDs and volume remain readable without migration`() {
         for (sound in ClickSound.standard) {
             val payload = "version=1\nvolumePercent=73\nclickSound=${sound.name}"
@@ -30,7 +39,7 @@ class ConfigCodecTest {
     }
     @Test fun `all settings survive a versioned round trip`() {
         val config = MetronomeConfig(Tempo(299), TimeSignature.SIX_EIGHT, false,
-            SilenceConfig(51, true, 3, 4), false, true, SilenceProgression(true, 7, 13),
+            SilenceConfig(51, true, 3, 4), false, SilenceProgression(true, 7, 13),
             TempoRamp(true, 290, 20, 17, 3), RhythmConfig(Subdivision.TRIPLETS, ClickAccent.entries))
         assertEquals(config, ConfigCodec.decode(ConfigCodec.encode(config)))
         assertEquals(MetronomeConfig(), ConfigCodec.decode(ConfigCodec.encode(MetronomeConfig())))

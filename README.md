@@ -28,6 +28,12 @@ odrzuca aktualizację, nie usuwaj aplikacji ani jej danych w celu obejścia
 niezgodności — [podpis i aktualizacje](docs/RELEASING.md).
 Przed aktualizacją warto zachować własną kopię `.ombak`.
 
+### W przygotowaniu — OpenMetronome 1.3.0
+
+W [wersji 1.3.0](docs/releases/1.3.0.md) usuwamy wibracje metronomu.
+Wizualny puls pozostaje dostępny. Starsze ustawienia i presety można
+wczytać bez zmian, a aplikacja pomija zapisaną opcję wibracji.
+
 ### Publiczny kandydat — OpenMetronome 1.3.0-rc.2
 
 RC2 jest publicznym **prerelease** do wypróbowania nowych funkcji. GitHub
@@ -97,8 +103,7 @@ dotknięcie otwiera Statystyki.
 - Metrum, akcenty, podziały rytmiczne i wizualny puls.
 - Trening pulsu: losowa cisza, całe ciche takty i rosnąca trudność.
 - Automatyczne zwiększanie i zmniejszanie tempa.
-- Dziewięć brzmień, import własnych sampli WAV/MP3/OGG, regulacja głośności
-  i opcjonalne wibracje.
+- Dziewięć brzmień, import własnych sampli WAV/MP3/OGG i regulacja głośności.
 - Odtwarzanie w tle i zatrzymywanie z powiadomienia.
 - Presety, lokalna historia, serie i statystyki ćwiczeń.
 - Eksport CSV oraz kopie ustawień, presetów, historii i własnych sampli `.ombak`.

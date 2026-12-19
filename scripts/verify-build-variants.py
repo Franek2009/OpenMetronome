@@ -33,6 +33,8 @@ for flavor in ('prod', 'dev'):
         if f"application-label:'{label}'" not in badging:
             raise SystemExit(f'Wrong label: {apk}')
         manifest = subprocess.check_output([TOOLS / 'aapt', 'dump', 'xmltree', apk, 'AndroidManifest.xml'], text=True)
+        if 'android.permission.VIBRATE' in manifest:
+            raise SystemExit(f'Unexpected vibration permission: {apk}')
         if 'testOnly' in manifest:
             raise SystemExit(f'testOnly leaked: {apk}')
         if kind == 'release':

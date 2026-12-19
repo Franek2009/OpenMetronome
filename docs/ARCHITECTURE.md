@@ -143,7 +143,7 @@ Compose → ViewModel → MetronomePort / PlaybackClient
                                              ↓
                                        ClickGenerator
 
-Stan i odtworzone ramki → UI / wibracje / SessionRecorder → Room
+Stan i odtworzone ramki → UI / SessionRecorder → Room
 Konfiguracja żądana → SettingsRepository → Preferences DataStore
 ```
 
@@ -220,14 +220,14 @@ nie poleceniem Start.
 Pozycja odtwarzania pochodzi z `playbackHeadPosition`, rozszerzonej z uint32
 na Long. To ramki skonsumowane, nie liczba ramek wysłanych do kolejki.
 Kolejka zdarzeń renderera jest opróżniana do ostatniego odtworzonego pulsu.
-UI i wibracje są odbiorcami; mogą być opóźnione przez system, ale nigdy nie
-sterują zegarem audio. Główny puls jest sygnalizowany również podczas ciszy.
-Wibracje są domyślnie wyłączone.
+UI wyświetla puls również podczas ciszy. Opóźnienia wyświetlania nie
+wpływają na zegar audio.
 
 Preferences DataStore przechowuje żądaną konfigurację. Wspólny `ConfigCodec`
 koduje wersjonowane pola liczbowe/enum jako UTF-8 key=value. Dekoder waliduje
 wersję i modele. Odczyt nie uruchamia audio; błąd nie kasuje oryginalnego pliku.
-Globalne ustawienia wizualizacji/wibracji również są częścią konfiguracji.
+Konfiguracja obejmuje wizualny puls. Od 1.3.0 dekoder ignoruje starsze
+pole `vibration`, a koder je pomija. Wersja formatu pozostaje bez zmian.
 
 Room 1: presety, sesje i części sesji przypisane do lokalnych dni. Zmiana
 nazwy nie zmienia konfiguracji; zastąpienie ustawieniami jest osobną akcją.
@@ -290,10 +290,10 @@ jawnie uruchamianą próbę 30-minutową. Testy nie mogą korzystać z produkcyj
 bazy ani ustawień użytkownika.
 
 Platformowy punkt składania w `OpenMetronomeApplication.createAudioEngine`
-zwraca rzeczywisty silnik dla usługi; `vibratePulse` jest osobnym portem efektu.
+zwraca rzeczywisty silnik dla usługi.
 TestApplication opakowuje start silnika blokadą wymagającą `allowAudio=true`,
-zanim silnik pozyska focus lub utworzy AudioTrack. Wibracje mają osobną
-blokadę `allowHaptics=true`. Nie zmienia to harmonogramu ani zachowania
+zanim silnik pozyska focus lub utworzy AudioTrack.
+Nie zmienia to harmonogramu ani zachowania
 zwykłej aplikacji. Oznaczone `@RequiresAudio` testy są domyślnie pomijane
 jeszcze przed uruchomieniem Activity; blokada silnika chroni dodatkowo przed
 nieoznaczonym przypadkiem. Procedura: [cicha stabilizacja](QUIET-STABILIZATION.md).
@@ -306,4 +306,4 @@ nieoznaczonym przypadkiem. Procedura: [cicha stabilizacja](QUIET-STABILIZATION.m
 
 Wyniki, otwarte błędy M1 oraz niewykonane próby urządzeniowe:
 [weryfikacja M2–M5](M2-M5-VALIDATION.md). Poprawny PCM i zero underrunów nie
-dowodzą precyzji fizycznego wyjścia audio ani synchronizacji wibracji.
+dowodzą precyzji fizycznego wyjścia audio.

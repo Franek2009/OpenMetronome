@@ -139,7 +139,8 @@ class UpgradeOracleTest(unittest.TestCase):
         canonical = runpy.run_path(str(COMPARE))["config"]
         legacy = canonical("version=1\nbpm=91")
         self.assertEqual(legacy, canonical("version=1\nbpm=91\ntempoPercent=FULL\ntempoChange=NEXT_BAR\ncountInBars=0"))
-        for field in ("tempoPercent=HALF", "tempoChange=NEXT_BEAT", "countInBars=1"):
+        self.assertEqual(legacy, canonical("version=1\nbpm=91\nvibration=true"))
+        for field in ("visual=false", "tempoPercent=HALF", "tempoChange=NEXT_BEAT", "countInBars=1"):
             self.assertNotEqual(legacy, canonical("version=1\nbpm=91\n" + field))
 
     def test_identical_complete_fixture_passes(self):

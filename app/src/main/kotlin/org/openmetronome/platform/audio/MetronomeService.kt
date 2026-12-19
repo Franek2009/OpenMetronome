@@ -80,7 +80,6 @@ open class MetronomeService : Service() {
     private var reserved = false
     private var destroyed = false
     private var waitingForStart = false
-    private var lastPulseFrame = -1L
     private val widgetStopEpoch = java.util.concurrent.atomic.AtomicLong()
     private val settingsReady = CompletableDeferred<Unit>()
     private var settingsLoaded = false
@@ -148,13 +147,6 @@ open class MetronomeService : Service() {
         scope.launch {
             controller.state.collect { state ->
                 if (foreground && state.keepsScreenOn && SystemClock.elapsedRealtime() >= renewWakeAt) holdCpu()
-                val pulse = state.audio.pulse
-                if (pulse != null && pulse.frame != lastPulseFrame) {
-                    lastPulseFrame = pulse.frame
-                    if (state.config.vibration && state.audio.status == PlaybackStatus.PLAYING) {
-                        (application as OpenMetronomeApplication).vibratePulse()
-                    }
-                }
                 if (state.audio.status == PlaybackStatus.STARTING || state.audio.status == PlaybackStatus.PLAYING || state.audio.status == PlaybackStatus.ERROR) waitingForStart = false
                 if (foreground && !waitingForStart && (state.audio.status == PlaybackStatus.STOPPED || state.audio.status == PlaybackStatus.ERROR)) endForeground()
                 if (foreground) {
@@ -177,7 +169,6 @@ open class MetronomeService : Service() {
         if (!requests.accepts(intent.getLongExtra("request", -1))) return START_NOT_STICKY
         try {
             if (foreground && controller.state.value.keepsScreenOn) return START_NOT_STICKY
-            lastPulseFrame = -1L
             notificationTempo = null
             if (!foreground) promoteToForeground()
             foreground = true

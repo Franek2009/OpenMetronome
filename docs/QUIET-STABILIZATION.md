@@ -6,7 +6,7 @@ pomijane. Ich usunięcie nie stanowi potwierdzenia audio ani zakończenia M6.
 Historyczne wyniki pozostają w raportach poszczególnych wydań.
 
 Zachowujemy JVM, PCM offline, atrapy i cichą instrumentację UI/danych.
-Runner blokuje sprzętowe audio i wibracje, również dla nieoznaczonego testu.
+Runner blokuje sprzętowe audio również dla nieoznaczonego testu. Od 1.3.0 aplikacja nie obsługuje wibracji.
 Domyślne flagi: `allowAudio=false`, `allowHaptics=false`. Nie używamy zerowej
 głośności, słuchawek ani Bluetooth jako obejścia.
 

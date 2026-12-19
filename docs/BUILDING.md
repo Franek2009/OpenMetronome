@@ -145,7 +145,7 @@ Testy JVM obejmują modele, scheduler (również symulację 24 godzin), renderer
 silnik na atrapach urządzenia, kontroler i ViewModel. Nie wymagają emulatora,
 ale standardowe zadania modułu Android wymagają zainstalowanego SDK.
 Testy urządzeniowe są domyślnie **ciche**. Testy odtwarzania są pomijane,
-a aplikacja testowa blokuje audio i wibracje niezależnie od oznaczeń testów.
+a aplikacja testowa blokuje audio niezależnie od oznaczeń testów.
 Testy Compose wymagają odblokowanego ekranu i zaakceptowanego debugowania USB:
 
 ```bash

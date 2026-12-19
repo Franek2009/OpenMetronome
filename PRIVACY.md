@@ -1,13 +1,13 @@
 # Prywatność OpenMetronome
 
-Aktualizacja: 2026-10-30. Dotyczy aplikacji Android OpenMetronome.
+Aktualizacja: 2026-12-19. Dotyczy aplikacji Android OpenMetronome.
 
 OpenMetronome działa offline. Nie wymaga konta, nie zawiera reklam ani
 analityki i nie przesyła danych do twórców. Aplikacja nie żąda uprawnienia
 INTERNET. Ustawienia, presety i historia ćwiczeń są zapisywane lokalnie.
 
 Systemowe powiadomienie umożliwia zatrzymanie odtwarzania w tle; zgoda na
-powiadomienia zależy od Androida. Opcjonalne wibracje są domyślnie wyłączone.
+powiadomienia zależy od Androida. Od 1.3.0 aplikacja nie żąda uprawnienia do wibracji.
 Aplikacja nie nagrywa mikrofonu i nie korzysta z lokalizacji ani kontaktów.
 
 Import własnych sampli WAV/MP3/OGG odbywa się po wybraniu pliku. Aplikacja
