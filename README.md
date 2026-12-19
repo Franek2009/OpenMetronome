@@ -107,8 +107,9 @@ CSV służy do analizy; do przywracania danych używaj `.ombak`.
 ## Kopie i zgodność
 
 Do przeniesienia wszystkich danych użyj pełnej kopii `.ombak` v3.
-OpenMetronome 1.3.0 odczytuje też kopie v1 i v2. Starsze wersje aplikacji
-nie otworzą kopii v3. Eksport zgodności v2 pomija aktywności muzyczne
+OpenMetronome 1.3.0 odczytuje też kopie v1 i v2. Kopie v3 obsługuje również
+1.3.0-rc.2. Wersja 1.2.1 i wcześniejsze wydania stabilne nie otworzą kopii v3.
+Eksport zgodności v2 pomija aktywności muzyczne
 i korekty grupowania. Przed aktualizacją zachowaj kopię z dotychczasowej wersji.
 
 ## Jak wygląda?

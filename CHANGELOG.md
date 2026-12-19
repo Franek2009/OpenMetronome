@@ -1,6 +1,6 @@
 # Zmiany
 
-## 1.3.0 — wydanie stabilne, 20 grudnia 2026
+## 1.3.0 — wydanie stabilne, 20 grudnia 2026 (CET)
 
 Android 8+, `versionCode 25`. [Pełna lista zmian od 1.2.1](docs/releases/1.3.0.md).
 
