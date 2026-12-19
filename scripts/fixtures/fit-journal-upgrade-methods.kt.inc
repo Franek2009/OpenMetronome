@@ -68,7 +68,11 @@
     private fun sameAcrossApkUpdate(expected: ByteArray, actual: ByteArray) {
         val old = BackupArchive.read(expected.inputStream())
         val updated = BackupArchive.read(actual.inputStream())
-        assertEquals(old.settings, updated.settings)
+        // Settings are re-encoded on restore. Only the retired 1.3.0 field may disappear.
+        val expectedSettings = old.settings.lines()
+            .filterNot { it == "vibration=false" || it == "vibration=true" }
+            .joinToString("\n")
+        assertEquals(expectedSettings, updated.settings)
         assertEquals(old.preferences, updated.preferences)
         assertEquals(old.presets, updated.presets)
         assertEquals(old.sessions, updated.sessions)
