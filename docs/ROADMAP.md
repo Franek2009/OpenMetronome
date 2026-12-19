@@ -3,21 +3,15 @@
 Każdy etap kończy się weryfikacją i wspólnym przeglądem. Samo przygotowanie
 plików nie oznacza przejścia testów ani ukończenia etapu.
 
-## Aktualne wydanie stabilne — 1.2.1
+## Aktualne wydanie stabilne — 1.3.0
 
-[OpenMetronome 1.2.1](https://github.com/Franek2009/OpenMetronome/releases/tag/v1.2.1)
-jest wydaniem stabilnym. Obejmuje poprawki widgetów i edycji presetów;
-[raport walidacji](V1.2.1-VALIDATION.md) opisuje wyniki i otwarty odbiór launchera.
+[OpenMetronome 1.3.0](https://github.com/Franek2009/OpenMetronome/releases/tag/v1.3.0)
+obejmuje aktywności muzyczne, statystyki, grupowanie sesji, Widgety 2.0,
+lokalny import Garmin FIT i pełne kopie v3. Usunięto wibracje metronomu.
+[Raport odbioru](V1.3-VALIDATION.md) opisuje sześć aktualizacji z oficjalnych
+APK i kontrolę publicznych plików.
 
-## Aktualny kandydat — 1.3.0-rc.2
-
-[OpenMetronome 1.3.0-rc.2](https://github.com/Franek2009/OpenMetronome/releases/tag/v1.3.0-rc.2)
-jest publicznym prerelease. Zaliczył cztery aktualizacje oficjalnych APK
-oraz cichy odbiór Statystyk, FIT i kopii v3 na API 26 i 35.
-[Raport odbioru RC2](V1.3-RC2-VALIDATION.md) zawiera wyniki i weryfikację
-publicznych plików. Stabilne 1.3.0 pozostaje osobnym etapem.
-
-## Rozwój po 1.2.1
+## Rozwój linii 1.3 i dalsze plany
 
 - **1.3:** fundament danych aktywności, silnik statystyk muzycznych, grupowanie
   odtworzeń, interfejs aktywności i grupowania oraz Widgety 2.0 są na main.
@@ -57,7 +51,7 @@ publicznych plików. Stabilne 1.3.0 pozostaje osobnym etapem.
   Ręczny wybór strefy importu i próby problematycznych dostawców na
   fizycznym telefonie pozostają otwarte. Automatyczna synchronizacja jest
   osobnym tematem.
-  W 1.3.0 usuwamy wibracje metronomu. Wyniki wcześniejszych prób na
+  W 1.3.0 usunięto wibracje metronomu. Wyniki wcześniejszych prób na
   Samsungu A14 zachowano w [raporcie RC2](V1.3-RC2-VALIDATION.md).
 - **1.3.1:** zaplanowano diagnostykę sporadycznego przekroczenia czasu testu
   `statisticsWidgetInstancesOpenTheirOwnScope` i automatyzację aktualizacji z RC2.
