@@ -2,7 +2,7 @@
 
 Kanał początkowy: publiczny GitHub Releases. Format instalacyjny Androida:
 APK, nie AppImage. Aktualne oficjalne wydanie to
-[stabilne 1.2.1](https://github.com/Franek2009/OpenMetronome/releases/tag/v1.2.1).
+[stabilne 1.3.0](https://github.com/Franek2009/OpenMetronome/releases/tag/v1.3.0).
 Opublikowane pliki i tagi pozostają niezmienne.
 Nie uruchamiać tagowania, podpisywania ani publikacji bez osobnej zgody.
 
@@ -40,7 +40,8 @@ Klucz jest używany tylko w zadaniu podpisującym, nie w CI pull requestów.
 
 ## Stan wydań i najbliższe metadane
 
-Przygotowywane 1.3.0 ma versionCode 25. [Odbiór 1.3.0](V1.3-VALIDATION.md)
+Wydanie 1.3.0 ma versionCode 25. Tag `v1.3.0` wskazuje
+`f3f54309700c351503e887041671c89ef4ab94f1`. [Odbiór 1.3.0](V1.3-VALIDATION.md)
 obejmuje także aktualizację z publicznego RC2 i kontrolę braku uprawnienia
 do wibracji. Wydanie tylko PROD wymaga `include_dev=false`.
 

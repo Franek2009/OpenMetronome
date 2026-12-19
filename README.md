@@ -6,13 +6,14 @@ kont i Google Play Services.
 
 ## Pobierz i zacznij ćwiczyć
 
-### Wydanie stabilne — OpenMetronome 1.2.1
+### Wydanie stabilne — OpenMetronome 1.3.0
 
-**[Pobierz stabilne APK 1.2.1](https://github.com/Franek2009/OpenMetronome/releases/download/v1.2.1/OpenMetronome-1.2.1.apk)**
+**[Pobierz stabilne APK 1.3.0](https://github.com/Franek2009/OpenMetronome/releases/download/v1.3.0/OpenMetronome-1.3.0.apk)**
 
-[Opis wydania i wyniki testów](https://github.com/Franek2009/OpenMetronome/releases/tag/v1.2.1)
-· [Sumy SHA-256](https://github.com/Franek2009/OpenMetronome/releases/download/v1.2.1/SHA256SUMS)
-· [Fingerprint certyfikatu](https://github.com/Franek2009/OpenMetronome/releases/download/v1.2.1/SIGNING-CERT-SHA256.txt)
+[Opis wydania](https://github.com/Franek2009/OpenMetronome/releases/tag/v1.3.0)
+· [Raport odbioru](docs/V1.3-VALIDATION.md)
+· [Sumy SHA-256](https://github.com/Franek2009/OpenMetronome/releases/download/v1.3.0/SHA256SUMS)
+· [Fingerprint certyfikatu](https://github.com/Franek2009/OpenMetronome/releases/download/v1.3.0/SIGNING-CERT-SHA256.txt)
 
 Wymagany Android **8.0 lub nowszy**. Interfejs jest po polsku; obsługuje
 telefony i tablety w pionie oraz poziomie.
@@ -28,22 +29,7 @@ odrzuca aktualizację, nie usuwaj aplikacji ani jej danych w celu obejścia
 niezgodności — [podpis i aktualizacje](docs/RELEASING.md).
 Przed aktualizacją warto zachować własną kopię `.ombak`.
 
-### W przygotowaniu — OpenMetronome 1.3.0
-
-W [wersji 1.3.0](docs/releases/1.3.0.md) usuwamy wibracje metronomu.
-Wizualny puls pozostaje dostępny. Starsze ustawienia i presety można
-wczytać bez zmian, a aplikacja pomija zapisaną opcję wibracji.
-
-### Publiczny kandydat — OpenMetronome 1.3.0-rc.2
-
-RC2 jest publicznym **prerelease** do wypróbowania nowych funkcji. GitHub
-nadal oznacza 1.2.1 jako najnowsze wydanie stabilne.
-
-**[Pobierz APK 1.3.0-rc.2](https://github.com/Franek2009/OpenMetronome/releases/download/v1.3.0-rc.2/OpenMetronome-1.3.0-rc.2.apk)**
-
-[Opis wydania RC2](https://github.com/Franek2009/OpenMetronome/releases/tag/v1.3.0-rc.2)
-· [Sumy SHA-256 RC2](https://github.com/Franek2009/OpenMetronome/releases/download/v1.3.0-rc.2/SHA256SUMS)
-· [Raport odbioru RC2](docs/V1.3-RC2-VALIDATION.md)
+## Nowości w 1.3.0
 
 - **Aktywności muzyczne i statystyki.** Zapisuj lekcje, próby, koncerty i ćwiczenia
   bez metronomu. Przełączaj zakres statystyk między metronomem a całą
@@ -56,10 +42,14 @@ nadal oznacza 1.2.1 jako najnowsze wydanie stabilne.
   podgląd, wykrywaj duplikaty i zachowuj pauzy tam, gdzie plik pozwala
   odtworzyć przedziały. Import nie wymaga Garmin Connect.
 - **Pełna kopia `.ombak` v3.** Obejmuje aktywności, korekty grupowania
-  i metadane pochodzenia FIT. RC2 odczytuje również starsze kopie v1 i v2.
+  i metadane pochodzenia FIT. Aplikacja odczytuje również starsze kopie v1 i v2.
   W razie korzystania z eksportu zgodności v2 aktywności i korekty są pomijane.
+- **Puls metronomu.** Usunęliśmy wibracje i uprawnienie do ich używania.
+  Wizualny puls nadal działa. Aplikacja pomija dawną opcję wibracji w presetach i kopiach.
 
-## Nowości 1.2 — widgety pulpitu
+[Pełna lista zmian i ograniczeń](docs/releases/1.3.0.md)
+
+## Widgety pulpitu
 
 Mini Metronom, większy panel Start/Stop z procentami tempa i widget statystyk
 z czasem ćwiczeń dzisiaj. Wszystkie korzystają ze wspólnego stanu aplikacji,
@@ -114,13 +104,12 @@ CSV służy do analizy; do przywracania danych używaj `.ombak`.
 [Instrukcja użytkowania](docs/USAGE.md)
 · [Brzmienia i import własnych sampli](docs/CUSTOM-SAMPLES.md)
 
-## Kopie i zgodność w stabilnym 1.2
+## Kopie i zgodność
 
-1.2 zachowuje bazę i formaty danych z 1.1, bez nowej migracji Room
-ani zmiany `.ombak`. Importuje v1 i v2; domyślnie eksportuje v2. Starsze 1.0 nie
-odczyta v2. Osobny eksport zgodny v1 ostrzega o pominięciach i odrzuca
-nowe metra lub barwy, których 1.0 nie obsługuje. Nie podmieniamy ich na inne.
-Nie zakładamy możliwości cofnięcia instalacji do niższego versionCode.
+Do przeniesienia wszystkich danych użyj pełnej kopii `.ombak` v3.
+OpenMetronome 1.3.0 odczytuje też kopie v1 i v2. Starsze wersje aplikacji
+nie otworzą kopii v3. Eksport zgodności v2 pomija aktywności muzyczne
+i korekty grupowania. Przed aktualizacją zachowaj kopię z dotychczasowej wersji.
 
 ## Jak wygląda?
 
@@ -146,9 +135,9 @@ Rozmiary i marginesy na pulpicie zależą od launchera.
 
 Regresja obejmuje JVM, PCM offline, Lint, buildy, ciche testy API26/35,
 migracje, backup/restore i aktualizacje z porównaniem danych.
-Oficjalny APK 1.2.1 przeszedł kontrolę podpisu i aktualizacje z oficjalnego
-1.2.0 na świeżych API 26/35, z porównaniem ustawień, presetów, historii,
-statystyk i dokładnych bajtów własnego sampla. [Raport 1.2.1](docs/V1.2.1-VALIDATION.md).
+Na emulatorach API 26 i 35 sprawdziliśmy aktualizację do 1.3.0 z wersji
+1.2.0, 1.2.1 i 1.3.0-rc.2. Zachowały się dane testowe i wszystkie 18
+przypiętych widgetów. [Raport odbioru 1.3.0](docs/V1.3-VALIDATION.md).
 Odbiór widgetów w launcherze Samsunga pozostaje niepotwierdzony.
 
 Użytkownik potwierdził prawidłową aktualizację i import statystyk oraz
@@ -169,7 +158,7 @@ Nie przesyłaj kluczy podpisu ani prywatnych danych.
 
 DEV jest osobnym narzędziem dla deweloperów, z odrębnym pakietem, danymi,
 podpisem i oznaczoną ikoną. Nie zastępuje zwykłej aplikacji.
-Wydanie 1.2.1 obejmuje wyłącznie zwykły APK.
+Wydanie 1.3.0 obejmuje wyłącznie zwykły APK.
 
 **Pełna rejestracja sesji DEV jest wyłączona** po niezaliczonej kwalifikacji
 narzutu API26. Wynik FAIL pozostaje jawny; nie obiecujemy raportu nowej sesji.
