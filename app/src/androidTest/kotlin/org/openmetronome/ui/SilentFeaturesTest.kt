@@ -1330,6 +1330,12 @@ class SilentFeaturesTest {
         compose.onNodeWithText("Historia").performClick()
         compose.onNodeWithText("+ Dodaj aktywność").performScrollTo().performClick()
         compose.onNodeWithText("60 min").performScrollTo().performClick()
+        compose.onNodeWithText("Zapisz").assertIsEnabled()
+        compose.onNodeWithText("Aktywność nie może kończyć się w przyszłości.").assertDoesNotExist()
+
+        // A quick duration counts back from now. A manual start must stay fixed.
+        field("Data RRRR-MM-DD", java.time.LocalDate.now().plusDays(1).toString())
+        compose.onNodeWithText("30 min").performScrollTo().performClick()
         compose.onNodeWithText("Aktywność nie może kończyć się w przyszłości.").assertExists()
         compose.onNodeWithText("Zapisz").assertIsNotEnabled()
     }
