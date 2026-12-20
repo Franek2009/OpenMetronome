@@ -83,7 +83,7 @@ tap_node 'text="Zastosuj"'
 # With the keyboard open, API 26 can scroll the BPM readout out of the viewport.
 await_ui 'content-desc="137 BPM"' 2 up
 # Wait for the asynchronous settings write by navigating through UI, never Start.
-tap_node 'text="Ustawienia"'
+tap_node 'text="Więcej"'
 await_ui 'text="Dźwięk"' 5
 tap_node 'text="Metronom"'
 await_ui 'content-desc="137 BPM"'

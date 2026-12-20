@@ -43,7 +43,7 @@ class BackupUiTest {
             listOf(Preset("backup", "Z kopii", config, 1, 1)), emptyList(), emptyList(), emptyList(), emptyMap()), it) }.toByteArray()
         instrumentation.targetContext.contentResolver.openOutputStream(uri("roundtrip.ombak"), "wt")!!.use { it.write(archive) }
         instrumentation.targetContext.contentResolver.openOutputStream(uri("invalid.ombak"), "wt")!!.use { it.write(byteArrayOf(1, 2)) }
-        compose.onNodeWithText("Statystyki").performClick()
+        compose.onNodeWithText("Dziennik").performClick()
     }
     @After fun stopped() {
         if (::model.isInitialized) compose.runOnIdle { assertEquals(PlaybackStatus.STOPPED, model.state.value.audio.status) }

@@ -1,6 +1,8 @@
 package org.openmetronome.data
 
 import android.content.Context
+import org.openmetronome.ui.theme.Appearance
+import org.openmetronome.ui.theme.ThemeCodec
 import androidx.datastore.preferences.core.*
 import androidx.datastore.preferences.preferencesDataStore
 import androidx.datastore.preferences.preferencesDataStoreFile
@@ -31,6 +33,16 @@ class SettingsRepository(private val store: DataStore<Preferences>) {
     private val key = stringPreferencesKey("configuration_v1")
     suspend fun load(): MetronomeConfig = store.data.first()[key]?.let(ConfigCodec::decode) ?: MetronomeConfig()
     suspend fun save(config: MetronomeConfig) { store.edit { it[key] = ConfigCodec.encode(config) } }
+    private val appearanceKey = stringPreferencesKey("appearance_v1")
+    internal val appearance = store.data.map { it[appearanceKey] }.distinctUntilChanged().map {
+        if (it == null) Appearance() else ThemeCodec.decode(it)
+    }
+    internal suspend fun saveAppearance(value: Appearance) {
+        val encoded = ThemeCodec.encode(value)
+        require(encoded.toByteArray().size <= 96 * 1024)
+        store.edit { it[appearanceKey] = encoded }
+    }
+
     private val awakeKey = booleanPreferencesKey("fullscreen_awake")
     private val motionKey = booleanPreferencesKey("reduce_motion")
     private val musicScopeKey = booleanPreferencesKey("music_statistics_scope")
@@ -461,6 +473,10 @@ class AppData private constructor(
         dao.statisticsDetails(session.id, session.durationMs, session.checkpointAt)
 
     val total = dao.total().catch { error.value = "Nie udało się odczytać statystyk"; emit(PracticeTotal(0, 0)) }
+    internal val appearance = settings.appearance.catch {
+        error.value = "Nie udało się odczytać motywów"
+    }.stateIn(scope, SharingStarted.Eagerly, Appearance())
+    internal fun saveAppearance(value: Appearance) = submitWrite { settings.saveAppearance(value) }
     val displayPreferences = settings.display.catch { error.value = "Nie udało się odczytać ustawień ekranu"; emit(PracticeDisplayPreferences()) }
     fun statisticsPreferences(): Flow<Result<StatisticsPreferences>?> = settings.statistics
         .map<StatisticsPreferences, Result<StatisticsPreferences>?> { Result.success(it) }
@@ -558,13 +574,30 @@ class AppData private constructor(
         }
     }
     fun operation(action: suspend () -> Unit) {
-        if (!submit {
-            try { ready.await(); action() }
-            catch (cancelled: CancellationException) { throw cancelled }
-            catch (_: Exception) { error.value = "Nie udało się zapisać danych. Spróbuj ponownie." }
-        }) error.value = if (recoveryRequired.value) BACKUP_RECOVERY_NOTICE else "Poczekaj na zakończenie kopii zapasowej."
+        submitWrite(action)
     }
-    fun savePreset(name: String, config: MetronomeConfig, existing: Preset? = null) = operation {
+
+    private fun submitWrite(action: suspend () -> Unit): Deferred<Boolean> {
+        val result = CompletableDeferred<Boolean>()
+        if (!submit {
+            try {
+                ready.await()
+                action()
+                result.complete(true)
+            } catch (cancelled: CancellationException) {
+                result.cancel(cancelled)
+                throw cancelled
+            } catch (_: Exception) {
+                error.value = "Nie udało się zapisać danych. Spróbuj ponownie."
+                result.complete(false)
+            }
+        }) {
+            error.value = if (recoveryRequired.value) BACKUP_RECOVERY_NOTICE else "Poczekaj na zakończenie kopii zapasowej."
+            result.complete(false)
+        }
+        return result
+    }
+    fun savePreset(name: String, config: MetronomeConfig, existing: Preset? = null) = submitWrite {
         require(name.trim().isNotEmpty() && name.trim().length <= 120)
         val now = System.currentTimeMillis()
         database.withTransaction {
@@ -574,7 +607,7 @@ class AppData private constructor(
             dao.savePreset(Preset(existing?.id ?: UUID.randomUUID().toString(), name.trim(), ConfigCodec.encode(config), existing?.createdAt ?: now, now))
         }
     }
-    fun renamePreset(preset: Preset, name: String) = operation {
+    fun renamePreset(preset: Preset, name: String) = submitWrite {
         require(name.trim().isNotEmpty() && name.trim().length <= 120)
         dao.savePreset(preset.copy(name = name.trim(), updatedAt = System.currentTimeMillis()))
     }

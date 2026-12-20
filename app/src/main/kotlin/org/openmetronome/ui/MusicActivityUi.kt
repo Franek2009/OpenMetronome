@@ -142,8 +142,17 @@ internal fun ActivityDialog(activity: MusicActivity?, data: AppData, template: W
     var kind by rememberSaveable(activity?.id) { mutableStateOf((initial?.kind ?: template?.category ?: MusicActivityKind.INDIVIDUAL_PRACTICE).name) }
     var date by rememberSaveable(activity?.id) { mutableStateOf(start.toLocalDate().toString()) }
     var time by rememberSaveable(activity?.id) { mutableStateOf(start.toLocalTime().withNano(0).toString()) }
+    var autoStart by rememberSaveable(activity?.id) { mutableStateOf(initial == null) }
     var hours by rememberSaveable(activity?.id) { mutableStateOf(((initial?.timerDurationMs ?: initialMinutes * 60_000L) / 3_600_000).toString()) }
     var minutes by rememberSaveable(activity?.id) { mutableStateOf((((initial?.timerDurationMs ?: initialMinutes * 60_000L) / 60_000) % 60).toString()) }
+    fun updateStart() {
+        if (!autoStart) return
+        val h = hours.toIntOrNull()?.takeIf { it in 0..168 } ?: return
+        val m = minutes.toIntOrNull()?.takeIf { it in 0..59 } ?: return
+        val from = Instant.now().minusSeconds(3600L * h + 60L * m).atZone(zone).withSecond(0).withNano(0)
+        date = from.toLocalDate().toString()
+        time = from.toLocalTime().toString()
+    }
     val remainder = (initial?.timerDurationMs ?: 0L) % 60_000L
     var instrument by rememberSaveable(activity?.id) { mutableStateOf(initial?.instrument ?: template?.instrument.orEmpty()) }
     var note by rememberSaveable(activity?.id) { mutableStateOf(initial?.note.orEmpty()) }
@@ -172,30 +181,33 @@ internal fun ActivityDialog(activity: MusicActivity?, data: AppData, template: W
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 MusicActivityKind.entries.forEach { item -> FilterChip(kind == item.name, { kind = item.name }, label = { Text(item.label()) }) }
             }
-            OutlinedTextField(date, { date = it }, label = { Text("Data RRRR-MM-DD") }, singleLine = true)
-            OutlinedTextField(time, { time = it }, label = { Text("Godzina GG:MM") }, singleLine = true)
+            OutlinedTextField(date, { autoStart = false; date = it }, label = { Text("Data RRRR-MM-DD") }, singleLine = true)
+            OutlinedTextField(time, { autoStart = false; time = it }, label = { Text("Godzina GG:MM") }, singleLine = true)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(hours, { hours = it }, Modifier.weight(1f), label = { Text("Godziny") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true)
-                OutlinedTextField(minutes, { minutes = it }, Modifier.weight(1f), label = { Text("Minuty") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true)
+                OutlinedTextField(hours, { hours = it; updateStart() }, Modifier.weight(1f), label = { Text("Godziny") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true)
+                OutlinedTextField(minutes, { minutes = it; updateStart() }, Modifier.weight(1f), label = { Text("Minuty") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true)
             }
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                listOf(15, 30, 45, 60).forEach { amount -> TextButton({ hours = (amount / 60).toString(); minutes = (amount % 60).toString() }) { Text("$amount min") } }
+                listOf(15, 30, 45, 60).forEach { amount -> TextButton({ hours = (amount / 60).toString(); minutes = (amount % 60).toString(); updateStart() }) { Text("$amount min") } }
             }
             Row {
-                TextButton({ android.app.DatePickerDialog(context, { _, y, m, d -> date = LocalDate.of(y, m + 1, d).toString() },
+                TextButton({ android.app.DatePickerDialog(context, { _, y, m, d -> autoStart = false; date = LocalDate.of(y, m + 1, d).toString() },
                     runCatching { LocalDate.parse(date).year }.getOrDefault(start.year), runCatching { LocalDate.parse(date).monthValue - 1 }.getOrDefault(start.monthValue - 1),
                     runCatching { LocalDate.parse(date).dayOfMonth }.getOrDefault(start.dayOfMonth)).show() }) { Text("Wybierz datę") }
                 TextButton({ val selected = runCatching { LocalTime.parse(time) }.getOrDefault(start.toLocalTime())
-                    android.app.TimePickerDialog(context, { _, h, m -> time = LocalTime.of(h, m).toString() }, selected.hour, selected.minute, true).show() }) { Text("Wybierz godzinę") }
+                    android.app.TimePickerDialog(context, { _, h, m -> autoStart = false; time = LocalTime.of(h, m).toString() }, selected.hour, selected.minute, true).show() }) { Text("Wybierz godzinę") }
             }
             OutlinedTextField(instrument, { instrument = it }, label = { Text("Instrument (opcjonalnie)") })
             OutlinedTextField(note, { note = it }, label = { Text("Notatka (opcjonalnie)") })
             if (details == null) Text("Sprawdź datę, godzinę i czas. Godzina musi istnieć jednoznacznie w strefie $zone.", color = MaterialTheme.colorScheme.error)
-            if (endsInFuture) Text("Aktywność nie może kończyć się w przyszłości.", color = MaterialTheme.colorScheme.error)
             if (saveState == ActivitySaveState.FAILED) Text("Nie udało się zapisać aktywności. Spróbuj ponownie.", color = MaterialTheme.colorScheme.error)
         }
-    }, confirmButton = { TextButton({ details?.takeIf { it.endAt <= System.currentTimeMillis() }?.let { editor.save(data, it, activity?.id) } },
-        enabled = details != null && !endsInFuture && !saving && saveState != ActivitySaveState.SAVED) { Text(if (saving) "Zapisywanie…" else "Zapisz") } },
+    }, confirmButton = {
+        Column {
+        if (endsInFuture) Text("Aktywność nie może kończyć się w przyszłości.", color = MaterialTheme.colorScheme.error)
+        else details?.let { Text("$time – ${Instant.ofEpochMilli(it.endAt).atZone(zone).toLocalTime().withNano(0)}") }
+        TextButton({ details?.takeIf { it.endAt <= System.currentTimeMillis() }?.let { editor.save(data, it, activity?.id) } },
+        enabled = details != null && !endsInFuture && !saving && saveState != ActivitySaveState.SAVED) { Text(if (saving) "Zapisywanie…" else "Zapisz") } } },
         dismissButton = { TextButton(::dismiss, enabled = !saving) { Text("Anuluj") } })
 }
 

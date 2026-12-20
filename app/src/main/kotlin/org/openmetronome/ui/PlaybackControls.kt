@@ -4,6 +4,9 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.Color
+import org.openmetronome.ui.theme.LocalPalette
+import org.openmetronome.ui.theme.foreground
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
@@ -15,23 +18,41 @@ import org.openmetronome.audio.*
 /** Outside scrolling settings; the same actions remain available on every tab. */
 @Composable
 fun PlaybackControls(state: MetronomeState, onStart: () -> Unit, onStop: () -> Unit,
-    startEnabled: Boolean = true, savingSession: Boolean = false) {
+    startEnabled: Boolean = true, savingSession: Boolean = false, tap: (() -> Unit)? = null, compact: Boolean = false) {
     val waitingForSave = savingSession && !state.keepsScreenOn
-    Surface(tonalElevation = 3.dp) {
+    Surface() {
         BoxWithConstraints {
         val expanded = maxWidth >= 600.dp && maxHeight >= 600.dp
-        Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 16.dp, vertical = 8.dp),
+        Column(Modifier.fillMaxWidth().then(if (compact) Modifier else Modifier.navigationBarsPadding()).padding(horizontal = 16.dp, vertical = 8.dp),
             horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Button(onClick = if (state.keepsScreenOn) onStop else onStart,
+            Row(Modifier.widthIn(max = 900.dp).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            val panel = LocalPalette.current.panel
+            if (tap != null) Button(tap, Modifier.weight(1f).heightIn(min = 56.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = Color(panel), contentColor = Color(foreground(panel))),
+                contentPadding = PaddingValues(4.dp), shape = MaterialTheme.shapes.medium) {
+                Text(stringResource(R.string.tap_tempo), style = MaterialTheme.typography.titleMedium)
+            }
+            Button(shape = MaterialTheme.shapes.medium, onClick = if (state.keepsScreenOn) onStop else onStart,
                 enabled = !waitingForSave && state.audio.status != PlaybackStatus.STOPPING && (state.keepsScreenOn || startEnabled),
-                modifier = Modifier.widthIn(max = if (expanded) 900.dp else 560.dp).fillMaxWidth()
+                modifier = Modifier.weight(1f)
                     .sizeIn(minHeight = if (expanded) 64.dp else 56.dp)) {
+                if (!waitingForSave && state.audio.status in listOf(PlaybackStatus.PLAYING, PlaybackStatus.STOPPED)) {
+                    val ink = LocalContentColor.current
+                    androidx.compose.foundation.Canvas(Modifier.size(14.dp)) {
+                        if (state.keepsScreenOn) drawRect(ink)
+                        else drawPath(androidx.compose.ui.graphics.Path().apply {
+                            moveTo(0f, 0f); lineTo(size.width, center.y); lineTo(0f, size.height); close()
+                        }, ink)
+                    }
+                    Spacer(Modifier.width(8.dp))
+                }
                 Text(stringResource(if (waitingForSave) R.string.saving_session else when (state.audio.status) {
                     PlaybackStatus.STARTING, PlaybackStatus.PLAYING -> R.string.stop
                     PlaybackStatus.STOPPING -> R.string.stopping
                     PlaybackStatus.ERROR -> R.string.retry
                     PlaybackStatus.STOPPED -> R.string.start
-                }))
+                }), style = MaterialTheme.typography.titleMedium)
+            }
             }
             if (!waitingForSave && (state.keepsScreenOn || state.audio.status == PlaybackStatus.ERROR)) Text(if (state.audio.diagnostics?.let { it.countInFrames > 0 && it.framesPlayed < it.countInFrames } == true)
                 "Odliczanie przed praktyką" else if (state.hasPendingChanges && state.config.tempoChange == org.openmetronome.domain.model.TempoChange.NEXT_BEAT)

@@ -30,6 +30,10 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.BackHandler
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.geometry.Offset
+import org.openmetronome.ui.theme.ThemePicker
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -123,9 +127,17 @@ fun OpenMetronomeApp(model: MetronomeViewModel, data: AppData, widgetStatistics:
     }
     BackHandler(enabled = page != "Metronom" && report == null) { page = "Metronom" }
     val diagnosticsTitle = stringResource(R.string.diagnostics_title)
-    Scaffold(modifier = Modifier.imePadding(), bottomBar = { PlaybackControls(state, model::start, model::stop, startEnabled = canStart, savingSession = playbackFinalizing) }) { padding ->
-        Column(Modifier.fillMaxSize().padding(padding)) {
+    val messages = remember { SnackbarHostState() }
+    Scaffold(modifier = Modifier.imePadding(), snackbarHost = { SnackbarHost(messages) }, bottomBar = {
+        Column(Modifier.navigationBarsPadding()) {
+            PlaybackControls(state, model::start, model::stop, startEnabled = canStart,
+                savingSession = playbackFinalizing, tap = if (page == "Metronom") model::tapTempo else null,
+                compact = true)
+            HorizontalDivider()
             AppNavigation(page) { page = it }
+        }
+    }) { padding ->
+        Column(Modifier.fillMaxSize().padding(padding)) {
             error?.let { message ->
                 Text(message, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(12.dp))
                 TextButton({ data.error.value = null }) { Text("Zamknij komunikat") }
@@ -135,9 +147,13 @@ fun OpenMetronomeApp(model: MetronomeViewModel, data: AppData, widgetStatistics:
                     Text(if (recoveryRequired) "Dane wymagają odzyskania. Start i edycja są zablokowane."
                         else "Przygotowywanie danych…", modifier = Modifier.padding(16.dp))
                 } else when (page) {
-                    "Presety" -> PresetsScreen(data, model)
+                    "Presety" -> PresetsScreen(data, model) { title, value ->
+                        page = "Metronom"
+                        scope.launch { messages.showSnackbar("Wczytano $title · ${value.effectiveBpmLabel} BPM · ${value.timeSignature.numerator}/${value.timeSignature.denominator}") }
+                    }
+                    "Motywy" -> ThemePicker(data) { page = "Ustawienia" }
                     "Statystyki" -> StatisticsScreen(data, model)
-                    "Ustawienia" -> SettingsScreen(model, data, notificationPermission) {
+                    "Ustawienia" -> SettingsScreen(model, data, notificationPermission, { page = "Motywy" }) {
                         @Suppress("DEPRECATION")
                         val info = context.packageManager.getPackageInfo(context.packageName, 0)
                         @Suppress("DEPRECATION")
@@ -153,7 +169,7 @@ fun OpenMetronomeApp(model: MetronomeViewModel, data: AppData, widgetStatistics:
                         onAdjustTempo = model::adjustTempo,
                         onBeatAccent = model::cycleBeatAccent,
                         onFullscreen = { fullscreen = true },
-                        onPresets = { page = "Presety" }, customSamples = customSamples,
+                        customSamples = customSamples,
                         onFinishSession = currentGroup?.takeIf { !it.completed && !playbackBusy && !sessionWriteFailed && !state.keepsScreenOn }
                             ?.playbackIds?.lastOrNull()?.takeIf { id -> latestSessions.any { it.id == id && it.finished } }?.let { id ->
                             { scope.launch { runCatching { data.previewPracticeGrouping(PracticeGroupingChange.FinishAfter(id), Instant.now()) }
@@ -178,69 +194,92 @@ fun OpenMetronomeApp(model: MetronomeViewModel, data: AppData, widgetStatistics:
 
 @Composable
 internal fun AppNavigation(page: String, select: (String) -> Unit) {
-    Surface(color = MaterialTheme.colorScheme.primaryContainer) {
-        FlowRow(Modifier.fillMaxWidth().padding(horizontal = 4.dp),
-            horizontalArrangement = Arrangement.Center,
-            itemVerticalAlignment = Alignment.CenterVertically) {
-            PageButtons(page, select)
-            IconButton({ select("Presety") }, Modifier.semantics { contentDescription = "Presety" }) {
-                Canvas(Modifier.size(24.dp)) {
-                    val ink = Color(0xFFD2E1D6)
-                    drawRect(ink, style = Stroke(2.dp.toPx()))
-                    drawLine(ink, androidx.compose.ui.geometry.Offset(size.width*.25f, size.height*.35f),
-                        androidx.compose.ui.geometry.Offset(size.width*.75f, size.height*.35f), 2.dp.toPx())
-                    drawLine(ink, androidx.compose.ui.geometry.Offset(size.width*.25f, size.height*.65f),
-                        androidx.compose.ui.geometry.Offset(size.width*.75f, size.height*.65f), 2.dp.toPx())
+    val items = listOf("Metronom" to "Metronom", "Presety" to "Presety", "Statystyki" to "Dziennik", "Ustawienia" to "Więcej")
+    val largeText = androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.25f
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        items.forEachIndexed { index, (target, title) ->
+            val active = page == target || (page == "Motywy" && target == "Ustawienia")
+            val ink = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+            Column(Modifier.weight(if (largeText && index == 0) 1.22f else 1f).testTag("navigation-$target")
+                .clickable(role = Role.Tab) { select(target) }.semantics {
+                    selected = active
+                    if (target == "Presety") contentDescription = title
+                }.padding(vertical = 5.dp).heightIn(min = 48.dp), horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center) {
+                if (!largeText) Canvas(Modifier.size(22.dp)) {
+                    val u = size.width / 24
+                    fun line(a: Int, b: Int, c: Int, d: Int) =
+                        drawLine(ink, Offset(a*u, b*u), Offset(c*u, d*u), 1.8f*u)
+                    when (index) {
+                        0 -> { line(4,21,9,3); line(9,3,14,3); line(15,7,19,21); line(4,21,19,21); line(5,17,18,17); line(11,14,18,3) }
+                        1 -> { line(2,7,21,7); line(2,17,21,17)
+                            drawCircle(ink, 3*u, Offset(16*u,7*u)); drawCircle(ink, 3*u, Offset(8*u,17*u)) }
+                        2 -> { drawRect(ink, Offset(5*u,3*u), androidx.compose.ui.geometry.Size(15*u,18*u), style = Stroke(1.7f*u))
+                            for (y in listOf(8,12,16)) { line(3,y,6,y); line(9,y,16,y) } }
+                        else -> for (x in listOf(4,12,20)) drawCircle(ink, 2*u, Offset(x*u,12*u))
+                    }
                 }
+                Text(title, style = MaterialTheme.typography.labelMedium, color = ink,
+                    fontWeight = if (active) FontWeight.Bold else FontWeight.Medium)
+                Spacer(Modifier.padding(top = 3.dp).size(32.dp, 3.dp).background(if (active) ink else Color.Transparent))
             }
         }
     }
 }
 
 @Composable
-private fun PageButtons(page: String, select: (String) -> Unit) {
-    listOf("Metronom", "Statystyki", "Ustawienia").forEach { target ->
-        TextButton({ select(target) }, Modifier.sizeIn(minHeight = 48.dp).testTag("navigation-$target").semantics {
-            selected = page == target
-            role = Role.Tab
-        }) {
-            Text(target, color = if (page == target) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-    }
-}
-
-@Composable
-private fun PresetsScreen(data: AppData, model: MetronomeViewModel) {
+private fun PresetsScreen(data: AppData, model: MetronomeViewModel, loaded: (String, MetronomeConfig) -> Unit) {
     val presets by data.presets.collectAsStateWithLifecycle(initialValue = emptyList())
     var name by rememberSaveable { mutableStateOf("") }
     var selectedId by rememberSaveable { mutableStateOf<String?>(null) }
     val selected = presets.firstOrNull { it.id == selectedId }
     var deleting by remember { mutableStateOf<Preset?>(null) }
     val editorFocus = remember { FocusRequester() }
+    val writer = rememberCoroutineScope()
+    var saving by remember { mutableStateOf(false) }
+    fun write(action: () -> kotlinx.coroutines.Deferred<Boolean>) {
+        if (saving || name.isBlank()) return
+        saving = true
+        val pending = action()
+        writer.launch {
+            try {
+                if (pending.await()) {
+                    name = ""
+                    selectedId = null
+                }
+            } finally { saving = false }
+        }
+    }
     // Keep Done within Compose: Oreo can restore cleared window focus to its sole editor.
     Column(Modifier.fillMaxSize().focusRequester(editorFocus).focusable().verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text("Presety", style = MaterialTheme.typography.headlineMedium)
-        OutlinedTextField(name, { name = it.take(120) }, label = { Text("Nazwa presetu") }, singleLine = true,
+        OutlinedTextField(name, { name = it.take(120) }, enabled = !saving, label = { Text("Nazwa presetu") }, singleLine = true,
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
             keyboardActions = KeyboardActions(onDone = { editorFocus.requestFocus() }))
-        Button({ data.savePreset(name, model.state.value.config); name = ""; selectedId = null }, enabled = name.isNotBlank()) { Text("Zapisz jako nowy") }
+        Button({ write { data.savePreset(name, model.state.value.config) } }, enabled = !saving && name.isNotBlank()) { Text("Zapisz jako nowy") }
         selected?.let { preset ->
             Text("Edytujesz: ${preset.name}")
-            TextButton({ data.renamePreset(preset, name); selectedId = null }, enabled = name.isNotBlank()) { Text("Zmień nazwę") }
-            TextButton({ data.savePreset(name, model.state.value.config, preset); selectedId = null }, enabled = name.isNotBlank()) { Text("Zastąp bieżącymi ustawieniami") }
+            TextButton({ write { data.renamePreset(preset, name) } }, enabled = !saving && name.isNotBlank()) { Text("Zmień nazwę") }
+            TextButton({ write { data.savePreset(name, model.state.value.config, preset) } }, enabled = !saving && name.isNotBlank()) { Text("Zastąp bieżącymi ustawieniami") }
         }
         if (presets.isEmpty()) Text("Nie zapisano jeszcze presetów.")
         presets.forEach { preset ->
             Card(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(12.dp)) {
-                    Text(preset.name, style = MaterialTheme.typography.titleMedium)
+                    val value = remember(preset.config) { runCatching { ConfigCodec.decode(preset.config) }.getOrNull() }
+                    Column(Modifier.fillMaxWidth().clickable(enabled = value != null) {
+                        value?.let { model.setConfig(it); loaded(preset.name, it) }
+                    }.heightIn(min = 48.dp)) {
+                        Text(preset.name, style = MaterialTheme.typography.titleMedium)
+                        value?.let { Text("${it.effectiveBpmLabel} BPM · ${it.timeSignature.numerator}/${it.timeSignature.denominator}") }
+                    }
                     Row {
                         TextButton({
-                            try { model.setConfig(ConfigCodec.decode(preset.config)) }
+                            try { val config = requireNotNull(value); model.setConfig(config); loaded(preset.name, config) }
                             catch (_: Exception) { data.error.value = "Nie można odczytać tego presetu. Nie został zmieniony." }
                         }) { Text("Wczytaj") }
-                        TextButton({ selectedId = preset.id; name = preset.name }) { Text("Edytuj") }
-                        TextButton({ deleting = preset }) { Text("Usuń") }
+                        TextButton({ selectedId = preset.id; name = preset.name }, enabled = !saving) { Text("Edytuj") }
+                        TextButton({ deleting = preset }, enabled = !saving) { Text("Usuń") }
                     }
                 }
             }
@@ -313,19 +352,33 @@ private fun StatisticsScreen(data: AppData, model: MetronomeViewModel) {
 
     var periodName by rememberSaveable { mutableStateOf(StatisticsPeriod.DAYS_7.name) }
     val period = StatisticsPeriod.valueOf(periodName)
+    var quickMinutes by rememberSaveable { mutableIntStateOf(0) }
+    if (quickMinutes > 0) ActivityDialog(null, data, WidgetShortcut(durationMinutes = quickMinutes)) { quickMinutes = 0 }
     val chart = remember(days, period, today) { PracticeStats.chart(days, period, today) }
     Column(Modifier.fillMaxSize().testTag("statistics-content").verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text("Statystyki", style = MaterialTheme.typography.headlineMedium)
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text("Dziennik", Modifier.weight(1f), style = MaterialTheme.typography.headlineMedium)
+            Button({ quickMinutes = 30 }, shape = MaterialTheme.shapes.medium) { Text("+ Dodaj") }
+        }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             FilterChip(!musicScope, { data.saveMusicScope(false) }, label = { Text("Metronom") })
             FilterChip(musicScope, { data.saveMusicScope(true) }, label = { Text("Cała aktywność") })
         }
-        if (!musicScope) DailyPracticeCard(data, today)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             listOf("Podsumowanie", "Historia", "Analiza").forEachIndexed { index, label ->
                 FilterChip(statisticsPage == index, { statisticsPage = index }, label = { Text(label) })
             }
         }
+        if (statisticsPage == 0) {
+            Text("Szybki wpis · ćwiczenia", style = MaterialTheme.typography.titleSmall)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                listOf(15, 30, 45, 60).forEach { amount ->
+                    FilledTonalButton({ quickMinutes = amount }, shape = MaterialTheme.shapes.medium,
+                        contentPadding = PaddingValues(horizontal = 8.dp)) { Text("$amount min") }
+                }
+            }
+        }
+        if (!musicScope && statisticsPage == 0) DailyPracticeCard(data, today)
         if (!musicScope) TextButton({ thresholdsOpen = true }, enabled = preferences != null) {
             Text(preferences?.let { "Progi: sesja ${it.minimumSessionSeconds} s · dzień ${it.activeDayMinutes} min" } ?: "Odczytywanie progów…")
         }
@@ -528,7 +581,7 @@ private fun PracticeBarChart(bars: List<PracticeChartBar>, unit: String) {
 
 @Composable
 private fun SettingsScreen(model: MetronomeViewModel, data: AppData,
-    notificationPermission: (() -> Unit)?, diagnostics: () -> Unit) {
+    notificationPermission: (() -> Unit)?, themes: () -> Unit, diagnostics: () -> Unit) {
     val state by model.state.collectAsStateWithLifecycle()
     val config = state.config
     val onChange = model::setConfig
@@ -536,6 +589,10 @@ private fun SettingsScreen(model: MetronomeViewModel, data: AppData,
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)) {
         Text("Ustawienia", style = MaterialTheme.typography.headlineMedium)
+        OutlinedButton(themes, Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium) {
+            Text("Motywy", Modifier.weight(1f))
+            Text(org.openmetronome.ui.theme.LocalPalette.current.name, Modifier.weight(1f))
+        }
         val display by data.displayPreferences.collectAsStateWithLifecycle(initialValue = PracticeDisplayPreferences())
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("Nie wygaszaj pełnego ekranu podczas odtwarzania", Modifier.weight(1f))

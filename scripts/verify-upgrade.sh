@@ -10,17 +10,20 @@ upgrade_dev=false
 upgrade_beta=false
 upgrade_120=false
 upgrade_121=false
+upgrade_130=false
 upgrade_test_121=false
 case "${1:-}" in
     --official) upgrade_official=true; shift ;;
     --official-beta) upgrade_official=true; upgrade_beta=true; shift ;;
     --official-1.2) upgrade_official=true; upgrade_120=true; shift ;;
     --official-1.2.1) upgrade_official=true; upgrade_121=true; shift ;;
+    --official-1.3.0) upgrade_official=true; upgrade_130=true; shift ;;
+    --test-1.3.0) upgrade_130=true; shift ;;
     --test-1.2.1) upgrade_test_121=true; shift ;;
     --official-dev) upgrade_official=true; upgrade_dev=true; shift
         release_package="$release_dev_package"; release_version="$release_dev_version" ;;
 esac
-[[ $# == 2 ]] || { echo 'Usage: verify-upgrade.sh [--official|--official-beta|--official-1.2|--official-1.2.1|--official-dev|--test-1.2.1] old.apk new.apk' >&2; exit 2; }
+[[ $# == 2 ]] || { echo 'Usage: verify-upgrade.sh [--official|--official-beta|--official-1.2|--official-1.2.1|--official-1.3.0|--official-dev|--test-1.2.1|--test-1.3.0] old.apk new.apk' >&2; exit 2; }
 : "${ANDROID_HOME:?Set ANDROID_HOME}"
 upgrade_old="$1"
 upgrade_new="$2"
@@ -52,6 +55,12 @@ if [[ "$upgrade_official" == true ]]; then
     if [[ "$upgrade_dev" == true ]]; then
         upgrade_baseline_code="$release_code"; upgrade_baseline_version="$release_version"
         upgrade_expected_cert="${OM_DEV_CERT_SHA256:?Set the expected public DEV certificate}"
+    fi
+fi
+if [[ "$upgrade_130" == true ]]; then
+    upgrade_baseline_code=25; upgrade_baseline_version=1.3.0
+    if [[ "$upgrade_official" == false ]]; then
+        [[ "$(sha256sum "$upgrade_old" | cut -d ' ' -f 1)" == 1cdb530ac7a41f4482db8a67fc7e796862d7ca03f8c43aff7723b19de2a5e94d ]]
     fi
 fi
 grep -q "^package: name='$release_package' versionCode='$upgrade_baseline_code' versionName='$upgrade_baseline_version'" <<< "$upgrade_old_badging"
@@ -151,7 +160,9 @@ open_downloads() {
 }
 
 "${upgrade_adb[@]}" shell am start -W -n "$release_package/org.openmetronome.MainActivity"
-await_ui 'text="Statystyki"'; tap_node 'text="Statystyki"'
+upgrade_old_tab='text="Statystyki"'
+if [[ "$upgrade_dev" == true ]]; then upgrade_old_tab='text="Dziennik"'; fi
+await_ui "$upgrade_old_tab"; tap_node "$upgrade_old_tab"
 await_ui 'text="Przywróć kopię"' true; tap_node 'text="Przywróć kopię"'
 open_downloads
 await_ui "text=\"$upgrade_input_name\""; tap_node "text=\"$upgrade_input_name\""
@@ -165,7 +176,7 @@ await_ui 'content-desc="91 BPM"'
 "${upgrade_adb[@]}" shell am start -W -n "$release_package/org.openmetronome.MainActivity"
 await_ui 'content-desc="91 BPM"'
 await_ui 'text="Start"'
-await_ui 'text="Statystyki"'; tap_node 'text="Statystyki"'
+await_ui 'text="Dziennik"'; tap_node 'text="Dziennik"'
 await_ui 'text="Kopia zapasowa"' true; tap_node 'text="Kopia zapasowa"'
 open_downloads
 upgrade_save_node=''

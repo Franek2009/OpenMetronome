@@ -54,7 +54,9 @@ class PlaybackCopyTest {
             }
         } }
         compose.onNodeWithText("Start").assertIsDisplayed().assertIsEnabled()
+        compose.onNodeWithText("100%").performScrollTo().performClick()
         compose.onNodeWithText("75%").assertIsDisplayed()
+        compose.onNodeWithText("Anuluj").performClick()
         compose.onNodeWithContentDescription("Puls 1: akcent").assertExists()
         val instrumentation = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
         compose.waitForIdle()

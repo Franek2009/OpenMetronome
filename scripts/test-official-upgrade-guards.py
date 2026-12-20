@@ -84,6 +84,20 @@ printf 'Signer #1 certificate SHA-256 digest: %s\n' "$cert"
                 self.assertNotEqual(0, result.returncode)
                 self.assertFalse(installed)
 
+    def test_official_130_to_140_rc(self):
+        self.metadata(26, "1.4.0-rc.1")
+        valid = {"OLD_CODE": "25", "OLD_VERSION": "1.3.0", "NEW_CODE": "26", "NEW_VERSION": "1.4.0-rc.1"}
+        result, installed = self.run_gate("--official-1.3.0", **valid)
+        self.assertEqual(73, result.returncode, result.stderr)
+        self.assertTrue(installed)
+        for change in ({"OLD_CODE": "24"}, {"OLD_VERSION": "1.3.0-rc.2"},
+                       {"NEW_CERTIFICATE": "wrong"}, {"OFFICIAL_BASELINE_SHA256": "wrong"},
+                       {"OFFICIAL_CANDIDATE_SHA256": "wrong"}):
+            with self.subTest(change=change):
+                result, installed = self.run_gate("--official-1.3.0", **(valid | change))
+                self.assertNotEqual(0, result.returncode)
+                self.assertFalse(installed)
+
     def test_official_120_baseline_enforces_all_guards(self):
         self.metadata(22, "1.2.1")
         valid = {"OLD_CODE": "21", "OLD_VERSION": "1.2.0", "NEW_CODE": "22", "NEW_VERSION": "1.2.1"}
@@ -130,8 +144,8 @@ printf 'Signer #1 certificate SHA-256 digest: %s\n' "$cert"
         self.assertNotEqual(0, result.returncode)
         self.assertFalse(installed)
 
-    def test_121_test_baseline_is_explicit_and_hash_checked_before_resigning(self):
-        self.metadata(22, "1.2.1")
+    def test_baseline_is_explicit_and_hash_checked_before_resigning(self):
+        self.metadata(26, "1.4.0-rc.1")
         (self.root / "app/build").mkdir()
         self.stub("bin/sha256sum", '''#!/usr/bin/env bash
 echo "${BASELINE_HASH}  $1"
@@ -140,18 +154,23 @@ echo "${BASELINE_HASH}  $1"
 touch "$KEY_MARKER"
 exit 73
 ''')
-        valid = {"OLD_CODE": "22", "OLD_VERSION": "1.2.1", "NEW_CODE": "22", "NEW_VERSION": "1.2.1",
-                 "BASELINE_HASH": "c95aa7caa4b1cfca586b8a5fd7a1f0a6f4d28e01657b8f1d9113a0f1a39f6e72",
-                 "KEY_MARKER": str(self.root / "key-created")}
-        result, installed = self.run_gate("--test-1.2.1", **valid)
-        self.assertNotEqual(0, result.returncode)
-        self.assertFalse(installed)
-        self.assertTrue((self.root / "key-created").exists())
-        (self.root / "key-created").unlink()
-        result, installed = self.run_gate("--test-1.2.1", **(valid | {"BASELINE_HASH": "wrong"}))
-        self.assertNotEqual(0, result.returncode)
-        self.assertFalse(installed)
-        self.assertFalse((self.root / "key-created").exists())
+        for version, code, digest in (
+            ("1.2.1", "22", "c95aa7caa4b1cfca586b8a5fd7a1f0a6f4d28e01657b8f1d9113a0f1a39f6e72"),
+            ("1.3.0", "25", "1cdb530ac7a41f4482db8a67fc7e796862d7ca03f8c43aff7723b19de2a5e94d"),
+        ):
+            with self.subTest(version=version):
+                marker = self.root / "key-created"
+                valid = {"OLD_CODE": code, "OLD_VERSION": version, "NEW_CODE": "26", "NEW_VERSION": "1.4.0-rc.1",
+                         "BASELINE_HASH": digest, "KEY_MARKER": str(marker)}
+                result, installed = self.run_gate(f"--test-{version}", **valid)
+                self.assertEqual(73, result.returncode, result.stderr)
+                self.assertFalse(installed)
+                self.assertTrue(marker.exists())
+                marker.unlink()
+                result, installed = self.run_gate(f"--test-{version}", **(valid | {"BASELINE_HASH": "wrong"}))
+                self.assertNotEqual(0, result.returncode)
+                self.assertFalse(installed)
+                self.assertFalse(marker.exists())
 
 
 if __name__ == "__main__":

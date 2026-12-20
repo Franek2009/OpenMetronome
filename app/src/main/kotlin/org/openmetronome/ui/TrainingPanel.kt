@@ -1,6 +1,8 @@
 package org.openmetronome.ui
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -22,13 +24,22 @@ import org.openmetronome.domain.model.ClickAccent
 @Composable
 fun TrainingPanel(config: MetronomeConfig, onChange: (MetronomeConfig) -> Unit, initiallyExpanded: Boolean = false) {
     var expanded by rememberSaveable(initiallyExpanded) { mutableStateOf(initiallyExpanded) }
-    TextButton(onClick = { expanded = !expanded }, modifier = Modifier.testTag("training-toggle")) {
-        Text(if (expanded) "Zwiń trening" else "Trening pulsu", style = MaterialTheme.typography.titleMedium)
+    val request = remember { BringIntoViewRequester() }
+    var reveal by remember { mutableStateOf(false) }
+    TextButton(onClick = { expanded = !expanded; reveal = expanded }, modifier = Modifier.fillMaxWidth().testTag("training-toggle")) {
+        Text(if (expanded) "Zwiń trening" else "Trening pulsu", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+        if (!expanded) Text(when {
+            config.ramp.enabled -> "Auto"
+            config.countInBars > 0 -> "Odliczanie · ${config.countInBars}"
+            config.silence.cycleEnabled || config.silence.probability > 0 -> "Wyciszenia"
+            else -> "Wył.  ›"
+        }, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
     if (!expanded) return
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text("Odliczanie przed praktyką")
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (reveal) LaunchedEffect(Unit) { request.bringIntoView(); reveal = false }
+        FlowRow(Modifier.bringIntoViewRequester(request), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             (0..2).forEach { bars ->
                 FilterChip(config.countInBars == bars, { onChange(config.copy(countInBars = bars)) },
                     label = { Text(if (bars == 0) "Bez odliczania" else "$bars takt${if (bars == 1) "" else "y"}") })

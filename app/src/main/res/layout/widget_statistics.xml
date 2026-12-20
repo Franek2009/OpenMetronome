@@ -10,31 +10,31 @@
   <LinearLayout android:id="@+id/widget_week" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:minHeight="38dp" android:orientation="horizontal" android:paddingTop="4dp" android:visibility="gone">
     <LinearLayout android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:orientation="vertical" android:gravity="center_horizontal">
       <ProgressBar android:id="@+id/widget_day_0" style="?android:attr/progressBarStyleHorizontal" android:layout_width="12dp" android:layout_height="0dp" android:layout_weight="1" android:progressDrawable="@drawable/widget_vertical_progress" android:max="100"/>
-      <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Pn" android:textSize="10sp" android:textColor="#BAC2B9" android:importantForAccessibility="no"/>
+      <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:id="@+id/widget_label_day_0" android:text="Pn" android:textSize="10sp" android:textColor="#BAC2B9" android:importantForAccessibility="no"/>
     </LinearLayout>
     <LinearLayout android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:orientation="vertical" android:gravity="center_horizontal">
       <ProgressBar android:id="@+id/widget_day_1" style="?android:attr/progressBarStyleHorizontal" android:layout_width="12dp" android:layout_height="0dp" android:layout_weight="1" android:progressDrawable="@drawable/widget_vertical_progress" android:max="100"/>
-      <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Wt" android:textSize="10sp" android:textColor="#BAC2B9" android:importantForAccessibility="no"/>
+      <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:id="@+id/widget_label_day_1" android:text="Wt" android:textSize="10sp" android:textColor="#BAC2B9" android:importantForAccessibility="no"/>
     </LinearLayout>
     <LinearLayout android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:orientation="vertical" android:gravity="center_horizontal">
       <ProgressBar android:id="@+id/widget_day_2" style="?android:attr/progressBarStyleHorizontal" android:layout_width="12dp" android:layout_height="0dp" android:layout_weight="1" android:progressDrawable="@drawable/widget_vertical_progress" android:max="100"/>
-      <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Śr" android:textSize="10sp" android:textColor="#BAC2B9" android:importantForAccessibility="no"/>
+      <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:id="@+id/widget_label_day_2" android:text="Śr" android:textSize="10sp" android:textColor="#BAC2B9" android:importantForAccessibility="no"/>
     </LinearLayout>
     <LinearLayout android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:orientation="vertical" android:gravity="center_horizontal">
       <ProgressBar android:id="@+id/widget_day_3" style="?android:attr/progressBarStyleHorizontal" android:layout_width="12dp" android:layout_height="0dp" android:layout_weight="1" android:progressDrawable="@drawable/widget_vertical_progress" android:max="100"/>
-      <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Cz" android:textSize="10sp" android:textColor="#BAC2B9" android:importantForAccessibility="no"/>
+      <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:id="@+id/widget_label_day_3" android:text="Cz" android:textSize="10sp" android:textColor="#BAC2B9" android:importantForAccessibility="no"/>
     </LinearLayout>
     <LinearLayout android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:orientation="vertical" android:gravity="center_horizontal">
       <ProgressBar android:id="@+id/widget_day_4" style="?android:attr/progressBarStyleHorizontal" android:layout_width="12dp" android:layout_height="0dp" android:layout_weight="1" android:progressDrawable="@drawable/widget_vertical_progress" android:max="100"/>
-      <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Pt" android:textSize="10sp" android:textColor="#BAC2B9" android:importantForAccessibility="no"/>
+      <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:id="@+id/widget_label_day_4" android:text="Pt" android:textSize="10sp" android:textColor="#BAC2B9" android:importantForAccessibility="no"/>
     </LinearLayout>
     <LinearLayout android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:orientation="vertical" android:gravity="center_horizontal">
       <ProgressBar android:id="@+id/widget_day_5" style="?android:attr/progressBarStyleHorizontal" android:layout_width="12dp" android:layout_height="0dp" android:layout_weight="1" android:progressDrawable="@drawable/widget_vertical_progress" android:max="100"/>
-      <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="So" android:textSize="10sp" android:textColor="#BAC2B9" android:importantForAccessibility="no"/>
+      <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:id="@+id/widget_label_day_5" android:text="So" android:textSize="10sp" android:textColor="#BAC2B9" android:importantForAccessibility="no"/>
     </LinearLayout>
     <LinearLayout android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:orientation="vertical" android:gravity="center_horizontal">
       <ProgressBar android:id="@+id/widget_day_6" style="?android:attr/progressBarStyleHorizontal" android:layout_width="12dp" android:layout_height="0dp" android:layout_weight="1" android:progressDrawable="@drawable/widget_vertical_progress" android:max="100"/>
-      <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Nd" android:textSize="10sp" android:textColor="#BAC2B9" android:importantForAccessibility="no"/>
+      <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:id="@+id/widget_label_day_6" android:text="Nd" android:textSize="10sp" android:textColor="#BAC2B9" android:importantForAccessibility="no"/>
     </LinearLayout>
   </LinearLayout>
 </LinearLayout>
