@@ -28,6 +28,7 @@ class FullscreenPracticeTest {
                     onConfigChange = { state.value = state.value.copy(config = it) }, onFullscreen = {})
             }
         } }
+        compose.onNodeWithText("100%").assertIsDisplayed().performClick()
         compose.onNodeWithText("75%").assertIsDisplayed().performClick()
         compose.onNodeWithContentDescription("Tempo wynikowe 90.75 BPM").assertIsDisplayed()
         compose.onNodeWithText("Start").assertIsDisplayed()

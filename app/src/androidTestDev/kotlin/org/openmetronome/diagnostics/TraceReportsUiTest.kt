@@ -26,7 +26,7 @@ class TraceReportsUiTest {
         try {
             capture.trace.record(PcmTraceKind.BEAT, 10); capture.trace.close(); capture.finishControls()
             compose.waitUntil(10000) { store.status.value.active == 0 }
-            compose.onAllNodesWithText("Ustawienia").onFirst().performClick()
+            compose.onNodeWithTag("navigation-Ustawienia").assertIsDisplayed().performClick()
             compose.onNodeWithText("Odśwież raporty DEV").performScrollTo().performClick()
             compose.waitUntil(10000) { compose.onAllNodesWithText(capture.reportId.toString()).fetchSemanticsNodes().isNotEmpty() }
             compose.onNodeWithText("Usuń raport").performScrollTo().performClick()

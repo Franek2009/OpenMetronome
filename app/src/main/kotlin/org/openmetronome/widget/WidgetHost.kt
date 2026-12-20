@@ -15,6 +15,8 @@ import kotlinx.coroutines.sync.withLock
 import org.openmetronome.MainActivity
 import org.openmetronome.OpenMetronomeApplication
 import org.openmetronome.R
+import org.openmetronome.ui.theme.Palette
+import org.openmetronome.ui.theme.foreground
 import org.openmetronome.audio.MetronomeState
 import org.openmetronome.data.*
 import java.time.LocalDate
@@ -30,6 +32,7 @@ internal val widgetFailureHandler = CoroutineExceptionHandler { _, error ->
 object WidgetHost {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate + widgetFailureHandler)
     private val playback = MutableStateFlow<WidgetPlayback?>(null)
+    private var themeJob: Job? = null
     private var controlsJob: Job? = null
     private var dateJob: Job? = null
     private var statisticsJob: Job? = null
@@ -56,6 +59,8 @@ object WidgetHost {
     @OptIn(ExperimentalCoroutinesApi::class)
     private fun observe(context: Context) {
         if (!hasWidgets(context)) {
+            themeJob?.cancel()
+            themeJob = null
             controlsJob?.cancel()
             dateJob?.cancel()
             statisticsJob?.cancel()
@@ -63,6 +68,13 @@ object WidgetHost {
             dateJob = null
             statisticsJob = null
             return
+        }
+        if (themeJob?.isActive != true) {
+            val app = context.applicationContext as OpenMetronomeApplication
+            themeJob = scope.launch(start = CoroutineStart.LAZY) {
+                app.data.appearance.collect { refresh(app) }
+            }
+            themeJob?.start()
         }
         if (controlsJob?.isActive != true) {
             controlsJob = scope.launch { playback.filterNotNull().collect { drawControls(context, it) } }
@@ -129,6 +141,10 @@ object WidgetHost {
             try { observe(app) }
             catch (error: RuntimeException) { Log.w("OpenMetronomeWidget", "Launcher unavailable", error) }
         }
+    }
+
+    fun appearanceChanged(context: Context) {
+        scope.launch { refresh(context) }
     }
 
     fun clockChanged() { clockRevision.value += 1 }
@@ -222,14 +238,33 @@ object WidgetHost {
         }
     }
 
+    private fun palette(context: Context): Palette {
+        val mode = context.resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK
+        return (context.applicationContext as OpenMetronomeApplication).data.appearance.value.current(
+            mode == android.content.res.Configuration.UI_MODE_NIGHT_YES)
+    }
+
+    private fun RemoteViews.panel(p: Palette, vararg labels: Int) {
+        setInt(R.id.widget_root, "setBackgroundColor", p.background)
+        for (label in labels) setTextColor(label, p.ink)
+    }
+
+    private fun RemoteViews.control(id: Int, p: Palette, active: Boolean) {
+        val color = if (active) p.accent else p.panel
+        setInt(id, "setBackgroundColor", color)
+        setTextColor(id, foreground(color))
+    }
+
     internal fun activityViews(context: Context, id: Int, provider: Class<*>, config: WidgetConfiguration): RemoteViews {
         if (provider == AddActivityWidget::class.java) {
             return RemoteViews(context.packageName, R.layout.widget_activity_add).apply {
+                control(R.id.widget_activity_add, palette(context), true)
                 setOnClickPendingIntent(R.id.widget_activity_add, activityIntent(context, id, -1))
             }
         }
         if (provider == ActivityTemplateWidget::class.java) {
             return RemoteViews(context.packageName, R.layout.widget_activity_template).apply {
+                panel(palette(context), R.id.widget_activity_open, R.id.widget_activity_configure)
                 setTextViewText(R.id.widget_activity_open, "+ ${config.category.widgetLabel()}\n${config.instrument.takeIf { it.isNotBlank() }?.let { "$it\n" }.orEmpty()}${config.durationMinutes} min")
                 setOnClickPendingIntent(R.id.widget_activity_open, activityIntent(context, id, -1))
                 setOnClickPendingIntent(R.id.widget_activity_configure, configureIntent(context, id))
@@ -237,6 +272,8 @@ object WidgetHost {
         }
         require(provider == ActivityShortcutsWidget::class.java)
         return RemoteViews(context.packageName, R.layout.widget_activity_shortcuts).apply {
+            panel(palette(context), R.id.widget_activity_configure, R.id.widget_shortcut_1, R.id.widget_shortcut_2,
+                R.id.widget_shortcut_3, R.id.widget_shortcut_4)
             listOf(R.id.widget_shortcut_1, R.id.widget_shortcut_2, R.id.widget_shortcut_3, R.id.widget_shortcut_4).forEachIndexed { index, view ->
                 val shortcut = config.shortcuts.getOrNull(index) ?: defaultWidgetShortcuts()[index]
                 val duration = if (shortcut.durationMinutes % 60 == 0) "${shortcut.durationMinutes / 60}h" else "${shortcut.durationMinutes}m"
@@ -274,6 +311,9 @@ object WidgetHost {
     internal fun controlViews(context: Context, value: WidgetPlayback?, controls: Boolean, expanded: Boolean,
         error: String? = null): RemoteViews {
         val views = RemoteViews(context.packageName, if (controls) R.layout.widget_control else R.layout.widget_mini)
+        val p = palette(context)
+        views.panel(p, R.id.widget_bpm, R.id.widget_status)
+        views.control(R.id.widget_play, p, true)
         views.setTextViewText(R.id.widget_bpm, value?.let { "${it.bpm} BPM" } ?: "— BPM")
         views.setOnClickPendingIntent(R.id.widget_bpm, open(context))
         val status = error ?: value?.status ?: "Otwórz aplikację"
@@ -284,6 +324,9 @@ object WidgetHost {
         views.setTextViewText(R.id.widget_play, if (value?.running == true) "■ Stop" else "▶ Start")
         views.setOnClickPendingIntent(R.id.widget_play, if (value == null) open(context) else action(context, if (value.running) "stop" else "start"))
         if (controls) {
+            views.setTextColor(R.id.widget_base, p.muted)
+            views.control(R.id.widget_minus, p, false)
+            views.control(R.id.widget_plus, p, false)
             views.setTextViewText(R.id.widget_base, value?.let { "${it.base} × ${it.percent}%${if (it.pending) " →" else ""}" } ?: "")
             views.setViewVisibility(R.id.widget_base, if (value != null && (value.percent != 100 || value.pending)) View.VISIBLE else View.GONE)
             views.setContentDescription(R.id.widget_base, value?.let {
@@ -292,8 +335,7 @@ object WidgetHost {
             listOf(R.id.widget_100 to 100, R.id.widget_75 to 75, R.id.widget_50 to 50, R.id.widget_25 to 25).forEach { (view, percent) ->
                 views.setTextViewText(view, "$percent%")
                 views.setContentDescription(view, "$percent%${if (value?.percent == percent) ", wybrane" else ""}")
-                views.setInt(view, "setBackgroundResource", if (value?.percent == percent) R.drawable.widget_selected else R.drawable.widget_outline)
-                views.setTextColor(view, if (value?.percent == percent) 0xFF102B1B.toInt() else 0xFFE0E2DB.toInt())
+                views.control(view, p, value?.percent == percent)
                 views.setOnClickPendingIntent(view, action(context, percent.toString()))
             }
             views.setViewVisibility(R.id.widget_steps, if (expanded) View.VISIBLE else View.GONE)
@@ -319,6 +361,9 @@ object WidgetHost {
     internal fun statisticsViews(context: Context, id: Int, config: WidgetConfiguration,
         value: Result<WidgetStatistics>?, expanded: Boolean): RemoteViews {
             val views = RemoteViews(context.packageName, R.layout.widget_statistics)
+            views.panel(palette(context), R.id.widget_statistics_title, R.id.widget_stats, R.id.widget_streak, R.id.widget_configure,
+                R.id.widget_label_day_0, R.id.widget_label_day_1, R.id.widget_label_day_2, R.id.widget_label_day_3,
+                R.id.widget_label_day_4, R.id.widget_label_day_5, R.id.widget_label_day_6)
             views.setTextViewText(R.id.widget_statistics_title, if (config.scope == WidgetStatisticsScope.MUSIC) "Dzisiaj · cała aktywność" else "Dzisiaj · metronom")
             val summary = value?.getOrNull()
             views.setTextViewText(R.id.widget_stats, when { value == null -> "Ładowanie statystyk…"; value.isFailure -> "Statystyki niedostępne"; else -> dailyPracticeDuration(summary!!.todayMs) })

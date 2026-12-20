@@ -82,7 +82,7 @@ class SimulatedControlsTest {
         }
         compose.onNodeWithText("OpenMetronome").assertDoesNotExist()
         for (page in listOf("Metronom", "Statystyki", "Ustawienia")) {
-            compose.onNodeWithText(page).assertIsDisplayed().performClick()
+            compose.onNodeWithText(when(page) { "Ustawienia" -> "Więcej"; "Statystyki" -> "Dziennik"; else -> page }).assertIsDisplayed().performClick()
             compose.runOnIdle { assertEquals(page, selected) }
         }
         compose.onNodeWithContentDescription("Presety").assertIsDisplayed().performClick()

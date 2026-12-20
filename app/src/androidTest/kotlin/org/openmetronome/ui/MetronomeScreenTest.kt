@@ -59,12 +59,12 @@ class MetronomeScreenTest {
 
     @Test
     fun initialScreenShowsDefaultsAndReadyAudio() {
-        compose.onNodeWithText(text(R.string.app_name)).assertDoesNotExist()
+        compose.onNodeWithText(text(R.string.app_name)).assertIsDisplayed()
         compose.onNodeWithText("Metronom").assertIsDisplayed()
         compose.onNodeWithContentDescription("Presety").assertIsDisplayed()
         compose.onNodeWithContentDescription(text(R.string.tempo_value, 120))
             .assertIsDisplayed()
-        compose.onNodeWithText("4/4").performScrollTo().assertIsSelected()
+        compose.onNodeWithText("4/4").assertIsDisplayed()
         compose.onNodeWithContentDescription("Puls 1: akcent").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText(text(R.string.start)).assertIsDisplayed().assertIsEnabled()
         compose.onNodeWithText(text(R.string.foreground_notice))
@@ -94,7 +94,9 @@ class MetronomeScreenTest {
     @Test
     fun settingsSurviveActivityRecreation() {
         setSlider(87f)
-        compose.onNodeWithText("6/8").performScrollTo().performClick().assertIsSelected()
+        compose.onNodeWithText("Metrum").performScrollTo().performClick()
+        compose.onNodeWithText("6/8").performScrollTo().performClick()
+        compose.runOnIdle { org.junit.Assert.assertEquals(TimeSignature.SIX_EIGHT, ViewModelProvider(compose.activity)[MetronomeViewModel::class.java].state.value.config.timeSignature) }
         compose.onNodeWithContentDescription("Puls 1: akcent").performScrollTo().performClick()
         compose.onNodeWithContentDescription("Puls 1: cisza").performClick()
 
@@ -102,7 +104,7 @@ class MetronomeScreenTest {
 
         compose.onNodeWithContentDescription(text(R.string.tempo_value, 87))
             .performScrollTo().assertIsDisplayed()
-        compose.onNodeWithText("6/8").performScrollTo().assertIsSelected()
+        compose.onNodeWithText("6/8").performScrollTo().assertIsDisplayed()
         compose.onNodeWithContentDescription("Puls 1: zwykły").performScrollTo().assertIsDisplayed()
     }
 

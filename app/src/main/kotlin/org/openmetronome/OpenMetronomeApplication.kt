@@ -19,6 +19,11 @@ open class OpenMetronomeApplication : Application() {
         org.openmetronome.widget.WidgetHost.widgetsChanged(this)
     }
 
+    override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
+        super.onConfigurationChanged(newConfig)
+        org.openmetronome.widget.WidgetHost.appearanceChanged(this)
+    }
+
     /** Platform composition root; instrumentation can guard or replace hardware output. */
     open fun createAudioEngine(context: Context): AudioEngine {
         val manager = context.getSystemService(AudioManager::class.java)

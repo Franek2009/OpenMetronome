@@ -13,6 +13,11 @@
       android:label="@string/app_name"
       android:supportsRtl="true"
       android:theme="@style/Theme.OpenMetronome">
+    <provider android:name="androidx.core.content.FileProvider"
+        android:authorities="${applicationId}.themes" android:exported="false"
+        android:grantUriPermissions="true">
+      <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/shared_themes" />
+    </provider>
     <receiver android:name=".widget.MiniWidget" android:exported="false" android:label="@string/widget_mini_name">
       <intent-filter>
         <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />

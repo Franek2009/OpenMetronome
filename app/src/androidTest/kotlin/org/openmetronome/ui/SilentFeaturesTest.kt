@@ -59,6 +59,44 @@ class SilentFeaturesTest {
         }
     }
 
+    @Test fun themePreviewCancellationAndCustomPaletteSurviveRotation() {
+        val original = data.appearance.value
+        try {
+            page("Ustawienia")
+            click("Motywy")
+            click("Kontrabas")
+            compose.onNodeWithText("Anuluj").performClick()
+            assertEquals(original, data.appearance.value)
+            click("Motywy")
+            click("+ Stwórz motyw")
+            compose.onNodeWithContentDescription("Błękitny").performClick()
+            compose.onNodeWithText("Pomieszaj").performClick()
+            compose.activityRule.scenario.recreate()
+            compose.onNodeWithText("Zapisz i użyj").performClick()
+            compose.waitUntil(10000) { data.appearance.value.custom.size == original.custom.size + 1 }
+            val stored = data.appearance.value
+            assertEquals(stored, org.openmetronome.ui.theme.ThemeCodec.decode(org.openmetronome.ui.theme.ThemeCodec.encode(stored)))
+            val item = stored.custom.first()
+            val json = org.openmetronome.ui.theme.ThemeCodec.export(item)
+            val imported = org.openmetronome.ui.theme.ThemeCodec.import(json)
+            assertNotEquals(item.id, imported.id)
+            assertEquals(item.colors, imported.colors)
+            assertTrue(runCatching { org.openmetronome.ui.theme.ThemeCodec.import(json + "bad") }.isFailure)
+            assertEquals(PlaybackStatus.STOPPED, model.state.value.audio.status)
+        } finally {
+            runBlocking(Dispatchers.IO) { data.settings.saveAppearance(original) }
+        }
+    }
+
+    @Test fun quickHourEndsInThePastAndCanBeSaved() {
+        page("Statystyki")
+        compose.onNodeWithText("60 min").performScrollTo().performClick()
+        compose.onNodeWithText("Aktywność nie może kończyć się w przyszłości.").assertDoesNotExist()
+        compose.onNodeWithText("Zapisz").assertIsEnabled().performClick()
+        compose.waitUntil(10000) { compose.onAllNodesWithText("Zapisz").fetchSemanticsNodes().isEmpty() }
+        assertEquals(PlaybackStatus.STOPPED, model.state.value.audio.status)
+    }
+
     @Test fun trainingEditorsRejectInvalidNumbersAndPreserveConfigAcrossRotation() {
         expandTraining()
         compose.onNodeWithContentDescription("Prawdopodobieństwo wyciszenia")
@@ -79,7 +117,10 @@ class SilentFeaturesTest {
         field("Tempo docelowe", "137")
         field("Krok BPM", "17")
         field("Co ile taktów", "2")
-        compose.onNodeWithText(Subdivision.TRIPLETS.label).performScrollTo().performClick().assertIsSelected()
+        if (compose.onAllNodesWithText(Subdivision.TRIPLETS.label).fetchSemanticsNodes().isEmpty())
+            compose.onNodeWithText("Podział").performScrollTo().performClick()
+        compose.onNodeWithText(Subdivision.TRIPLETS.label).performScrollTo().performClick()
+        compose.onNode(hasText(Subdivision.TRIPLETS.label) and isSelected()).assertIsSelected()
         compose.onNodeWithText("Akcenty podziałów").performScrollTo().performClick()
         compose.onNodeWithText("Podział 2: zwykły").performScrollTo().performClick()
         compose.onNodeWithText("Podział 2: akcent").performClick()
@@ -188,6 +229,8 @@ class SilentFeaturesTest {
         compose.runOnIdle { model.setConfig(MetronomeConfig()) }
         click("Wczytaj")
         compose.runOnIdle { assertEquals(config, model.state.value.config) }
+        compose.onNodeWithTag("instrument-panel").assertExists()
+        page("Presety")
         click("Edytuj")
         field("Nazwa presetu", "Nowa nazwa")
         click("Zmień nazwę")
@@ -370,14 +413,14 @@ class SilentFeaturesTest {
     }
 
     @Test fun tapButtonDoesNotAutoplayAndFirstTapAfterNavigationKeepsTempo() {
-        compose.onNodeWithText("Tap tempo").performScrollTo().performClick()
+        compose.onNodeWithText("Tap tempo").assertIsDisplayed().performClick()
         compose.runOnIdle {
             assertEquals(120, model.state.value.config.tempo.bpm)
             model.setTempo(87)
         }
         page("Presety")
         page("Metronom")
-        compose.onNodeWithText("Tap tempo").performScrollTo().performClick()
+        compose.onNodeWithText("Tap tempo").assertIsDisplayed().performClick()
         compose.runOnIdle {
             assertEquals(87, model.state.value.config.tempo.bpm)
             assertEquals(PlaybackStatus.STOPPED, model.state.value.audio.status)
@@ -1287,6 +1330,12 @@ class SilentFeaturesTest {
         compose.onNodeWithText("Historia").performClick()
         compose.onNodeWithText("+ Dodaj aktywność").performScrollTo().performClick()
         compose.onNodeWithText("60 min").performScrollTo().performClick()
+        compose.onNodeWithText("Zapisz").assertIsEnabled()
+        compose.onNodeWithText("Aktywność nie może kończyć się w przyszłości.").assertDoesNotExist()
+
+        // A quick duration counts back from now. A manual start must stay fixed.
+        compose.onNodeWithText("Data RRRR-MM-DD").performTextReplacement(java.time.LocalDate.now().plusDays(1).toString())
+        compose.onNodeWithText("30 min").performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
         compose.onNodeWithText("Aktywność nie może kończyć się w przyszłości.").assertExists()
         compose.onNodeWithText("Zapisz").assertIsNotEnabled()
     }
@@ -1463,8 +1512,7 @@ class SilentFeaturesTest {
     }
     private fun click(label: String) = clickWhenStationary(compose.onNodeWithText(label))
     private fun page(label: String) {
-        if (label == "Presety") compose.onNodeWithContentDescription("Presety").performClick()
-        else compose.onAllNodesWithText(label)[0].performClick()
+        compose.onNodeWithTag("navigation-$label").performClick()
     }
     private fun awaitPresets(predicate: (List<Preset>) -> Boolean) {
         try {

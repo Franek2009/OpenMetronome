@@ -1,5 +1,13 @@
 # Zmiany
 
+## 1.4.0-rc.1 — kandydat do testów
+
+- Dolna nawigacja, podziałka tempa, metrum i trening przy głównym widoku.
+- Szybki wpis w Dzienniku i potwierdzenie wczytania presetu.
+- 30 palet, lokalny kreator, import i eksport JSON oraz wybór dzienny i nocny.
+
+[Zakres i sposób testowania](docs/releases/1.4.0-rc.1.md).
+
 ## 1.3.0 — wydanie stabilne, 20 grudnia 2026 (CET)
 
 Android 8+, `versionCode 25`. [Pełna lista zmian od 1.2.1](docs/releases/1.3.0.md).
