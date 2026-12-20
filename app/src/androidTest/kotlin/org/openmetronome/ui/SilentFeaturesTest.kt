@@ -1334,8 +1334,8 @@ class SilentFeaturesTest {
         compose.onNodeWithText("Aktywność nie może kończyć się w przyszłości.").assertDoesNotExist()
 
         // A quick duration counts back from now. A manual start must stay fixed.
-        field("Data RRRR-MM-DD", java.time.LocalDate.now().plusDays(1).toString())
-        compose.onNodeWithText("30 min").performScrollTo().performClick()
+        compose.onNodeWithText("Data RRRR-MM-DD").performTextReplacement(java.time.LocalDate.now().plusDays(1).toString())
+        compose.onNodeWithText("30 min").performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
         compose.onNodeWithText("Aktywność nie może kończyć się w przyszłości.").assertExists()
         compose.onNodeWithText("Zapisz").assertIsNotEnabled()
     }
