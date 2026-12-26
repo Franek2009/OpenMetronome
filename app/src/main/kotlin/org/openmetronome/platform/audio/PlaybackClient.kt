@@ -54,16 +54,19 @@ class PlaybackClient(context: Context) : MetronomePort {
     }
     private val bound = this.context.bindService(Intent(this.context, MetronomeService::class.java), connection, Context.BIND_AUTO_CREATE)
 
-    override fun editConfig(transform: (MetronomeConfig) -> MetronomeConfig) {
+    override fun editConfig(transform: (MetronomeConfig) -> MetronomeConfig): Boolean {
+        var accepted = false
         data.editConfiguration {
-            if (!closed) {
-                edited = true
-                mutableState.update { it.copy(config = transform(it.config)) }
-                controller?.editConfig { mutableState.value.config }
-                // Enqueue synchronously before a following backup can reserve admission.
-                data.saveSettings(mutableState.value.config)
-            }
+            if (closed) return@editConfiguration
+            val config = transform(mutableState.value.config)
+            if (controller?.editConfig { config } == false) return@editConfiguration
+            edited = true
+            mutableState.update { it.copy(config = config) }
+            // Enqueue synchronously before a following backup can reserve admission.
+            data.saveSettings(config)
+            accepted = true
         }
+        return accepted
     }
     override fun start() {
         if (closed || mutableState.value.keepsScreenOn || data.backupLiveReserved || data.recoveryRequired.value || data.playbackFinalizing.value) return

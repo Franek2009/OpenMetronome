@@ -149,7 +149,8 @@ fun OpenMetronomeApp(model: MetronomeViewModel, data: AppData, widgetStatistics:
                 } else when (page) {
                     "Presety" -> PresetsScreen(data, model) { title, value ->
                         page = "Metronom"
-                        scope.launch { messages.showSnackbar("Wczytano $title · ${value.effectiveBpmLabel} BPM · ${value.timeSignature.numerator}/${value.timeSignature.denominator}") }
+                        val status = if (model.state.value.hasPendingChanges) "Oczekuje na zastosowanie" else "Wczytano"
+                        scope.launch { messages.showSnackbar("$status $title · ${value.effectiveBpmLabel} BPM · ${value.timeSignature.numerator}/${value.timeSignature.denominator}") }
                     }
                     "Motywy" -> ThemePicker(data) { page = "Ustawienia" }
                     "Statystyki" -> StatisticsScreen(data, model)
@@ -250,6 +251,13 @@ private fun PresetsScreen(data: AppData, model: MetronomeViewModel, loaded: (Str
             } finally { saving = false }
         }
     }
+    fun load(title: String, config: MetronomeConfig?) {
+        when {
+            config == null -> data.error.value = "Nie można odczytać tego presetu. Nie został zmieniony."
+            model.trySetConfig(config) -> loaded(title, config)
+            else -> data.error.value = "Nie można teraz wczytać presetu. Spróbuj ponownie po zakończeniu operacji."
+        }
+    }
     // Keep Done within Compose: Oreo can restore cleared window focus to its sole editor.
     Column(Modifier.fillMaxSize().focusRequester(editorFocus).focusable().verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text("Presety", style = MaterialTheme.typography.headlineMedium)
@@ -268,16 +276,13 @@ private fun PresetsScreen(data: AppData, model: MetronomeViewModel, loaded: (Str
                 Column(Modifier.padding(12.dp)) {
                     val value = remember(preset.config) { runCatching { ConfigCodec.decode(preset.config) }.getOrNull() }
                     Column(Modifier.fillMaxWidth().clickable(enabled = value != null) {
-                        value?.let { model.setConfig(it); loaded(preset.name, it) }
+                        load(preset.name, value)
                     }.heightIn(min = 48.dp)) {
                         Text(preset.name, style = MaterialTheme.typography.titleMedium)
                         value?.let { Text("${it.effectiveBpmLabel} BPM · ${it.timeSignature.numerator}/${it.timeSignature.denominator}") }
                     }
                     Row {
-                        TextButton({
-                            try { val config = requireNotNull(value); model.setConfig(config); loaded(preset.name, config) }
-                            catch (_: Exception) { data.error.value = "Nie można odczytać tego presetu. Nie został zmieniony." }
-                        }) { Text("Wczytaj") }
+                        TextButton({ load(preset.name, value) }) { Text("Wczytaj") }
                         TextButton({ selectedId = preset.id; name = preset.name }, enabled = !saving) { Text("Edytuj") }
                         TextButton({ deleting = preset }, enabled = !saving) { Text("Usuń") }
                     }

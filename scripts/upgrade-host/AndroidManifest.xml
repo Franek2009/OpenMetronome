@@ -1,0 +1,6 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="org.openmetronome.upgradehost">
+    <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="35"/>
+    <queries><package android:name="org.openmetronome"/></queries>
+    <application android:allowBackup="false" android:theme="@android:style/Theme.Material.Light"/>
+    <instrumentation android:name=".Probe" android:targetPackage="org.openmetronome.upgradehost"/>
+</manifest>

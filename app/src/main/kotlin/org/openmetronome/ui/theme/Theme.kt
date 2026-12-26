@@ -40,9 +40,9 @@ internal fun PaletteTheme(palette: Palette, content: @Composable () -> Unit) {
         val bg = Color(p.background)
         val panel = Color(p.surface)
         val text = Color(p.ink)
-        val main = Color(readable(p.accent, p.background, 4.55))
+        val main = Color(p.primary)
         val onMain = Color(foreground(main.toArgb()))
-        val muted = Color(readable(p.muted, p.surface, 4.5))
+        val muted = Color(p.muted)
         val rule = Color(mix(p.background, p.ink, if (p.id == "high-contrast") .7 else .24))
         base.copy(
             primary = main, onPrimary = onMain, primaryContainer = panel, onPrimaryContainer = text,
@@ -53,7 +53,7 @@ internal fun PaletteTheme(palette: Palette, content: @Composable () -> Unit) {
             surfaceContainerHigh = panel, surfaceContainerHighest = panel, surfaceContainerLowest = bg,
             surfaceBright = panel, surfaceDim = bg, surfaceTint = Color.Transparent,
             inverseSurface = text, inverseOnSurface = bg, outline = Color(p.line), outlineVariant = rule,
-            error = Color(readable(0xffdf403b.toInt(), p.surface, 4.6)),
+            error = Color(p.error), onError = Color(foreground(p.error)),
         )
     }
     val shape = remember(palette.id) {

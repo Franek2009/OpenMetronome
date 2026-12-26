@@ -15,7 +15,8 @@ class MetronomeViewModel(
     val state = controller.state
     fun tapTempo() { tapEstimator.tap(monotonicNanos())?.let(::setTempo) }
     fun resetTapTempo() = tapEstimator.reset()
-    fun setConfig(config: MetronomeConfig) = controller.editConfig { config }
+    fun setConfig(config: MetronomeConfig) { trySetConfig(config) }
+    fun trySetConfig(config: MetronomeConfig): Boolean = controller.editConfig { config }
 
     fun setTempo(bpm: Int) {
         controller.editConfig {

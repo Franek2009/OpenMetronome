@@ -11,6 +11,8 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import org.openmetronome.ui.theme.LocalPalette
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -56,7 +58,7 @@ internal fun FullscreenPractice(state: MetronomeState, onStart: () -> Unit, onSt
                     repeat(config.timeSignature.pulsesPerBar) { beat ->
                         val lit = config.visualPulse && !reduceMotion && pulse?.beat == beat
                         Box(Modifier.size(32.dp).background(
-                            if (lit) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
+                            if (lit) Color(LocalPalette.current.pulse) else MaterialTheme.colorScheme.surfaceVariant,
                             CircleShape).semantics { contentDescription = "Puls pełnego ekranu ${beat + 1}${if (lit) ": teraz" else ""}" })
                     }
                 }

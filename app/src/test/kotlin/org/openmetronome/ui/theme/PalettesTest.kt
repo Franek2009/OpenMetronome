@@ -20,6 +20,24 @@ class PalettesTest {
         }
     }
 
+    @Test fun textAndIndicatorsWorkOnBothSurfacesEvenAtTheBlackWhiteBoundary() {
+        val values = listOf("#000000", "#FFFFFF", "#777777", "#757575", "#80FF80").map(::rgb)
+        val custom = values.flatMap { bg -> values.flatMap { panel -> values.map { accent ->
+            Palette("user-test", "Test", listOf(bg, panel, accent, panel))
+        } } }
+        for (p in builtins + custom) {
+            for (surface in listOf(p.background, p.surface)) {
+                for (text in listOf(p.ink, p.muted, p.primary, p.error))
+                    assertTrue(p.toString(), contrast(surface, text) >= 4.5)
+                for (indicator in listOf(p.pulse, p.accent, p.line))
+                    assertTrue(p.toString(), contrast(surface, indicator) >= 3.0)
+            }
+            for (control in listOf(p.primary, p.error, p.accent, p.panel))
+                assertTrue(contrast(control, foreground(control)) >= 4.5)
+            assertTrue(contrast(p.accent, p.track) >= 3.0)
+        }
+    }
+
     @Test fun automaticSwitchAndRemovingACustomPaletteKeepIndependentSelections() {
         val own = Palette("user-example", "Próba", suggest(listOf(rgb("#88DD10")), 1, 0))
         val saved = Appearance(automatic = true, custom = listOf(own)).choose(own.id, false)

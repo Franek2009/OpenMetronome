@@ -98,6 +98,22 @@ printf 'Signer #1 certificate SHA-256 digest: %s\n' "$cert"
                 self.assertNotEqual(0, result.returncode)
                 self.assertFalse(installed)
 
+    def test_stable_140_requires_original_signatures_and_correct_baselines(self):
+        self.metadata(27, "1.4.0")
+        for version, code in (("1.3.0", "25"), ("1.4.0-rc.1", "26")):
+            mode = "--official-" + version
+            valid = dict(OLD_CODE=code, OLD_VERSION=version, NEW_CODE="27", NEW_VERSION="1.4.0")
+            result, installed = self.run_gate(mode, **valid)
+            self.assertEqual(73, result.returncode, result.stderr)
+            self.assertTrue(installed)
+            for change in ({"OLD_CODE": "24"}, {"OLD_VERSION": "1.3.0-rc.2"}, {"NEW_CODE": "26"},
+                           {"SECOND_SIGNER": "new.apk"}, {"SECOND_SIGNER": "old.apk"},
+                           {"NEW_CERTIFICATE": "wrong"}, {"OFFICIAL_BASELINE_SHA256": "wrong"},
+                           {"OFFICIAL_CANDIDATE_SHA256": "wrong"}):
+                result, installed = self.run_gate(mode, **(valid | change))
+                self.assertNotEqual(0, result.returncode)
+                self.assertFalse(installed)
+
     def test_official_120_baseline_enforces_all_guards(self):
         self.metadata(22, "1.2.1")
         valid = {"OLD_CODE": "21", "OLD_VERSION": "1.2.0", "NEW_CODE": "22", "NEW_VERSION": "1.2.1"}

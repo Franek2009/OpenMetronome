@@ -1,6 +1,10 @@
 package org.openmetronome.ui
 
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.material3.*
+import org.openmetronome.ui.theme.Palette
+import org.openmetronome.ui.theme.PaletteTheme
+import org.openmetronome.ui.theme.builtins
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.foundation.layout.*
 import androidx.compose.ui.Modifier
@@ -68,6 +72,40 @@ class SimulatedControlsTest {
         compose.onNodeWithText("Trening pulsu").performScrollTo().performClick()
         compose.onNodeWithContentDescription("Prawdopodobieństwo wyciszenia").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("Start").assertIsDisplayed()
+    }
+
+    @Test fun themedNavigationCardsAndDialogKeepActionsAtBothFontScales() {
+        val palettes = builtins.filter { it.id in setOf("redstone", "ocean", "retro-lcd", "high-contrast", "ivory") } +
+            Palette("user-example", "Test", listOf(0xff777777.toInt(), 0xff000000.toInt(), -1, -1))
+        val current = mutableStateOf(palettes.first())
+        val scale = mutableStateOf(1f)
+        val show = mutableStateOf(false)
+        compose.setContent {
+            CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, scale.value)) {
+                PaletteTheme(current.value) {
+                    Column {
+                        AppNavigation("Presety") {}
+                        Card {
+                            Text(current.value.name)
+                            TextButton(onClick = { show.value = true }) { Text("Wczytaj") }
+                            TextButton(onClick = {}, enabled = false) { Text("Zastąp") }
+                        }
+                    }
+                    if (show.value) AlertDialog(onDismissRequest = { show.value = false },
+                        title = { Text("Preset") }, confirmButton = {
+                            TextButton(onClick = { show.value = false }) { Text("Zamknij") }
+                        })
+                }
+            }
+        }
+        for (font in listOf(1f, 1.5f)) for (palette in palettes) {
+            compose.runOnIdle { current.value = palette; scale.value = font }
+            compose.onNodeWithText(palette.name).assertIsDisplayed()
+            compose.onNodeWithContentDescription("Presety").assertIsDisplayed().assertIsSelected()
+            compose.onNodeWithText("Zastąp").assertIsDisplayed().assertIsNotEnabled()
+            compose.onNodeWithText("Wczytaj").assertIsDisplayed().performClick()
+            compose.onNodeWithText("Zamknij").assertIsDisplayed().performClick()
+        }
     }
 
     @Test fun navigationWithoutTitleWrapsAtLargeTextAndKeepsEveryAction() {

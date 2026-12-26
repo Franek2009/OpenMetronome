@@ -1,5 +1,13 @@
 # Zmiany
 
+## 1.4.0 — w przygotowaniu
+
+Android 8+, `versionCode 27`. [Zmiany od 1.3.0 i aktualizacja](docs/releases/1.4.0.md).
+
+- Nowa nawigacja, podziałka tempa, szybkie wpisy w Dzienniku i 30 palet z kreatorem.
+- Od RC1 poprawiono kontrast tekstu, kolory wykresów, oznaczenie wybranego procentu w widgetach i kolor pulsu na pełnym ekranie.
+- Wczytanie presetu pokazuje potwierdzenie dopiero po przyjęciu zmiany.
+
 ## 1.4.0-rc.1 — kandydat do testów
 
 - Dolna nawigacja, podziałka tempa, metrum i trening przy głównym widoku.

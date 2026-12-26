@@ -1,12 +1,23 @@
 # Działanie aplikacji
 
-## Nowości linii 1.1 beta
+## Wygląd i dane w 1.4
+
+W **Więcej → Motywy** wybierz paletę lub utwórz własną. W zakładce **Tryb**
+włącz „Zgodnie z systemem”, przypisz palety do dnia i nocy i dotknij „Zastosuj”.
+Kolor pulsu obowiązuje również na pełnym ekranie. Aplikacja może dostosować
+kontrast wyświetlanych kolorów, zachowując oryginalne wartości w pliku motywu.
+
+Kopia `.ombak` nie zawiera własnych motywów ani wyboru palet dzień/noc.
+Eksport JSON w opcjach motywu zapisuje jedną paletę. Aby przenieść wygląd,
+wyeksportuj każdy własny motyw osobno i po imporcie ponownie przypisz palety.
+
+## Ćwiczenia i statystyki
 
 [Ćwiczenie i pełny ekran](PRACTICE-1.1.md) opisuje procenty, odliczanie,
 zmianę tempa od pulsu oraz metra/grupy. [Statystyki 2.0](STATISTICS-2.md)
 wyjaśniają progi, historię konfiguracji i zgodność kopii v1/v2.
 [DEV](DEV-TRACE-EXPORT.md) ma osobny pakiet i lokalne raporty ZIP.
-Przywracanie i eksport są dostępne w Statystykach; pozycje niżej pokazują
+Przywracanie i eksport są dostępne w Dzienniku. Pozycje niżej pokazują
 również funkcje znane ze stabilnego 1.0.0.
 
 
@@ -19,7 +30,7 @@ Stare presety i ustawienia bez wzoru zachowują wcześniejsze zachowanie.
 Suwak wyciszeń zaokrągla, zamiast obcinać ułamki; przyciski ±1% pozwalają
 wybrać dokładnie każdą wartość, w tym zgłoszone 40%.
 
-Statystyki → Eksportuj CSV zapisuje całą historię przez systemowy wybór pliku,
+Dziennik → Eksportuj CSV zapisuje całą historię przez systemowy wybór pliku,
 bez nowych uprawnień. UTF-8 z BOM, separator średnik, jeden wiersz na sesję:
 ID, początek, checkpoint, strefa, czas w ms, status, początkowe BPM i metrum.
 Trwająca sesja pochodzi z ostatniego checkpointu (zwykle co 5 s).
@@ -28,7 +39,7 @@ Nieczytelna historyczna konfiguracja daje puste BPM/metrum; pozostała historia
 nadal jest eksportowana. Błąd zapisu może pozostawić niepełny plik wyjściowy,
 ale nie zmienia danych aplikacji. Bez PDF na tym etapie.
 
-Statystyki → Kopia zapasowa zapisuje wersjonowany plik `.ombak` z ustawieniami,
+Dziennik → Kopia zapasowa zapisuje wersjonowany plik `.ombak` z ustawieniami,
 presetami, całą historią i własnymi samplami. Eksport i przywracanie wymagają
 ręcznego Stop oraz zakończenia zapisu sesji i innych operacji. Podczas backupu
 Start i zmiany danych są blokowane. Kopie v1 z 0.13.0-beta.1 pozostają obsługiwane.
@@ -64,7 +75,7 @@ Weryfikacja i ograniczenia: [raport 0.13](V0.13-VALIDATION.md).
 Metronom odtwarza generowany strumień PCM. Ekran pozwala ustawić tempo **20–300 BPM**,
 metrum **2/4, 3/4, 4/4 lub 6/8** i akcent pierwszej miary. Domyślne ustawienia:
 **120 BPM, 4/4, akcent włączony**. Interfejs jest po polsku i obsługuje
-zmianę orientacji. Motyw jest zawsze ciemny.
+zmianę orientacji.
 
 Start rozpoczyna nowy takt, Stop natychmiast zatrzymuje odtwarzanie. Zmiany
 tempa, metrum i akcentu podczas grania wchodzą razem na początku następnego
@@ -77,7 +88,7 @@ odstęp poza zakresem 20–300 BPM rozpoczyna go na nowo, a powtórzenia poniże
 Opuszczenie ekranu metronomu resetuje pomiar, ale nie wybrane tempo.
 
 Start/Stop jest w stałym pasku poza przewijanymi ustawieniami, również na
-ekranach Presety, Statystyki i Ustawienia. Ustawienia → „Informacje” otwiera lokalną migawkę diagnostyki:
+ekranach Presety, Dziennik i Więcej. Więcej → „Informacje” otwiera lokalną migawkę diagnostyki:
 wersję, model telefonu, Android, bieżącą konfigurację, stan/błąd silnika i dostępne
 liczniki audio. Raport nie zawiera numeru seryjnego, nazw presetów ani historii.
 Nie jest zapisywany w logu ani wysyłany automatycznie; „Kopiuj raport” kopiuje
@@ -123,7 +134,7 @@ Sygnalizacja podąża za licznikiem odtworzonych ramek. Od wersji 1.3.0
 metronom nie wibruje. Dawna opcja wibracji w presetach i kopiach jest pomijana.
 
 DataStore przechowuje ostatnie ustawienia. Ekran „Presety” zapisuje, wczytuje,
-zmienia nazwy i usuwa konfiguracje (po potwierdzeniu). „Statystyki” pokazują
+zmienia nazwy i usuwa konfiguracje (po potwierdzeniu). „Dziennik” pokazuje
 karty podsumowania, serie ćwiczeń, wykres 7/30 dni lub 12 tygodni, historię
 i zestawienia tygodniowe. Dane są lokalne
 w Room; planowana cisza liczy się jako ćwiczenie. Checkpoint co 5 s ogranicza
@@ -160,4 +171,4 @@ Stałe instrukcje są tutaj zamiast pod każdym przyciskiem:
 - CSV służy do analizy; `.ombak` zawiera ustawienia, presety, historię i własne
   sample. Planowana cisza liczy się jako ćwiczenie. Checkpoint co około 5 s
   nie gwarantuje zachowania ostatnich sekund przy awarii lub błędzie dysku.
-- Aplikacja ma ciemny motyw, działa offline, bez reklam i kont.
+- Aplikacja działa offline, bez reklam i kont.
