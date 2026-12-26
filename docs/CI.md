@@ -84,3 +84,23 @@ do oceny przed scaleniem; dotychczasowe nazwy zadań Androida pozostają.
 Procedura i ograniczenia: [wydawanie](RELEASING.md),
 [ciche testy](QUIET-STABILIZATION.md), [mapa kodu](CODEBASE_MAP.md).
 Automatyczne wznawianie podpisywania/draftu pozostaje poza tym wdrożeniem.
+
+## Podpisana aktualizacja do 1.4.0
+
+Po podpisaniu PROD workflow `release.yml` wywołuje `official-upgrade.yml`.
+Utworzenie draftu wymaga sukcesu czterech aktualizacji z oficjalnych APK
+1.3.0 i 1.4.0-rc.1 na świeżych emulatorach API 26 i 35. Dla każdej pary
+sprawdzane są sumy SHA-256, podpis, pakiet, wersja i brak flagi debug.
+Test instaluje kandydata przez `adb install -r` bez modyfikacji obu APK.
+Osobna aplikacja testowa w `scripts/upgrade-host/` ma własny jednorazowy
+podpis i służy wyłącznie do odczytu widgetów z poziomu launchera.
+
+Porównanie kopii v3 obejmuje dane metronomu, sampl, aktywność FIT z notatką,
+pochodzenie FIT i korektę grupowania. Host sprawdza sześć identyfikatorów,
+treść widgetów i wybory trzech konfigurowalnych instancji. Dla RC1 test
+sprawdza też tryb automatyczny i obie przypisane palety po aktualizacji.
+Wyniki są w artefaktach `official-upgrade-<wersja>-api<poziom>`.
+Powtórka z menu Actions wymaga ID przebiegu podpisania i sumy APK.
+
+Lokalne próby `--test-1.3.0` i `--test-1.4.0-rc.1` używają kopii z tymczasowym
+podpisem. Bramka wydania wymaga oddzielnego wyniku dla oficjalnych APK.

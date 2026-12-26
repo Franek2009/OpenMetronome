@@ -176,7 +176,7 @@ class BackupStorageTest {
             assertFalse(data.reservePlayback())
             data.exportBackup { throw AssertionError("Recovery must block export") }
             assertTrue(data.backupNotice.value!!.contains("Dane mogą być niepełne"))
-            var edited = false; data.editConfiguration { edited = true }; assertFalse(edited)
+            var edited = false; assertFalse(data.editConfiguration { edited = true }); assertFalse(edited)
         }
     }
 
@@ -219,7 +219,7 @@ class BackupStorageTest {
             try {
             assertTrue(data.backupWorking.value)
             assertFalse(data.reservePlayback())
-            var edited = false; data.editConfiguration { edited = true }; assertFalse(edited)
+            var edited = false; assertFalse(data.editConfiguration { edited = true }); assertFalse(edited)
             data.saveSettings(MetronomeConfig(tempo = Tempo(200)))
             data.savePreset("Rejected", MetronomeConfig())
             data.exportBackup { secondOpened = true; ByteArrayOutputStream() }

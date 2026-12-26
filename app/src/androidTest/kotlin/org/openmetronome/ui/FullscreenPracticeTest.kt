@@ -3,6 +3,8 @@ package org.openmetronome.ui
 import androidx.compose.runtime.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -53,6 +55,27 @@ class FullscreenPracticeTest {
         compose.runOnIdle { assertEquals(0, starts); assertEquals(1, stops); assertEquals(1, exits) }
     }
 
+    @Test fun fullscreenUsesCustomPulseUnlessMotionIsReduced() {
+        val palette = org.openmetronome.ui.theme.Palette("user-test", "Test",
+            listOf(0xff000000.toInt(), 0xff202020.toInt(), 0xff00ff00.toInt(), 0xffff00ff.toInt()))
+        val config = MetronomeConfig()
+        val state = MetronomeState(config, AudioEngineState(PlaybackStatus.PLAYING, config,
+            pulse = PlaybackPulse(48000, 3, 1, false)))
+        val reduced = mutableStateOf(false)
+        compose.setContent {
+            org.openmetronome.ui.theme.PaletteTheme(palette) {
+                FullscreenPractice(state, {}, {}, {}, true, reduced.value)
+            }
+        }
+        fun center(description: String): Int {
+            val pixels = compose.onNodeWithContentDescription(description).performScrollTo().captureToImage().toPixelMap()
+            return pixels[pixels.width / 2, pixels.height / 2].toArgb()
+        }
+        assertEquals(palette.pulse, center("Puls pełnego ekranu 2: teraz"))
+        compose.runOnIdle { reduced.value = true }
+        assertEquals(palette.surface, center("Puls pełnego ekranu 2"))
+    }
+
     @Test fun changingPresentationPreservesEngineIdentityAndPulse() {
         val context = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext
         val data = org.openmetronome.data.AppData(context, isolatedTestStorage = true)
@@ -67,7 +90,7 @@ class FullscreenPracticeTest {
             override fun start() { commands++ }
             override fun stop() { commands++ }
             override fun close() = Unit
-            override fun editConfig(transform: (MetronomeConfig) -> MetronomeConfig) { state.value = state.value.copy(config = transform(state.value.config)) }
+            override fun editConfig(transform: (MetronomeConfig) -> MetronomeConfig): Boolean { state.value = state.value.copy(config = transform(state.value.config)); return true }
         }
         val model = MetronomeViewModel(port)
         val visible = mutableStateOf(true)
@@ -96,7 +119,7 @@ class FullscreenPracticeTest {
             override fun start() { commands++ }
             override fun stop() { commands++ }
             override fun close() = Unit
-            override fun editConfig(transform: (MetronomeConfig) -> MetronomeConfig) { state.value = state.value.copy(config = transform(state.value.config)) }
+            override fun editConfig(transform: (MetronomeConfig) -> MetronomeConfig): Boolean { state.value = state.value.copy(config = transform(state.value.config)); return true }
         }
         val model = MetronomeViewModel(port)
         val request = mutableIntStateOf(0)

@@ -62,6 +62,7 @@ jobs:
           python3 scripts/test-release-draft.py
           python3 scripts/test-release-smoke-lines.py
           python3 scripts/test-official-upgrade-guards.py
+          python3 scripts/test-upgrade-tools.py
           ./gradlew --no-daemon --console=plain :app:testProdDebugUnitTest :app:lintProdDebug :app:lintProdRelease :app:assembleProdDebug :app:assembleProdDebugAndroidTest :app:assembleProdRelease :app:testDevDebugUnitTest :app:lintDevDebug :app:lintDevRelease :app:assembleDevDebug :app:assembleDevDebugAndroidTest :app:assembleDevRelease
           python3 scripts/verify-build-variants.py
           python3 scripts/analyze-click-bank.py
@@ -278,9 +279,18 @@ jobs:
           path: app/build/reports/release-smoke/
           retention-days: 14
 
+  signed-upgrade:
+    needs: [verify, sign]
+    permissions:
+      contents: read
+      actions: read
+    uses: ./.github/workflows/official-upgrade.yml
+    with:
+      commit: ${{ needs.verify.outputs.commit }}
+
   draft:
-    needs: [verify, quiet, sign, sign-dev, smoke]
-    if: ${{ !cancelled() && needs.verify.result == 'success' && needs.sign.result == 'success' && needs.quiet.result == 'success' && needs.smoke.result == 'success' && (needs.sign-dev.result == 'success' || (!inputs.include_dev && needs.sign-dev.result == 'skipped')) }}
+    needs: [verify, quiet, sign, sign-dev, smoke, signed-upgrade]
+    if: ${{ !cancelled() && needs.verify.result == 'success' && needs.sign.result == 'success' && needs.quiet.result == 'success' && needs.smoke.result == 'success' && needs.signed-upgrade.result == 'success' && (needs.sign-dev.result == 'success' || (!inputs.include_dev && needs.sign-dev.result == 'skipped')) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:

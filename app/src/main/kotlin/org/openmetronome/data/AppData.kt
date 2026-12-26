@@ -149,7 +149,9 @@ class AppData private constructor(
 
     /** Synchronous admission keeps Start/config edits ordered against backup reservation. */
     fun editConfiguration(action: () -> Unit) = synchronized(admission) {
-        if ((storageReady.value && !backupLiveReserved && !recoveryRequired.value) || applyingBackup.get() == true) action()
+        val accepted = (storageReady.value && !backupLiveReserved && !recoveryRequired.value) || applyingBackup.get() == true
+        if (accepted) action()
+        accepted
     }
     fun reservePlayback(): Boolean = synchronized(admission) {
         if (!storageReady.value || backupLiveReserved || exporting.value || recoveryRequired.value || sampleWorking.value || playbackBusy.value) false

@@ -5,6 +5,7 @@ import android.appwidget.AppWidgetManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
 import android.util.Log
 import android.view.View
 import android.widget.RemoteViews
@@ -333,7 +334,7 @@ object WidgetHost {
                 "Baza ${it.base} BPM, ${it.percent}%${if (it.pending) ", zmiana oczekuje na zastosowanie" else ""}"
             } ?: "")
             listOf(R.id.widget_100 to 100, R.id.widget_75 to 75, R.id.widget_50 to 50, R.id.widget_25 to 25).forEach { (view, percent) ->
-                views.setTextViewText(view, "$percent%")
+                views.setTextViewText(view, if (value?.percent == percent) "✓$percent%" else "$percent%")
                 views.setContentDescription(view, "$percent%${if (value?.percent == percent) ", wybrane" else ""}")
                 views.control(view, p, value?.percent == percent)
                 views.setOnClickPendingIntent(view, action(context, percent.toString()))
@@ -358,10 +359,21 @@ object WidgetHost {
         }
     }
 
+    // Tiny strips avoid API 31-only RemoteViews tint setters. ImageView stretches them to fit.
+    private fun RemoteViews.progress(id: Int, p: Palette, percent: Int, vertical: Boolean) {
+        val pixels = IntArray(100) { index ->
+            val filled = if (vertical) index >= 100 - percent else index < percent
+            if (filled) p.accent else p.track
+        }
+        setImageViewBitmap(id, Bitmap.createBitmap(pixels, if (vertical) 1 else 100,
+            if (vertical) 100 else 1, Bitmap.Config.ARGB_8888))
+    }
+
     internal fun statisticsViews(context: Context, id: Int, config: WidgetConfiguration,
         value: Result<WidgetStatistics>?, expanded: Boolean): RemoteViews {
             val views = RemoteViews(context.packageName, R.layout.widget_statistics)
-            views.panel(palette(context), R.id.widget_statistics_title, R.id.widget_stats, R.id.widget_streak, R.id.widget_configure,
+            val p = palette(context)
+            views.panel(p, R.id.widget_statistics_title, R.id.widget_stats, R.id.widget_streak, R.id.widget_configure,
                 R.id.widget_label_day_0, R.id.widget_label_day_1, R.id.widget_label_day_2, R.id.widget_label_day_3,
                 R.id.widget_label_day_4, R.id.widget_label_day_5, R.id.widget_label_day_6)
             views.setTextViewText(R.id.widget_statistics_title, if (config.scope == WidgetStatisticsScope.MUSIC) "Dzisiaj · cała aktywność" else "Dzisiaj · metronom")
@@ -376,7 +388,7 @@ object WidgetHost {
             val goal = summary?.weeklyGoal?.takeIf { config.showActiveDays && it > 0 }
             views.setViewVisibility(R.id.widget_goal_progress, if (goal != null) View.VISIBLE else View.GONE)
             if (goal != null) {
-                views.setProgressBar(R.id.widget_goal_progress, goal, summary.activeDays.coerceIn(0, goal), false)
+                views.progress(R.id.widget_goal_progress, p, summary.activeDays.coerceIn(0, goal) * 100 / goal, vertical = false)
                 val goalDays = if (goal == 1) "1 dnia" else "$goal dni"
                 views.setContentDescription(R.id.widget_goal_progress, "Cel tygodniowy: ${summary.activeDays} z $goalDays")
             }
@@ -390,7 +402,7 @@ object WidgetHost {
                 ids.forEachIndexed { index, viewId ->
                     val duration = days.getOrNull(index)?.durationMs ?: 0L
                     val progress = if (duration <= 0L || maximum <= 0L) 0 else (duration.toDouble() / maximum * 100).toInt().coerceIn(1, 100)
-                    views.setProgressBar(viewId, 100, progress, false)
+                    views.progress(viewId, p, progress, vertical = true)
                     views.setContentDescription(viewId, "${names[index]}: ${dailyPracticeDuration(duration)}")
                 }
             }

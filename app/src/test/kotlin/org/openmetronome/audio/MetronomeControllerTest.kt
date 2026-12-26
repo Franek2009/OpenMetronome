@@ -28,7 +28,7 @@ class MetronomeControllerTest {
         MetronomeController(engine).use { controller ->
             controller.start()
             await(controller) { it.audio.status == PlaybackStatus.PLAYING }
-            controller.editConfig { it.copy(tempo = Tempo(137)) }
+            assertTrue(controller.editConfig { it.copy(tempo = Tempo(137)) })
             assertEquals(137, controller.state.value.config.tempo.bpm)
             assertEquals(120, controller.state.value.audio.activeConfig?.tempo?.bpm)
             assertTrue(controller.state.value.hasPendingChanges)

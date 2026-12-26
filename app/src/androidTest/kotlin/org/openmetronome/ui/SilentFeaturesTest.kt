@@ -218,6 +218,33 @@ class SilentFeaturesTest {
         assertTrue(runBlocking { data.dao.presets().first().isEmpty() })
     }
 
+    @Test fun backupReservationRejectsBothPresetActionsWithoutLeavingTheList() {
+        val preset = MetronomeConfig(tempo = Tempo(93))
+        data.savePreset("Zablokowany", preset)
+        awaitPresets { it.size == 1 }
+        page("Presety")
+        compose.waitUntil(10000) { compose.onAllNodesWithText("Zablokowany").fetchSemanticsNodes().size == 1 }
+        val release = kotlinx.coroutines.CompletableDeferred<Unit>()
+        data.operation { release.await() }
+        try {
+            data.exportBackup { java.io.ByteArrayOutputStream() }
+            assertTrue(data.backupLiveReserved)
+            for (label in listOf("Wczytaj", "Zablokowany")) {
+                compose.onNodeWithText(label).performScrollTo().performClick()
+                compose.onNodeWithText("Nie można teraz wczytać presetu", substring = true).assertExists()
+                compose.onNodeWithText("Wczytano", substring = true).assertDoesNotExist()
+                compose.onNodeWithText("Wczytaj").assertExists()
+                assertEquals(MetronomeConfig(), model.state.value.config)
+                data.error.value = null
+            }
+        } finally {
+            release.complete(Unit)
+            compose.waitUntil(10000) { !data.backupWorking.value }
+        }
+        click("Wczytaj")
+        compose.runOnIdle { assertEquals(preset, model.state.value.config) }
+    }
+
     @Test fun presetsSupportCreateLoadRenameReplaceAndConfirmedDeletion() {
         val config = MetronomeConfig(tempo = Tempo(87), silence = SilenceConfig(50, true, 3, 2),
             rhythm = RhythmConfig(Subdivision.TRIPLETS), sound = SoundConfig(37, ClickSound.WOOD))
@@ -231,6 +258,8 @@ class SilentFeaturesTest {
         compose.runOnIdle { assertEquals(config, model.state.value.config) }
         compose.onNodeWithTag("instrument-panel").assertExists()
         page("Presety")
+        // Reopening the screen subscribes to Room again, initially with an empty list.
+        compose.waitUntil(10000) { compose.onAllNodesWithText("Trening testowy").fetchSemanticsNodes().size == 1 }
         click("Edytuj")
         field("Nazwa presetu", "Nowa nazwa")
         click("Zmień nazwę")

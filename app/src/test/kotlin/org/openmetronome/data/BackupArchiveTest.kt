@@ -244,6 +244,15 @@ class BackupArchiveTest {
         }
     }
 
+    @Test fun upgradeFixtureContainsLinkedActivityAndPlaybackData() {
+        val data = javaClass.getResourceAsStream("/backups/v3-upgrade.ombak")!!.use(BackupArchive::read)
+        assertEquals(91, ConfigCodec.decode(data.settings).tempo.bpm)
+        assertEquals("Kopia 0.13", data.presets.single().name)
+        assertEquals(data.sessions.single().id, data.groupingCorrections.single().playbackId)
+        assertEquals(data.musicActivities.single().id, data.fitOrigins.single().activityId)
+        SamplePcm.decodeCanonical(data.sampleFiles.values.single())
+    }
+
     @Test fun `released v1 fixture remains readable`() {
         val restored = javaClass.getResourceAsStream("/backups/v1-beta1.ombak")!!.use(BackupArchive::read)
         assertEquals(91, ConfigCodec.decode(restored.settings).tempo.bpm)

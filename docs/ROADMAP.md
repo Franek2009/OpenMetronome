@@ -56,9 +56,10 @@ APK i kontrolę publicznych plików.
 - **1.3.1:** zaplanowano diagnostykę sporadycznego przekroczenia czasu testu
   `statisticsWidgetInstancesOpenTheirOwnScope` i automatyzację aktualizacji z RC2.
   Po wydaniu 1.3.0 można równolegle rozpocząć audyt ergonomii i projekt UI.
-- **1.4:** rozważana opcjonalna synchronizacja local-first, z możliwością
-  samodzielnego hostowania serwera i pełną pracą offline. Architektura nie jest
-  jeszcze zatwierdzona.
+- **1.4:** nowa nawigacja, podziałka tempa, szybki wpis w Dzienniku oraz
+  motywy z wyborem dnia i nocy. [Zakres 1.4.0](releases/1.4.0.md).
+- **Osobny prototyp:** opcjonalna synchronizacja local-first pozostaje poza
+  wydaniem 1.4.0.
 
 Planowane funkcje nie są deklaracją ich implementacji ani terminu wydania.
 Parametry fizycznego audio pozostają oddzielone od testów oprogramowania;

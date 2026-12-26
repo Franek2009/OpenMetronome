@@ -2,7 +2,7 @@
 set -euo pipefail
 release_tests_root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 cd -- "$release_tests_root"
-for release_test_script in scripts/*.sh; do bash -n "$release_test_script"; done
+for release_test_script in scripts/*.sh scripts/upgrade-host/*.sh; do bash -n "$release_test_script"; done
 source scripts/release-info.sh
 [[ "$release_tag" == "v$release_version" && "$release_code" -gt 0 ]]
 [[ "$release_apk_name" == "OpenMetronome-$release_version.apk" ]]

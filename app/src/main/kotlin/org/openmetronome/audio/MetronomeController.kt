@@ -44,10 +44,11 @@ class MetronomeController(private val engine: AudioEngine) : MetronomePort {
     }
 
     override fun editConfig(transform: (MetronomeConfig) -> MetronomeConfig) = synchronized(commands) {
-        if (closed) return@synchronized
+        if (closed) return@synchronized false
         configurationRevision++
         mutableState.update { it.copy(config = transform(it.config)) }
         engine.updateConfig(mutableState.value.config)
+        true
     }
 
     override fun start() = synchronized(commands) {

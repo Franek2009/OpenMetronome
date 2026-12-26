@@ -12,13 +12,28 @@ internal data class Palette(val id: String, val name: String, val colors: List<I
     }
     val background get() = colors[0]
     val panel get() = colors[1]
-    val accent get() = readable(colors[2], background, 3.05)
-    val pulse get() = readable(colors[3], background, 3.05)
-    val ink get() = readable(mix(foreground(background), colors[2], .06), background, 7.0)
-    val muted get() = readable(mix(background, ink, .68), background, 4.55)
-    val line get() = readable(mix(background, ink, .45), background, 3.0)
-    val surface get() = if (contrast(panel, ink) >= 4.5 && contrast(panel, muted) >= 4.5) panel
-        else mix(background, ink, .05)
+    // Keep the stored colors intact. Both surfaces must admit the same text polarity.
+    private val target = foreground(background)
+    val surface = when {
+        contrast(panel, target) >= 4.5 -> panel
+        else -> mix(background, target, .05).takeIf { contrast(it, target) >= 4.5 } ?: background
+    }
+    private fun onBoth(color: Int, minimum: Double): Int {
+        for (i in 0..100) {
+            val candidate = mix(color, target, i / 100.0)
+            if (contrast(candidate, background) >= minimum && contrast(candidate, surface) >= minimum) return candidate
+        }
+        // Mid-grey surfaces can support 4.5:1 but not 7:1.
+        return target
+    }
+    val accent = onBoth(colors[2], 3.05)
+    val primary = onBoth(colors[2], 4.5)
+    val error = onBoth(0xffdf403b.toInt(), 4.5)
+    val pulse = onBoth(colors[3], 3.05)
+    val ink = onBoth(mix(target, colors[2], .06), 7.0)
+    val muted = onBoth(mix(background, ink, .68), 4.5)
+    val line = onBoth(mix(background, ink, .45), 3.0)
+    val track = mix(background, ink, .15).takeIf { contrast(it, accent) >= 3.0 } ?: background
 }
 
 internal fun rgb(code: String): Int {

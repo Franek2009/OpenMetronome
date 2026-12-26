@@ -6,34 +6,35 @@
   </LinearLayout>
   <TextView android:id="@+id/widget_stats" android:layout_width="match_parent" android:layout_height="34dp" android:text="@string/widget_label_12" android:textSize="28sp" android:maxLines="1" android:maxHeight="34dp" android:autoSizeTextType="uniform" android:autoSizeMinTextSize="14sp" android:autoSizeMaxTextSize="28sp" android:textColor="#E0E2DB" />
   <TextView android:id="@+id/widget_streak" android:layout_width="match_parent" android:layout_height="44dp" android:maxLines="2" android:autoSizeTextType="uniform" android:autoSizeMinTextSize="10sp" android:autoSizeMaxTextSize="14sp" android:textSize="14sp" android:textColor="#E0E2DB" android:paddingTop="4dp"/>
-  <ProgressBar android:id="@+id/widget_goal_progress" style="?android:attr/progressBarStyleHorizontal" android:layout_width="match_parent" android:layout_height="6dp" android:progressTint="#8FB89B" android:progressBackgroundTint="#405247" android:visibility="gone"/>
+  <!-- RemoteViews supplies localized descriptions with the actual goal and durations. -->
+  <ImageView android:contentDescription="@null" android:id="@+id/widget_goal_progress" android:scaleType="fitXY" android:layout_width="match_parent" android:layout_height="6dp" android:visibility="gone"/>
   <LinearLayout android:id="@+id/widget_week" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:minHeight="38dp" android:orientation="horizontal" android:paddingTop="4dp" android:visibility="gone">
     <LinearLayout android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:orientation="vertical" android:gravity="center_horizontal">
-      <ProgressBar android:id="@+id/widget_day_0" style="?android:attr/progressBarStyleHorizontal" android:layout_width="12dp" android:layout_height="0dp" android:layout_weight="1" android:progressDrawable="@drawable/widget_vertical_progress" android:max="100"/>
+      <ImageView android:contentDescription="@null" android:id="@+id/widget_day_0" android:scaleType="fitXY" android:layout_width="12dp" android:layout_height="0dp" android:layout_weight="1"/>
       <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:id="@+id/widget_label_day_0" android:text="Pn" android:textSize="10sp" android:textColor="#BAC2B9" android:importantForAccessibility="no"/>
     </LinearLayout>
     <LinearLayout android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:orientation="vertical" android:gravity="center_horizontal">
-      <ProgressBar android:id="@+id/widget_day_1" style="?android:attr/progressBarStyleHorizontal" android:layout_width="12dp" android:layout_height="0dp" android:layout_weight="1" android:progressDrawable="@drawable/widget_vertical_progress" android:max="100"/>
+      <ImageView android:contentDescription="@null" android:id="@+id/widget_day_1" android:scaleType="fitXY" android:layout_width="12dp" android:layout_height="0dp" android:layout_weight="1"/>
       <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:id="@+id/widget_label_day_1" android:text="Wt" android:textSize="10sp" android:textColor="#BAC2B9" android:importantForAccessibility="no"/>
     </LinearLayout>
     <LinearLayout android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:orientation="vertical" android:gravity="center_horizontal">
-      <ProgressBar android:id="@+id/widget_day_2" style="?android:attr/progressBarStyleHorizontal" android:layout_width="12dp" android:layout_height="0dp" android:layout_weight="1" android:progressDrawable="@drawable/widget_vertical_progress" android:max="100"/>
+      <ImageView android:contentDescription="@null" android:id="@+id/widget_day_2" android:scaleType="fitXY" android:layout_width="12dp" android:layout_height="0dp" android:layout_weight="1"/>
       <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:id="@+id/widget_label_day_2" android:text="Śr" android:textSize="10sp" android:textColor="#BAC2B9" android:importantForAccessibility="no"/>
     </LinearLayout>
     <LinearLayout android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:orientation="vertical" android:gravity="center_horizontal">
-      <ProgressBar android:id="@+id/widget_day_3" style="?android:attr/progressBarStyleHorizontal" android:layout_width="12dp" android:layout_height="0dp" android:layout_weight="1" android:progressDrawable="@drawable/widget_vertical_progress" android:max="100"/>
+      <ImageView android:contentDescription="@null" android:id="@+id/widget_day_3" android:scaleType="fitXY" android:layout_width="12dp" android:layout_height="0dp" android:layout_weight="1"/>
       <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:id="@+id/widget_label_day_3" android:text="Cz" android:textSize="10sp" android:textColor="#BAC2B9" android:importantForAccessibility="no"/>
     </LinearLayout>
     <LinearLayout android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:orientation="vertical" android:gravity="center_horizontal">
-      <ProgressBar android:id="@+id/widget_day_4" style="?android:attr/progressBarStyleHorizontal" android:layout_width="12dp" android:layout_height="0dp" android:layout_weight="1" android:progressDrawable="@drawable/widget_vertical_progress" android:max="100"/>
+      <ImageView android:contentDescription="@null" android:id="@+id/widget_day_4" android:scaleType="fitXY" android:layout_width="12dp" android:layout_height="0dp" android:layout_weight="1"/>
       <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:id="@+id/widget_label_day_4" android:text="Pt" android:textSize="10sp" android:textColor="#BAC2B9" android:importantForAccessibility="no"/>
     </LinearLayout>
     <LinearLayout android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:orientation="vertical" android:gravity="center_horizontal">
-      <ProgressBar android:id="@+id/widget_day_5" style="?android:attr/progressBarStyleHorizontal" android:layout_width="12dp" android:layout_height="0dp" android:layout_weight="1" android:progressDrawable="@drawable/widget_vertical_progress" android:max="100"/>
+      <ImageView android:contentDescription="@null" android:id="@+id/widget_day_5" android:scaleType="fitXY" android:layout_width="12dp" android:layout_height="0dp" android:layout_weight="1"/>
       <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:id="@+id/widget_label_day_5" android:text="So" android:textSize="10sp" android:textColor="#BAC2B9" android:importantForAccessibility="no"/>
     </LinearLayout>
     <LinearLayout android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:orientation="vertical" android:gravity="center_horizontal">
-      <ProgressBar android:id="@+id/widget_day_6" style="?android:attr/progressBarStyleHorizontal" android:layout_width="12dp" android:layout_height="0dp" android:layout_weight="1" android:progressDrawable="@drawable/widget_vertical_progress" android:max="100"/>
+      <ImageView android:contentDescription="@null" android:id="@+id/widget_day_6" android:scaleType="fitXY" android:layout_width="12dp" android:layout_height="0dp" android:layout_weight="1"/>
       <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:id="@+id/widget_label_day_6" android:text="Nd" android:textSize="10sp" android:textColor="#BAC2B9" android:importantForAccessibility="no"/>
     </LinearLayout>
   </LinearLayout>

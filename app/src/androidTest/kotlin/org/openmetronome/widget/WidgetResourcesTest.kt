@@ -29,10 +29,18 @@ class WidgetResourcesTest {
             val expanded = WidgetHost.statisticsViews(context, 1002, config, Result.success(sample), true).apply(context, FrameLayout(context))
             assertEquals(View.VISIBLE, expanded.findViewById<View>(R.id.widget_week).visibility)
             val bars = listOf(R.id.widget_day_0, R.id.widget_day_1, R.id.widget_day_2, R.id.widget_day_3, R.id.widget_day_4, R.id.widget_day_5, R.id.widget_day_6)
-            assertEquals(listOf(0, 16, 33, 50, 66, 83, 100), bars.map { expanded.findViewById<android.widget.ProgressBar>(it).progress })
+            fun pixels(id: Int) = (expanded.findViewById<android.widget.ImageView>(id).drawable as android.graphics.drawable.BitmapDrawable).bitmap
+            val fill = pixels(bars.last()).getPixel(0, 0)
+            val track = pixels(bars.first()).getPixel(0, 0)
+            assertTrue(org.openmetronome.ui.theme.contrast(fill, track) >= 3.0)
+            assertEquals(listOf(0, 16, 33, 50, 66, 83, 100), bars.map { id ->
+                (0 until 100).count { pixels(id).getPixel(0, it) == fill }
+            })
             assertTrue(expanded.findViewById<View>(R.id.widget_day_0).contentDescription.contains("poniedziałek"))
-            val goal = expanded.findViewById<android.widget.ProgressBar>(R.id.widget_goal_progress)
-            assertEquals(View.VISIBLE, goal.visibility); assertEquals(5, goal.max); assertEquals(4, goal.progress)
+            val goal = expanded.findViewById<View>(R.id.widget_goal_progress)
+            assertEquals(View.VISIBLE, goal.visibility)
+            assertEquals(80, (0 until 100).count { pixels(goal.id).getPixel(it, 0) == fill })
+            assertTrue(goal.contentDescription.contains("4 z 5"))
             val noGoal = WidgetHost.statisticsViews(context, 1006, config, Result.success(sample.copy(weeklyGoal = null)), true).apply(context, FrameLayout(context))
             assertEquals(View.GONE, noGoal.findViewById<View>(R.id.widget_goal_progress).visibility)
             assertTrue(noGoal.findViewById<TextView>(R.id.widget_streak).text.contains("Aktywne dni: 4"))
@@ -219,7 +227,7 @@ class WidgetResourcesTest {
             val value = WidgetPlayback("120", 120, 50, "Gra", true, true)
             val view = WidgetHost.controlViews(context, value, true, false).apply(context, FrameLayout(context))
             assertEquals("120 BPM", view.findViewById<TextView>(R.id.widget_bpm).text.toString())
-            assertEquals("50%", view.findViewById<TextView>(R.id.widget_50).text.toString())
+            assertEquals("✓50%", view.findViewById<TextView>(R.id.widget_50).text.toString())
             assertTrue(view.findViewById<TextView>(R.id.widget_50).contentDescription.contains("wybrane"))
             assertEquals("120 × 50% →", view.findViewById<TextView>(R.id.widget_base).text.toString())
             assertTrue(view.findViewById<TextView>(R.id.widget_base).contentDescription.contains("oczekuje"))
@@ -269,6 +277,10 @@ class WidgetResourcesTest {
                     view.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY),
                         View.MeasureSpec.makeMeasureSpec(h, View.MeasureSpec.EXACTLY))
                     view.layout(0, 0, w, h)
+                    if (control) {
+                        assertEquals("✓25%", view.findViewById<TextView>(R.id.widget_25).text.toString())
+                        assertEquals("100%", view.findViewById<TextView>(R.id.widget_100).text.toString())
+                    }
                     for (id in if (control) listOf(R.id.widget_play, R.id.widget_100, R.id.widget_75, R.id.widget_50, R.id.widget_25) else listOf(R.id.widget_play)) {
                         val button = view.findViewById<View>(id)
                         val bounds = android.graphics.Rect()
