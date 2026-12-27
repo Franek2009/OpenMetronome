@@ -40,6 +40,23 @@ class GroupingRulesTest {
     }
 
     @Test
+    fun explicitSplitSurvivesGapChangesAndRetriesUntilOverridden() {
+        val history = listOf(playback(1), playback(2))
+        fun rules(vararg corrections: GroupingCorrection, gap: PracticeGroupingGap = PracticeGroupingGap.MINUTES_5) =
+            PracticeGroupingRules(history, corrections.toList(), gap, 0)
+        val split = PracticeGroupingChange.SplitBefore(id(2))
+        val first = assertNotNull(rules().plan(split).addition)
+        assertEquals(2, rules(first, gap = PracticeGroupingGap.MINUTES_30).summarize().groups.size)
+        val retry = rules(first).plan(split)
+        assertNull(retry.addition)
+        assertTrue(retry.before.isEmpty() && retry.after.isEmpty())
+        val join = assertNotNull(rules(first).plan(PracticeGroupingChange.Join(id(1), id(2))).addition)
+        val renewed = assertNotNull(rules(first, join).plan(split).addition)
+        assertTrue(renewed.sequenceNumber > join.sequenceNumber)
+        assertNull(rules(first, join, renewed).plan(split).addition)
+    }
+
+    @Test
     fun joinAndResetPreserveElapsedPlaybackAndValidateAnchors() {
         val history = listOf(playback(1), playback(2))
         val engine = PracticeGroupingRules(history, emptyList(), PracticeGroupingGap.MINUTES_5, 0)

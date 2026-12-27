@@ -65,7 +65,7 @@ class PracticeGroupingRules(
     private val positions = ordered.mapIndexed { index, playback -> playback.id to index }.toMap()
     private val active = corrections.filter { it.deletedAt == null }
 
-    fun summarize(): PracticeGroupingSummary = project(active)
+    fun summarize(): PracticeGroupingSummary = project(boundaries(active))
 
     data class Plan(
         val before: List<PracticeGroup>, val after: List<PracticeGroup>,
@@ -73,7 +73,8 @@ class PracticeGroupingRules(
     )
 
     fun plan(change: PracticeGroupingChange): Plan {
-        val before = project(active).groups
+        val current = boundaries(active)
+        val before = project(current).groups
         fun index(id: String) = requireNotNull(positions[id]) { "Unknown playback" }
         fun correction(kind: GroupingCorrectionKind, id: String, other: String? = null) =
             GroupingCorrection(Uuid.random().toString(), addExact(corrections.maxOfOrNull { it.sequenceNumber } ?: 0L, 1L), kind, id, other)
@@ -81,15 +82,15 @@ class PracticeGroupingRules(
             is PracticeGroupingChange.FinishAfter -> {
                 val playback = index(change.playbackId)
                 require(ordered[playback].finished) { "Playback is not finalized" }
-                val boundary = playback + 1
-                val winner = ranges(active).asSequence().filter { boundary in it.first..it.last }
-                    .maxByOrNull { it.correction.sequenceNumber }
-                if (winner?.correction?.kind == GroupingCorrectionKind.FINISH_AFTER) null
+                if (current[playback + 1] == GroupingCorrectionKind.FINISH_AFTER) null
                 else correction(GroupingCorrectionKind.FINISH_AFTER, change.playbackId)
             }
             is PracticeGroupingChange.SplitBefore -> {
-                require(index(change.playbackId) > 0) { "There is no preceding playback" }
-                correction(GroupingCorrectionKind.SPLIT_BEFORE, change.playbackId)
+                val boundary = index(change.playbackId)
+                require(boundary > 0) { "There is no preceding playback" }
+                // A gap alone does not pin the split when the threshold changes.
+                if (current[boundary] == GroupingCorrectionKind.SPLIT_BEFORE) null
+                else correction(GroupingCorrectionKind.SPLIT_BEFORE, change.playbackId)
             }
             is PracticeGroupingChange.Join -> {
                 require(index(change.leftPlaybackId) + 1 == index(change.rightPlaybackId)) { "Playbacks are not adjacent" }
@@ -111,7 +112,8 @@ class PracticeGroupingRules(
             }
             else -> emptySet()
         }
-        val after = project(active.filterNot { it.id in resets } + listOfNotNull(addition)).groups
+        if (addition == null && resets.isEmpty()) return Plan(emptyList(), emptyList(), resets, null)
+        val after = project(boundaries(active.filterNot { it.id in resets } + listOfNotNull(addition))).groups
         val beforeSet = before.toHashSet()
         val afterSet = after.toHashSet()
         return Plan(before.filterNot { it in afterSet }, after.filterNot { it in beforeSet }, resets, addition)
@@ -154,9 +156,8 @@ class PracticeGroupingRules(
         return result
     }
 
-    private fun project(rules: List<GroupingCorrection>): PracticeGroupingSummary {
+    private fun project(boundaries: Array<GroupingCorrectionKind?>): PracticeGroupingSummary {
         if (ordered.isEmpty()) return PracticeGroupingSummary(emptyList())
-        val boundaries = boundaries(rules)
         val groups = mutableListOf<PracticeGroup>()
         val gapMs = gap.minutes?.times(60_000L)
         var first = 0

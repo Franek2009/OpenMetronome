@@ -56,6 +56,22 @@ class PracticeDataTest {
     }
 
     @Test
+    fun malformedTimelineCannotPartiallyChangeAccumulatedTotals() {
+        val stats = PracticeAnalysisAccumulator()
+        val start = SessionConfiguration(0, "version=1")
+        fun timeline(vararg offsets: Long) = SessionTimeline(true, offsets.map { start.copy(offsetMs = it) })
+        stats.add(10, timeline(0, 10))
+        val before = stats.result(10, true)
+        for (invalid in listOf(timeline(), timeline(-1), timeline(1), timeline(0, 11),
+            timeline(0, 2, 2), timeline(0, 5, 3), SessionTimeline(true, listOf(start, SessionConfiguration(5, "invalid"))))) {
+            assertFailsWith<IllegalArgumentException> { stats.add(10, invalid) }
+        }
+        assertFailsWith<IllegalArgumentException> { stats.add(-1, timeline()) }
+        stats.add(0, timeline())
+        assertEquals(before, stats.result(10, true))
+    }
+
+    @Test
     fun chartsUseCalendarDaysFillGapsAndStartWeeksOnMonday() {
         val values = mapOf(-4L to 30L, -3L to 40L, -1L to 50L, 0L to 10L)
         fun chart(period: StatisticsPeriod) = PracticeStatsCore.chart(values, period, 0) { it.toString() }
@@ -69,8 +85,11 @@ class PracticeDataTest {
 
     @Test
     fun currentStreakMayEndYesterdayAndBestDayBreaksTiesByDate() {
-        val days = listOf(DayTotal("08", 500), DayTotal("07", 500), DayTotal("09", 0))
-        val stats = PracticeStatsCore.summary(days, PracticeTotal(2, 1000), 9) { it.toLong() }
-        assertEquals(PracticeStatsSummary(2, 2, days[0], 500), stats)
+        val days = listOf(DayTotal("01", 100), DayTotal("02", 100), DayTotal("03", 100),
+            DayTotal("07", 500), DayTotal("08", 500), DayTotal("09", 0))
+        for (rows in listOf(days, days.reversed())) {
+            val stats = PracticeStatsCore.summary(rows, PracticeTotal(5, 1300), 9) { it.toLong() }
+            assertEquals(PracticeStatsSummary(2, 3, DayTotal("08", 500), 260), stats)
+        }
     }
 }

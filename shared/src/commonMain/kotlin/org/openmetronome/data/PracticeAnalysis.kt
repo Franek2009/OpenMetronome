@@ -1,7 +1,17 @@
 package org.openmetronome.data
 
 data class SessionConfiguration(val offsetMs: Long, val config: String)
-data class SessionTimeline(val complete: Boolean, val changes: List<SessionConfiguration>)
+data class SessionTimeline(val complete: Boolean, val changes: List<SessionConfiguration>) {
+    fun validateOffsets(durationMs: Long) {
+        require(durationMs >= 0)
+        require(!complete || durationMs == 0L || changes.firstOrNull()?.offsetMs == 0L)
+        var previous = -1L
+        for (change in changes) {
+            require(change.offsetMs > previous && change.offsetMs <= durationMs)
+            previous = change.offsetMs
+        }
+    }
+}
 
 data class PracticeAnalysis(
     val hasHistory: Boolean,
@@ -17,13 +27,16 @@ class PracticeAnalysisAccumulator {
     private var training = 0L
     private var ramps = 0L
 
-    /** Call with a validated timeline. Missing and partial history remains unknown. */
+    /** Reject malformed sessions before changing totals. Missing and partial history stays unknown. */
     fun add(durationMs: Long, timeline: SessionTimeline?) {
+        require(durationMs >= 0)
         if (timeline?.complete != true) return
+        timeline.validateOffsets(durationMs)
+        val configs = timeline.changes.map { ConfigCodec.decode(it.config) }
         known = addExact(known, durationMs)
         timeline.changes.forEachIndexed { index, change ->
             val duration = (timeline.changes.getOrNull(index + 1)?.offsetMs ?: durationMs) - change.offsetMs
-            val config = ConfigCodec.decode(change.config)
+            val config = configs[index]
             val n = config.tempo.bpm * config.tempoPercent.numerator
             val d = config.tempoPercent.denominator
             val bucket = when {

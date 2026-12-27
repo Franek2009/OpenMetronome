@@ -30,16 +30,14 @@ object SessionTimelineCodec {
             require(input.readInt() == 1)
             val complete = input.readBoolean()
             val count = input.readInt(); require(count in 0..MAX_CHANGES)
-            var previous = -1L
             val changes = List(count) {
-                val offset = input.readLong(); require(offset > previous && offset in 0..durationMs); previous = offset
+                val offset = input.readLong()
                 val size = input.readInt(); require(size in 1..16384)
                 val config = String(ByteArray(size).also(input::readFully), Charsets.UTF_8).also(ConfigCodec::decode)
                 SessionConfiguration(offset, config)
             }
-            require(!complete || durationMs == 0L || changes.firstOrNull()?.offsetMs == 0L)
             require(input.read() == -1)
-            SessionTimeline(complete, changes)
+            SessionTimeline(complete, changes).also { it.validateOffsets(durationMs) }
         }
     }
 }
