@@ -2,8 +2,8 @@
 
 Celem 1.5.0 jest utrzymanie jednej implementacji zachowania metronomu na
 Androidzie, iPhonie i iPadzie. Punktem odniesienia jest [wydane 1.4.0](releases/1.4.0.md).
-Obecna aplikacja ma jeden moduł Androida `:app`. Poniższe moduły, testy i wydania
-Apple są planowane. Zakres kończy się na funkcjach 1.4.0, bez stroika,
+Aplikacja Androida `:app` korzysta z modeli tempa w module KMP `:shared`.
+Kolejne etapy i wydania Apple pozostają planowane. Zakres kończy się na funkcjach 1.4.0, bez stroika,
 synchronizacji i zmian formatu kopii.
 
 ## Kolejność prac i kryteria odbioru

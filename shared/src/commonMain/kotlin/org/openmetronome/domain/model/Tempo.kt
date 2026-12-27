@@ -1,5 +1,7 @@
 package org.openmetronome.domain.model
 
+import kotlin.jvm.JvmInline
+
 /** Tempo in main pulses per minute. A subdivision is not an additional main pulse. */
 @JvmInline
 value class Tempo(val bpm: Int) {

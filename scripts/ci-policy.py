@@ -180,7 +180,7 @@ def check_docs(repo, report):
 
 
 def evaluate(needs, cancelled=False, expected_head=None):
-    expected = {"scope", "verify", "quiet", "upgrade"}
+    expected = {"scope", "verify", "quiet", "upgrade", "ios"}
     errors = ["Workflow was cancelled"] if cancelled else []
     if set(needs) != expected:
         errors.append("Missing or unexpected required jobs")
@@ -194,7 +194,7 @@ def evaluate(needs, cancelled=False, expected_head=None):
     required = "skipped" if mode == "docs" else "success"
     if mode not in {"docs", "full"}:
         errors.append("Unknown CI scope")
-    for name in ("verify", "quiet", "upgrade"):
+    for name in sorted(expected - {"scope"}):
         if jobs[name] != required:
             errors.append(f"{name}: expected {required}, got {jobs[name]}")
     return dict(mode=mode, head=head, status="FAIL" if errors else "PASS", jobs=jobs, errors=errors,

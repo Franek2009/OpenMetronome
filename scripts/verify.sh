@@ -31,8 +31,9 @@ verification_report="app/build/reports/verification-$(date -u +%Y%m%dT%H%M%SZ)"
 mkdir -p -- "$verification_report"
 echo "Raporty: $verification_report"
 ./gradlew --no-daemon --console=plain "${verification_offline[@]}" \
-    :app:testProdDebugUnitTest :app:lintProdDebug :app:assembleProdDebug :app:assembleProdDebugAndroidTest \
+    :shared:jvmTest :app:testProdDebugUnitTest :app:lintProdDebug :app:assembleProdDebug :app:assembleProdDebugAndroidTest \
     2>&1 | tee "$verification_report/build.log"
+python3 scripts/check-shared-tests.py jvmTest
 if [[ -z "$verification_device" ]]; then
     echo 'Weryfikacja lokalna zakończona. Nie uruchamiano testów urządzeniowych.'
     exit 0
