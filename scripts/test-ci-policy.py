@@ -266,6 +266,10 @@ class SharedResultsTest(unittest.TestCase):
 
 
 class GateTest(unittest.TestCase):
+    def test_reuse_requires_both_apple_matrix_jobs(self):
+        self.assertEqual({"iOS (iPhone)", "iOS (iPad)"},
+                         {name for name in POLICY["FULL_JOBS"] if "iOS" in name})
+
     def needs(self, mode, statuses):
         result = {name: {"result": value} for name, value in zip(("scope", "verify", "quiet", "upgrade", "ios"), statuses)}
         result["scope"]["outputs"] = {"mode": mode, "head": "a" * 40}

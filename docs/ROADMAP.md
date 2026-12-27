@@ -17,6 +17,13 @@ silnik Kotlin Multiplatform, interfejs Compose Multiplatform i natywne
 integracje systemowe. Zachowujemy zakres funkcji 1.4.0. Stroik i synchronizacja
 pozostają poza zakresem 1.5.
 
+## Po wydaniu 1.5.0 — F-Droid
+
+Po zakończeniu migracji i wydaniu 1.5.0 zajmiemy się dystrybucją Androida
+przez F-Droid, o ile nie pojawi się ważniejsze zadanie. Najpierw sprawdzimy
+powtarzalność kompilacji APK i możliwość zachowania podpisu z GitHub Releases,
+żeby obecni użytkownicy mogli aktualizować aplikację bez jej odinstalowywania.
+
 ## Historia 1.3 i 1.4
 
 [OpenMetronome 1.3.0](https://github.com/Franek2009/OpenMetronome/releases/tag/v1.3.0)

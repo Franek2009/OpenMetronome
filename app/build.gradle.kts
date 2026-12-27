@@ -86,6 +86,7 @@ android {
 
 dependencies {
     implementation(project(":shared"))
+    implementation(project(":sharedUi"))
     // Room's migration helper is compiled against 1.8.1. Android test runtime
     // follows the app runtime; keep both aligned instead of downgrading it to 1.7.3.
     implementation(platform(libs.kotlinx.serialization.bom))

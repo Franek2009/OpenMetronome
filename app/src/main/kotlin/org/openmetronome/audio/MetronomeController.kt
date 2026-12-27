@@ -10,16 +10,6 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import org.openmetronome.domain.model.MetronomeConfig
 
-data class MetronomeState(
-    val config: MetronomeConfig = MetronomeConfig(),
-    val audio: AudioEngineState = AudioEngineState(),
-) {
-    val keepsScreenOn: Boolean
-        get() = audio.status == PlaybackStatus.STARTING || audio.status == PlaybackStatus.PLAYING
-    val hasPendingChanges: Boolean
-        get() = keepsScreenOn && audio.activeConfig != null && config != (audio.appliedConfig ?: audio.activeConfig)
-}
-
 class MetronomeController(private val engine: AudioEngine) : MetronomePort {
     private val commands = Any()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)

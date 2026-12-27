@@ -1,12 +1,6 @@
 package org.openmetronome.ui
 
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.foundation.focusable
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
@@ -30,21 +24,13 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.BackHandler
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.ui.geometry.Offset
 import org.openmetronome.ui.theme.ThemePicker
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.text.font.FontWeight
 import androidx.core.net.toUri
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.selected
-import androidx.compose.ui.semantics.role
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.platform.testTag
 import org.openmetronome.domain.model.MetronomeConfig
 import org.openmetronome.domain.model.TempoPercent
@@ -194,63 +180,8 @@ fun OpenMetronomeApp(model: MetronomeViewModel, data: AppData, widgetStatistics:
 }
 
 @Composable
-internal fun AppNavigation(page: String, select: (String) -> Unit) {
-    val items = listOf("Metronom" to "Metronom", "Presety" to "Presety", "Statystyki" to "Dziennik", "Ustawienia" to "Więcej")
-    val largeText = androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.25f
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        items.forEachIndexed { index, (target, title) ->
-            val active = page == target || (page == "Motywy" && target == "Ustawienia")
-            val ink = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
-            Column(Modifier.weight(if (largeText && index == 0) 1.22f else 1f).testTag("navigation-$target")
-                .clickable(role = Role.Tab) { select(target) }.semantics {
-                    selected = active
-                    if (target == "Presety") contentDescription = title
-                }.padding(vertical = 5.dp).heightIn(min = 48.dp), horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center) {
-                if (!largeText) Canvas(Modifier.size(22.dp)) {
-                    val u = size.width / 24
-                    fun line(a: Int, b: Int, c: Int, d: Int) =
-                        drawLine(ink, Offset(a*u, b*u), Offset(c*u, d*u), 1.8f*u)
-                    when (index) {
-                        0 -> { line(4,21,9,3); line(9,3,14,3); line(15,7,19,21); line(4,21,19,21); line(5,17,18,17); line(11,14,18,3) }
-                        1 -> { line(2,7,21,7); line(2,17,21,17)
-                            drawCircle(ink, 3*u, Offset(16*u,7*u)); drawCircle(ink, 3*u, Offset(8*u,17*u)) }
-                        2 -> { drawRect(ink, Offset(5*u,3*u), androidx.compose.ui.geometry.Size(15*u,18*u), style = Stroke(1.7f*u))
-                            for (y in listOf(8,12,16)) { line(3,y,6,y); line(9,y,16,y) } }
-                        else -> for (x in listOf(4,12,20)) drawCircle(ink, 2*u, Offset(x*u,12*u))
-                    }
-                }
-                Text(title, style = MaterialTheme.typography.labelMedium, color = ink,
-                    fontWeight = if (active) FontWeight.Bold else FontWeight.Medium)
-                Spacer(Modifier.padding(top = 3.dp).size(32.dp, 3.dp).background(if (active) ink else Color.Transparent))
-            }
-        }
-    }
-}
-
-@Composable
 private fun PresetsScreen(data: AppData, model: MetronomeViewModel, loaded: (String, MetronomeConfig) -> Unit) {
     val presets by data.presets.collectAsStateWithLifecycle(initialValue = emptyList())
-    var name by rememberSaveable { mutableStateOf("") }
-    var selectedId by rememberSaveable { mutableStateOf<String?>(null) }
-    val selected = presets.firstOrNull { it.id == selectedId }
-    var deleting by remember { mutableStateOf<Preset?>(null) }
-    val editorFocus = remember { FocusRequester() }
-    val writer = rememberCoroutineScope()
-    var saving by remember { mutableStateOf(false) }
-    fun write(action: () -> kotlinx.coroutines.Deferred<Boolean>) {
-        if (saving || name.isBlank()) return
-        saving = true
-        val pending = action()
-        writer.launch {
-            try {
-                if (pending.await()) {
-                    name = ""
-                    selectedId = null
-                }
-            } finally { saving = false }
-        }
-    }
     fun load(title: String, config: MetronomeConfig?) {
         when {
             config == null -> data.error.value = "Nie można odczytać tego presetu. Nie został zmieniony."
@@ -258,44 +189,14 @@ private fun PresetsScreen(data: AppData, model: MetronomeViewModel, loaded: (Str
             else -> data.error.value = "Nie można teraz wczytać presetu. Spróbuj ponownie po zakończeniu operacji."
         }
     }
-    // Keep Done within Compose: Oreo can restore cleared window focus to its sole editor.
-    Column(Modifier.fillMaxSize().focusRequester(editorFocus).focusable().verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text("Presety", style = MaterialTheme.typography.headlineMedium)
-        OutlinedTextField(name, { name = it.take(PresetRules.MAX_NAME_LENGTH) }, enabled = !saving, label = { Text("Nazwa presetu") }, singleLine = true,
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-            keyboardActions = KeyboardActions(onDone = { editorFocus.requestFocus() }))
-        Button({ write { data.savePreset(name, model.state.value.config) } }, enabled = !saving && name.isNotBlank()) { Text("Zapisz jako nowy") }
-        selected?.let { preset ->
-            Text("Edytujesz: ${preset.name}")
-            TextButton({ write { data.renamePreset(preset, name) } }, enabled = !saving && name.isNotBlank()) { Text("Zmień nazwę") }
-            TextButton({ write { data.savePreset(name, model.state.value.config, preset) } }, enabled = !saving && name.isNotBlank()) { Text("Zastąp bieżącymi ustawieniami") }
-        }
-        if (presets.isEmpty()) Text("Nie zapisano jeszcze presetów.")
-        presets.forEach { preset ->
-            Card(Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(12.dp)) {
-                    val value = remember(preset.config) { runCatching { ConfigCodec.decode(preset.config) }.getOrNull() }
-                    Column(Modifier.fillMaxWidth().clickable(enabled = value != null) {
-                        load(preset.name, value)
-                    }.heightIn(min = 48.dp)) {
-                        Text(preset.name, style = MaterialTheme.typography.titleMedium)
-                        value?.let { Text("${it.effectiveBpmLabel} BPM · ${it.timeSignature.numerator}/${it.timeSignature.denominator}") }
-                    }
-                    Row {
-                        TextButton({ load(preset.name, value) }) { Text("Wczytaj") }
-                        TextButton({ selectedId = preset.id; name = preset.name }, enabled = !saving) { Text("Edytuj") }
-                        TextButton({ deleting = preset }, enabled = !saving) { Text("Usuń") }
-                    }
-                }
-            }
-        }
-    }
-    deleting?.let { preset ->
-        AlertDialog(onDismissRequest = { deleting = null }, title = { Text("Usunąć preset?") },
-            text = { Text("${preset.name}\nHistoria ćwiczeń pozostanie zachowana.") },
-            confirmButton = { TextButton({ data.deletePreset(preset); deleting = null; if (selectedId == preset.id) selectedId = null }) { Text("Usuń") } },
-            dismissButton = { TextButton({ deleting = null }) { Text("Anuluj") } })
-    }
+    fun StoredPreset.toRoom() = Preset(id, name, config, createdAt, updatedAt)
+    PresetEditor(
+        presets = remember(presets) { presets.map { StoredPreset(it.id, it.name, it.config, it.createdAt, it.updatedAt) } },
+        save = { name, existing -> data.savePreset(name, model.state.value.config, existing?.toRoom()) },
+        rename = { preset, name -> data.renamePreset(preset.toRoom(), name) },
+        delete = { data.deletePreset(it.toRoom()) },
+        load = ::load,
+    )
 }
 
 @Composable

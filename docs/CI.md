@@ -33,8 +33,9 @@ drugiego rodzica, czyli sprawdzonego commitu PR. Drzewa Git drugiego
 rodzica i wyniku scalenia muszą być identyczne.
 
 Na GitHubie sprawdzamy ostatni przebieg `android.yml` dla tego SHA z wydarzenia
-`pull_request` w tym samym repozytorium. Wszystkie osiem zadań z jednej próby
-musi zakończyć się sukcesem, w tym obie wersje API dla obu macierzy.
+`pull_request` w tym samym repozytorium. Wszystkie dziewięć zadań z jednej próby
+musi zakończyć się sukcesem, w tym obie wersje API dla obu macierzy Androida
+oraz iPhone i iPad.
 Brak dowodu, błąd API, zmiany przy scaleniu lub inna lista zadań oznaczają
 pełny przebieg. Przy zmianie nazw zadań aktualizujemy też `FULL_JOBS`.
 
@@ -66,14 +67,64 @@ lokalne linki mają jawne NOT RUN, a aplikacja wymaga full.
 Pozostają JVM PROD/DEV, Lint debug/release, buildy, PCM offline, izolacja,
 ciche API26/35 oraz aktualizacje API26/35. Bez fizycznego audio lub wibracji.
 
+Przy przejściowym błędzie repozytorium zależności (np. HTTP 429) w zadaniu
+`verify` Gradle czeka 4, 8, 16 i 32 sekundy przed kolejnymi próbami pobrania.
+Testów nie ponawiamy. Przy aktualizacji Gradle sprawdzamy ponownie wewnętrzne
+opcje `org.gradle.internal.repository.*` używane przez wersję 9.5.
+
+Akcja `.github/actions/release-baseline` przechowuje w cache wyłącznie
+historyczne APK. Klucz zawiera wersję i przypiętą sumę SHA-256. Przed użyciem
+sprawdzamy zawartość pliku. Brak lub uszkodzenie wymaga ponownego pobrania
+z GitHub Releases i zgodnej sumy. Skrypty nadal sprawdzają podpis przed
+instalacją. Kandydat, dane testowe i wyniki nie trafiają do tego cache.
+
+Cache utworzony przez PR ma ograniczony zasięg. Po scaleniu w trybie `reuse`
+uzupełniamy na `main` brakujące APK 1.0.0 i 0.13.0-beta.3 dla kolejnych PR.
+Ta optymalizacja nie wpływa na wynik bramki. Przy pustym cache równoległe
+zadania mogą pobrać tę samą wersję więcej niż raz. Liczniki pobrań wydań
+obejmują też automatyzację i nie określają liczby użytkowników.
+
 Moduł KMP `:shared` uruchamia te same testy na JVM (`:shared:jvmTest`)
-i symulatorze iOS (`:shared:iosSimulatorArm64Test`). Zadanie `ios` na macOS
-z Xcode 26.4 kompiluje też bibliotekę dla urządzeń ARM64 bez podpisywania.
-Brak wyników lub pominięte testy wspólne blokują przejście. Ta kontrola
-obejmuje bibliotekę. Aplikacja iOS i testy sprzętowe są osobnymi etapami.
+i symulatorze iOS (`:shared:iosSimulatorArm64Test`). Macierz `ios` uruchamia
+iPhone’a i iPada równolegle na osobnych maszynach macOS z Xcode 26.4.
+Zadanie iPhone’a wykonuje testy KMP oraz kompiluje `:shared` i `:sharedUi`
+dla urządzeń ARM64 bez podpisywania. Brak wyników lub pominięte testy wspólne
+blokują przejście.
+
+Każda maszyna buduje framework symulatora i generuje projekt przez XcodeGen
+według `iosApp/project.yml`. To powtarza część kompilacji, ale pozwala
+uruchomić iPada bez czekania na iPhone’a. Błąd jednej gałęzi nie anuluje drugiej.
+Podgląd używa roboczego identyfikatora `org.openmetronome.preview` i minimum
+iOS 16. To ustawienia kompilacji testowej. Skrypt buduje aplikację bez
+podpisu na symulator ARM64 i uruchamia ten sam test XCTest dla rodziny wybranej
+przez `--family`. Każde zadanie ma limit 20 minut wraz z kompilacją i eksportem
+wyników. Czas oczekiwania na dostępność maszyny zależy od GitHuba.
+Na każdym symulatorze skrypt najpierw czeka na gotowość systemu (`simctl bootstatus`).
+Na jednorazowej maszynie CI opcja `--isolated-runner` zamyka każdy wybrany
+symulator po próbie, również po błędzie. Lokalnie pomijamy tę opcję.
+Uruchomienie systemu i wykonanie XCTest mają po 360 sekund. Przekroczenie
+któregokolwiek limitu blokuje CI, nawet gdy zapisano zrzuty lub wstępne wyniki.
+Test sprawdza zmianę tempa, Start, pełny ekran, blokadę, Stop, otwarcie
+edytora presetów i zachowanie tempa po powrocie do metronomu. Oba
+urządzenia muszą zwrócić wyniki bez błędów i pominięć. Artefakty
+`ios-ui-results-iPhone` i `ios-ui-results-iPad` zawierają pakiety `.xcresult` ze zrzutami ekranów. Po udanym
+eksporcie można też otworzyć obrazy z folderów `iPhone-screens` i `iPad-screens`.
+Swift wybiera na symulatorze cichą symulację, która odrzuca PCM. XCTest
+pomija próbę na urządzeniu fizycznym. Testy KMP sprawdzają kolejkę na atrapie
+i bufor AVAudioPCMBuffer w pamięci bez aktywowania sesji audio. Wyniki CI
+nie potwierdzają dźwięku ani działania w tle.
+
+Na macOS z Xcode, XcodeGen, JDK 21 oraz oboma symulatorami można odtworzyć
+sprawdzenie UI z katalogu projektu. Bez `--family` skrypt sprawdza kolejno oba
+symulatory. Wymaga tylko frameworka symulatora.
+
+```bash
+./gradlew :sharedUi:linkDebugFrameworkIosSimulatorArm64
+python3 scripts/test-apple-ui.py
+```
 
 CI result wymaga sukcesu kontroli zakresu i lekkich kontroli. W full także
-verify, ios oraz obu macierzy quiet i upgrade. Failure, cancelled, brak wyniku lub
+verify oraz wszystkich trzech macierzy ios, quiet i upgrade. Failure, cancelled, brak wyniku lub
 nieoczekiwane skipped blokują sukces. W docs i reuse zadania Androida i iOS są
 pominięte zgodnie z zakresem i oznaczone NOT RUN. Nie opisujemy lekkiego
 przebiegu jako dawnego „5/5 pełnej regresji”.
@@ -119,6 +170,7 @@ Po podpisaniu PROD workflow `release.yml` wywołuje `official-upgrade.yml`.
 Utworzenie draftu wymaga sukcesu czterech aktualizacji z oficjalnych APK
 1.3.0 i 1.4.0-rc.1 na świeżych emulatorach API 26 i 35. Dla każdej pary
 sprawdzane są sumy SHA-256, podpis, pakiet, wersja i brak flagi debug.
+Nawet przy trafieniu w cache APK pobieramy aktualne `SHA256SUMS` z wydania.
 Test instaluje kandydata przez `adb install -r` bez modyfikacji obu APK.
 Osobna aplikacja testowa w `scripts/upgrade-host/` ma własny jednorazowy
 podpis i służy wyłącznie do odczytu widgetów z poziomu launchera.

@@ -15,4 +15,4 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "OpenMetronome"
-include(":app", ":shared")
+include(":app", ":shared", ":sharedUi")

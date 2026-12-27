@@ -3,9 +3,9 @@ package org.openmetronome.ui.theme
 import kotlin.math.pow
 import kotlin.math.roundToInt
 
-internal const val DEFAULT_THEME = "open-green"
+const val DEFAULT_THEME = "open-green"
 
-internal data class Palette(val id: String, val name: String, val colors: List<Int>) {
+data class Palette(val id: String, val name: String, val colors: List<Int>) {
     init {
         require(name.isNotBlank() && name.length <= 40 && name.none { it.isISOControl() || it in '\u202a'..'\u202e' || it in '\u2066'..'\u2069' })
         require(colors.size == 4 && colors.all { it ushr 24 == 255 })
@@ -36,12 +36,12 @@ internal data class Palette(val id: String, val name: String, val colors: List<I
     val track = mix(background, ink, .15).takeIf { contrast(it, accent) >= 3.0 } ?: background
 }
 
-internal fun rgb(code: String): Int {
+fun rgb(code: String): Int {
     require(code.matches(Regex("#[0-9a-fA-F]{6}")))
     return code.drop(1).toInt(16) or -0x1000000
 }
 
-internal fun mix(a: Int, b: Int, amount: Double): Int {
+fun mix(a: Int, b: Int, amount: Double): Int {
     fun channel(shift: Int) = (((a ushr shift and 255) * (1 - amount) + (b ushr shift and 255) * amount).roundToInt() shl shift)
     return -0x1000000 or channel(16) or channel(8) or channel(0)
 }
@@ -54,15 +54,15 @@ private fun luminance(value: Int): Double {
     return .2126 * linear(16) + .7152 * linear(8) + .0722 * linear(0)
 }
 
-internal fun contrast(first: Int, second: Int): Double {
+fun contrast(first: Int, second: Int): Double {
     val a = luminance(first) + .05
     val b = luminance(second) + .05
     return maxOf(a, b) / minOf(a, b)
 }
 
-internal fun foreground(bg: Int) = if (luminance(bg) > .179) -0x1000000 else -1
+fun foreground(bg: Int) = if (luminance(bg) > .179) -0x1000000 else -1
 
-internal fun readable(color: Int, bg: Int, minimum: Double): Int {
+fun readable(color: Int, bg: Int, minimum: Double): Int {
     val target = foreground(bg)
     for (i in 0..100) {
         val candidate = mix(color, target, i / 100.0)
@@ -71,7 +71,7 @@ internal fun readable(color: Int, bg: Int, minimum: Double): Int {
     return target
 }
 
-internal val builtins = listOf(
+val builtins = listOf(
     Palette("arch-btw", "Arch BTW", listOf("#0B1119", "#192534", "#1793D1", "#75DCFF").map(::rgb)),
     Palette("contrabass", "Kontrabas", listOf("#24160F", "#493023", "#C58B48", "#FFE0A3").map(::rgb)),
     Palette("open-green", "Open Green", listOf("#0D1610", "#1B2B20", "#32D36B", "#83FF9D").map(::rgb)),
@@ -104,7 +104,7 @@ internal val builtins = listOf(
     Palette("galaxy", "Galaktyka", listOf("#09091D", "#211C40", "#805BDF", "#E5BDFF").map(::rgb)),
 )
 
-internal data class Appearance(
+data class Appearance(
     val manual: String = DEFAULT_THEME, val day: String = "ivory", val night: String = DEFAULT_THEME,
     val automatic: Boolean = false, val custom: List<Palette> = emptyList(),
 ) {
@@ -123,7 +123,7 @@ internal data class Appearance(
     )
 }
 
-internal fun suggest(seeds: List<Int>, style: Int, variant: Int): List<Int> {
+fun suggest(seeds: List<Int>, style: Int, variant: Int): List<Int> {
     require(seeds.size in 1..3 && style in 0..2)
     fun seed(index: Int) = seeds[(variant + minOf(index, seeds.lastIndex)) % seeds.size]
     val fraction = (variant % 5) * .065
