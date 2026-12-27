@@ -21,7 +21,7 @@ Nie zastępuje wyników testów ani aktualnego stanu wydania.
 | Dane przenośne | `StreamingBackupWriter.kt` i `StreamingBackupValidator.kt` strumieniują publiczne kopie v1/v2/v3. `RestoreDiskSnapshot.kt` i `DiskRestoreJournal.kt` przechowują dyskowe migawki i markery restore v2–v4. `RestoreJournal.kt` i `BackupArchive.kt` zapewniają odczyt dawnych dzienników. `SessionCsv.kt` obsługuje eksport analityczny. [Backup](BACKUP-STREAMING-B1.2.md). [Restore](BACKUP-RESTORE-B1.3.md). [Pochodzenie FIT i FIT1](FIT-PERSISTENCE-B2.md). |
 | DEV | `app/src/dev/kotlin/org/openmetronome/diagnostics/`: ograniczony bufor, TraceSessionStore, TraceJournal, TraceReports i fabryka. Implementacja magazynu nie należy do PROD. Pełna rejestracja wyłączona w beta. [Zakres i wyniki](V1.1-DEV-INTEGRATION-VALIDATION.md). |
 | Warianty/podpis | `app/build.gradle.kts`: prod/dev × debug/release, pakiety i oddzielne klucze. `scripts/package-release.sh` rozpoznaje DEV wyłącznie przez jawne `--dev`, metadane i certyfikat. [Konfiguracja](BUILD-VARIANTS.md). |
-| CI/wydanie | `.github/workflows/android.yml` i `scripts/ci-policy.py`: docs/full, lokalne linki i stała bramka CI result; full obejmuje także kompilację iOS i testy KMP na symulatorze, JVM/Lint/PCM/buildy, ciche API26/35, izolację i aktualizacje. [Polityka](CI.md). `release.yml`: podpisanie PROD, opcjonalnie DEV (`include_dev`), przed draftem wywołuje `official-upgrade.yml` (1.3.0 i RC1 → 1.4.0 na API 26/35); `scripts/create-release-draft.sh` sprawdza sumy i dobiera pliki/status. `dev-qualification.yml`: oddzielna ścisła kwalifikacja nieaktywnego rejestratora. |
+| CI/wydanie | `.github/workflows/android.yml` i `scripts/ci-policy.py`: docs/full oraz reuse po zweryfikowanym scaleniu, lokalne linki i stała bramka CI result; full obejmuje także kompilację iOS i testy KMP na symulatorze, JVM/Lint/PCM/buildy, ciche API26/35, izolację i aktualizacje. [Polityka](CI.md). `release.yml`: podpisanie PROD, opcjonalnie DEV (`include_dev`), przed draftem wywołuje `official-upgrade.yml` (1.3.0 i RC1 → 1.4.0 na API 26/35); `scripts/create-release-draft.sh` sprawdza sumy i dobiera pliki/status. `dev-qualification.yml`: oddzielna ścisła kwalifikacja nieaktywnego rejestratora. |
 
 ## Weryfikacja zależna od zmiany
 
@@ -29,7 +29,7 @@ Nie zastępuje wyników testów ani aktualnego stanu wydania.
 - UI, Room, recovery i izolacja: `app/src/androidTest/` oraz `androidTestDev/`,
   zawsze na izolowanych danych. `OpenMetronomeTestRunner` blokuje audio. CI sprawdza brak uprawnienia `VIBRATE` w APK.
 - PCM offline: `scripts/analyze-click-bank.py`; nigdy nie oznacza fizycznego pomiaru audio.
-- Zakres CI: zamknięta lista Markdown daje docs; aplikacja/skrypty/workflow i nieznane zmiany dają full. Ręczne uruchomienie zawsze full. Przed tagiem pełna regresja dokładnego main; zielone docs nie zastępuje tego wyniku. [Procedura](CI.md).
+- Zakres CI: identyczny merge po pełnym CI PR może użyć reuse, zamknięta lista Markdown daje docs; aplikacja/skrypty/workflow i nieznane zmiany dają full. Ręczne uruchomienie zawsze full. Przed tagiem pełna regresja dokładnego main; zielone docs nie zastępuje tego wyniku. [Procedura](CI.md).
 - Regresja wydania jawnie wyklucza oznaczony benchmark DEV; nie zalicza go jako PASS.
   Osobne `scripts/qualify-dev-emulator.sh` zachowuje budżet +10% i kończy się błędem przy FAIL.
 - Oryginalne podpisane APK: `scripts/verify-upgrade.sh --official-1.3.0` / `--official-1.4.0-rc.1` / `--official` / `--official-beta` / `--official-dev`,
