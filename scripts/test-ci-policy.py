@@ -180,6 +180,43 @@ class GitPolicyTest(unittest.TestCase):
         self.assertEqual("NOT RUN", report["documentation"]["status"])
 
 
+class SharedResultsTest(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        self.report = self.root / "shared/build/test-results/jvmTest/TEST-tempo.xml"
+        self.report.parent.mkdir(parents=True)
+        self.valid = '<testsuite tests="1" failures="0" errors="0" skipped="0"><testcase/></testsuite>'
+
+    def check_report(self):
+        return subprocess.run(
+            [sys.executable, SCRIPT.with_name("check-shared-tests.py"), "jvmTest"],
+            cwd=self.root, capture_output=True, text=True,
+        )
+
+    def test_requires_executed_passing_tests(self):
+        self.assertNotEqual(0, self.check_report().returncode)
+        self.report.write_text(self.valid)
+        self.assertEqual(0, self.check_report().returncode)
+        for xml in (self.valid.replace('tests="1"', 'tests="2"'),
+                    self.valid.replace('skipped="0"', 'skipped="1"'),
+                    self.valid.replace("<testcase/>", "<testcase><failure/></testcase>"),
+                    self.valid.replace("<testcase/>", "").replace('tests="1"', 'tests="0"'),
+                    self.valid[:-1]):
+            with self.subTest(xml=xml):
+                self.report.write_text(xml)
+                self.assertNotEqual(0, self.check_report().returncode)
+
+    def test_rejects_doctype_before_processing_the_suite(self):
+        for encoding in ("utf-8", "utf-16"):
+            with self.subTest(encoding=encoding):
+                self.report.write_text("<!DOCTYPE testsuite>" + self.valid, encoding=encoding)
+                result = self.check_report()
+                self.assertNotEqual(0, result.returncode)
+                self.assertIn("DOCTYPE is forbidden", result.stderr)
+
+
 class GateTest(unittest.TestCase):
     def needs(self, mode, statuses):
         result = {name: {"result": value} for name, value in zip(("scope", "verify", "quiet", "upgrade", "ios"), statuses)}
