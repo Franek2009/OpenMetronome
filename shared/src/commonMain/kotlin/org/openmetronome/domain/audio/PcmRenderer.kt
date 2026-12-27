@@ -9,9 +9,9 @@ import org.openmetronome.domain.model.RhythmConfig
 
 /** Continuous PCM. Decisions are per main pulse, never per buffer or subdivision. */
 class PcmRenderer(
-    sampleRate: Int, config: MetronomeConfig, random: Random = Random(System.nanoTime()),
+    sampleRate: Int, config: MetronomeConfig, random: Random = Random(Random.nextLong()),
     customSamples: Map<String, ShortArray> = emptyMap(),
-    private val trace: PcmTrace? = null,
+    private val trace: PcmTraceSink? = null,
     private val onConfiguration: ((Long, MetronomeConfig) -> Unit)? = null,
     private val onPulse: (BeatEvent, Boolean) -> Unit = { _, _ -> },
 ) {
@@ -22,7 +22,7 @@ class PcmRenderer(
         ClickGenerator.generate(sampleRate, false, sound) to ClickGenerator.generate(sampleRate, true, sound)
     }
     private val customClicks = customSamples.mapValues { (_, pcm) ->
-        SamplePcm.click(pcm, sampleRate, false) to SamplePcm.click(pcm, sampleRate, true)
+        SampleResampler.click(pcm, sampleRate, false) to SampleResampler.click(pcm, sampleRate, true)
     }
     private fun bank(config: MetronomeConfig): Pair<ShortArray, ShortArray> =
         config.sound.customSampleId?.let { id -> customClicks[id] ?: throw MissingSampleException() }

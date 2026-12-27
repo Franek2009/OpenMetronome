@@ -5,19 +5,11 @@ import org.openmetronome.domain.model.MetronomeConfig
 import org.openmetronome.domain.model.Tempo
 import org.openmetronome.domain.model.ClickAccent
 import org.openmetronome.domain.model.TempoChange
-import org.openmetronome.domain.model.TempoPercent
 import org.openmetronome.domain.model.SilenceConfig
 import org.openmetronome.domain.model.RhythmConfig
 
-data class BeatEvent(
-    val frame: Long,
-    val barIndex: Long,
-    val beatInBar: Int,
-    val accented: Boolean,
-)
-
-/** Single-producer timeline. All positions are exact until rounded DOWN to an audio frame. */
-class BeatScheduler(
+/** Frozen Android v1.4.0 scheduler. JVM-only reference for shared frame arithmetic. */
+internal class ReferenceBeatScheduler140(
     val sampleRate: Int, initialConfig: MetronomeConfig,
     private val configAtBar: (Long, Long, MetronomeConfig) -> MetronomeConfig = { _, _, config -> config },
 ) {

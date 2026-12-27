@@ -6,8 +6,8 @@ Nie zastępuje wyników testów ani aktualnego stanu wydania.
 | Obszar | Najważniejsze miejsca i granice |
 | --- | --- |
 | Kompozycja aplikacji | `app/src/main/kotlin/org/openmetronome/OpenMetronomeApplication.kt` tworzy silnik i AppData. Fabryki `diagnostics/EngineDiagnosticsFactory.kt` w source set prod/dev rozdzielają obserwatory. |
-| Wspólna logika KMP | `:shared` zawiera `Tempo`, `TempoPercent` i `TempoChange` w `shared/src/commonMain/kotlin/org/openmetronome/domain/model/`. Android używa wariantu JVM. Wspólne testy w `shared/src/commonTest/` działają na JVM i w symulatorze iOS. |
-| Audio | `domain/audio/BeatScheduler.kt` planuje pozycje w ramkach; `PcmRenderer.kt` renderuje klik, podziały, trening i odliczanie. `audio/PcmAudioEngine.kt` posiada worker, sink, konfigurację i końcowy stan. `SampledClickBank.kt` zawiera wygenerowane pary CC0, dekodowane przed renderowaniem, bez I/O w pętli. Nie zastępować zegara PCM timerem UI. |
+| Wspólna logika KMP | W `shared/src/commonMain/kotlin/org/openmetronome/domain/` pakiet `model` zawiera `MetronomeConfig`, tempo, metrum, akcenty, podziały, ustawienia treningu i brzmień oraz `TapTempoEstimator`. Pakiet `audio` zawiera `CountInPlan`, `TrainingController` i `SilencePlanner`. Android używa wariantu JVM. Testy `shared/src/commonTest/` uruchamiamy na JVM i w symulatorze iOS. |
+| Audio | W `:shared` pliki `domain/audio/BeatScheduler.kt` i `FrameTimeline.kt` planują pozycje w ramkach. `PcmRenderer.kt` renderuje PCM z użyciem `ClickGenerator`, `SampleResampler` i `VolumeEnvelope`. Wygenerowany `SampledClickBank.kt` zawiera pary CC0 dekodowane przed renderowaniem. W `:app` pozostają `SamplePcm` (WAV), `PcmTrace` (implementacja `PcmTraceSink`) oraz `audio/PcmAudioEngine.kt` (wątek, wyjście, konfiguracja i stan końcowy). |
 | Android i tło | `platform/audio/MetronomeService.kt` zarządza foreground, rezerwacją i finalizacją; `PlaybackClient.kt` wiąże UI z usługą. `AndroidPcmSink.kt` i `AndroidAudioFocusGate.kt` są granicami platformy. |
 | UI | `ui/AppScreens.kt`, `MetronomeScreen.kt`, `FullscreenPractice.kt`, `StatisticsPanels.kt`; `CurrentPracticeDate.kt` obserwuje datę tylko dla widocznych Statystyk; anulowanie nie zamyka równolegle kanału tickera. Stan i polecenia przez `MetronomeViewModel.kt` i `audio/MetronomeController.kt`. Pełny ekran nie tworzy nowego silnika. |
 | Motywy | `ui/theme/Palettes.kt` zawiera rejestr, kontrast i mieszanie kolorów. `ThemeCodec.kt` obsługuje JSON, `ThemePicker.kt` edytuje kopię wyboru, a `Theme.kt` przekazuje kolory Compose. `SettingsRepository` zapisuje osobną preferencję `appearance_v1`. |
@@ -25,7 +25,7 @@ Nie zastępuje wyników testów ani aktualnego stanu wydania.
 
 ## Weryfikacja zależna od zmiany
 
-- Logika: testy JVM w `app/src/test/`; implementacja DEV także `app/src/testDev/`.
+- Logika: testy KMP w `shared/src/commonTest/`, wzorzec harmonogramu 1.4.0 w `shared/src/jvmTest/`, testy JVM Androida w `app/src/test/`; implementacja DEV także `app/src/testDev/`.
 - UI, Room, recovery i izolacja: `app/src/androidTest/` oraz `androidTestDev/`,
   zawsze na izolowanych danych. `OpenMetronomeTestRunner` blokuje audio. CI sprawdza brak uprawnienia `VIBRATE` w APK.
 - PCM offline: `scripts/analyze-click-bank.py`; nigdy nie oznacza fizycznego pomiaru audio.
