@@ -9,6 +9,17 @@ ui = runpy.run_path(str(Path(__file__).with_name("test-apple-ui.py")))
 
 
 class AppleUIGuards(unittest.TestCase):
+    def test_matrix_runs_exactly_the_requested_family_or_fails(self):
+        phones = [{"name": "iPhone 17", "isAvailable": True, "udid": "phone"}]
+        tablets = [{"name": "iPad Air", "isAvailable": True, "udid": "pad"}]
+        runtime = "com.apple.CoreSimulator.SimRuntime.iOS-26-4"
+        for family, entries, udid in (("iPhone", phones, "phone"), ("iPad", tablets, "pad")):
+            for available in (entries, phones + tablets):
+                selected = ui["destinations"]({runtime: available}, (26, 4), family)
+                self.assertEqual(selected, {family: udid})
+        with self.assertRaises(RuntimeError):
+            ui["destinations"]({runtime: phones}, (26, 4), "iPad")
+
     @patch("subprocess.run")
     def test_isolated_runner_releases_each_simulator_before_booting_the_next(self, invoke):
         for device in ("phone", "pad"):

@@ -182,7 +182,7 @@ def check_docs(repo, report):
 # A change to the full job set must be reflected here. Unknown sets run in full.
 FULL_JOBS = {
     "CI scope and docs", "verify", "CI result",
-    "Shared Kotlin (iOS device compile + simulator tests)",
+    "iOS (iPhone)", "iOS (iPad)",
     "quiet prod + dev (API 26)", "quiet prod + dev (API 35)",
     "upgrade (API 26)", "upgrade (API 35)",
 }

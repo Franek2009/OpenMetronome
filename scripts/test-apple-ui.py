@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build once, then require a real XCTest result from each simulator family."""
+"""Require passing XCTest results for the selected family, or both by default."""
 import argparse
 import json
 from pathlib import Path
@@ -10,7 +10,11 @@ import tempfile
 import time
 
 
-def destinations(devices, sdk):
+FAMILIES = ("iPhone", "iPad")
+
+
+def destinations(devices, sdk, requested=None):
+    families = FAMILIES if requested is None else (requested,)
     versions = {}
     for runtime, entries in devices.items():
         match = re.fullmatch(r"com.apple.CoreSimulator.SimRuntime.iOS-([0-9-]+)", runtime)
@@ -23,12 +27,12 @@ def destinations(devices, sdk):
         for device in versions[version]:
             if not device["isAvailable"]:
                 continue
-            for family in ("iPhone", "iPad"):
+            for family in families:
                 if device["name"].startswith(family):
                     selected.setdefault(family, device["udid"])
-        if len(selected) == 2:
+        if len(selected) == len(families):
             return selected
-    raise RuntimeError("Need both iPhone and iPad simulators compatible with the selected Xcode")
+    raise RuntimeError(f"No compatible simulator set for {', '.join(families)}")
 
 
 def checked(summary):
@@ -62,6 +66,7 @@ def run_on_simulator(project, base, udid, path, *, isolated=False):
 
 def run():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--family", choices=FAMILIES, help="Run only this simulator family")
     parser.add_argument("--isolated-runner", action="store_true",
                         help="Shut down each selected simulator after testing on a disposable runner")
     args = parser.parse_args()
@@ -70,7 +75,7 @@ def run():
     subprocess.run(["xcodegen", "generate"], cwd=project, check=True)
     sdk = subprocess.check_output(["xcrun", "--sdk", "iphonesimulator", "--show-sdk-version"], text=True)
     devices = json.loads(subprocess.check_output(["xcrun", "simctl", "list", "devices", "available", "-j"]))
-    targets = destinations(devices["devices"], tuple(map(int, sdk.strip().split("."))))
+    targets = destinations(devices["devices"], tuple(map(int, sdk.strip().split("."))), args.family)
     results = Path(tempfile.mkdtemp(prefix="ui-", dir=project / "build"))
     base = ["xcodebuild", "-quiet", "-project", "OpenMetronome.xcodeproj", "-scheme", "OpenMetronome",
             "-configuration", "Debug", "-derivedDataPath", "build/DerivedData",

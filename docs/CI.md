@@ -33,8 +33,9 @@ drugiego rodzica, czyli sprawdzonego commitu PR. Drzewa Git drugiego
 rodzica i wyniku scalenia muszą być identyczne.
 
 Na GitHubie sprawdzamy ostatni przebieg `android.yml` dla tego SHA z wydarzenia
-`pull_request` w tym samym repozytorium. Wszystkie osiem zadań z jednej próby
-musi zakończyć się sukcesem, w tym obie wersje API dla obu macierzy.
+`pull_request` w tym samym repozytorium. Wszystkie dziewięć zadań z jednej próby
+musi zakończyć się sukcesem, w tym obie wersje API dla obu macierzy Androida
+oraz iPhone i iPad.
 Brak dowodu, błąd API, zmiany przy scaleniu lub inna lista zadań oznaczają
 pełny przebieg. Przy zmianie nazw zadań aktualizujemy też `FULL_JOBS`.
 
@@ -84,16 +85,20 @@ zadania mogą pobrać tę samą wersję więcej niż raz. Liczniki pobrań wyda�
 obejmują też automatyzację i nie określają liczby użytkowników.
 
 Moduł KMP `:shared` uruchamia te same testy na JVM (`:shared:jvmTest`)
-i symulatorze iOS (`:shared:iosSimulatorArm64Test`). Zadanie `ios` na macOS
-z Xcode 26.4 kompiluje też bibliotekę dla urządzeń ARM64 bez podpisywania.
-Kompiluje też `:sharedUi` dla urządzenia i buduje statyczny framework
-symulatora. Brak wyników lub pominięte testy wspólne blokują przejście.
+i symulatorze iOS (`:shared:iosSimulatorArm64Test`). Macierz `ios` uruchamia
+iPhone’a i iPada równolegle na osobnych maszynach macOS z Xcode 26.4.
+Zadanie iPhone’a wykonuje testy KMP oraz kompiluje `:shared` i `:sharedUi`
+dla urządzeń ARM64 bez podpisywania. Brak wyników lub pominięte testy wspólne
+blokują przejście.
 
-W tym samym zadaniu XcodeGen tworzy projekt według `iosApp/project.yml`.
+Każda maszyna buduje framework symulatora i generuje projekt przez XcodeGen
+według `iosApp/project.yml`. To powtarza część kompilacji, ale pozwala
+uruchomić iPada bez czekania na iPhone’a. Błąd jednej gałęzi nie anuluje drugiej.
 Podgląd używa roboczego identyfikatora `org.openmetronome.preview` i minimum
 iOS 16. To ustawienia kompilacji testowej. Skrypt buduje aplikację bez
-podpisu na symulator ARM64 i uruchamia ten sam test XCTest na iPhonie i iPadzie.
-Całe zadanie `ios` ma limit 20 minut, łącznie z kompilacją i eksportem wyników.
+podpisu na symulator ARM64 i uruchamia ten sam test XCTest dla rodziny wybranej
+przez `--family`. Każde zadanie ma limit 20 minut wraz z kompilacją i eksportem
+wyników. Czas oczekiwania na dostępność maszyny zależy od GitHuba.
 Na każdym symulatorze skrypt najpierw czeka na gotowość systemu (`simctl bootstatus`).
 Na jednorazowej maszynie CI opcja `--isolated-runner` zamyka każdy wybrany
 symulator po próbie, również po błędzie. Lokalnie pomijamy tę opcję.
@@ -101,8 +106,8 @@ Uruchomienie systemu i wykonanie XCTest mają po 360 sekund. Przekroczenie
 któregokolwiek limitu blokuje CI, nawet gdy zapisano zrzuty lub wstępne wyniki.
 Test sprawdza zmianę tempa, Start, pełny ekran, blokadę, Stop, otwarcie
 edytora presetów i zachowanie tempa po powrocie do metronomu. Oba
-urządzenia muszą zwrócić wyniki bez błędów i pominięć. Artefakt
-`ios-ui-results` zawiera pakiety `.xcresult` ze zrzutami ekranów. Po udanym
+urządzenia muszą zwrócić wyniki bez błędów i pominięć. Artefakty
+`ios-ui-results-iPhone` i `ios-ui-results-iPad` zawierają pakiety `.xcresult` ze zrzutami ekranów. Po udanym
 eksporcie można też otworzyć obrazy z folderów `iPhone-screens` i `iPad-screens`.
 Swift wybiera na symulatorze cichą symulację, która odrzuca PCM. XCTest
 pomija próbę na urządzeniu fizycznym. Testy KMP sprawdzają kolejkę na atrapie
@@ -110,7 +115,8 @@ i bufor AVAudioPCMBuffer w pamięci bez aktywowania sesji audio. Wyniki CI
 nie potwierdzają dźwięku ani działania w tle.
 
 Na macOS z Xcode, XcodeGen, JDK 21 oraz oboma symulatorami można odtworzyć
-sprawdzenie UI z katalogu projektu. Wymaga ono tylko frameworka symulatora.
+sprawdzenie UI z katalogu projektu. Bez `--family` skrypt sprawdza kolejno oba
+symulatory. Wymaga tylko frameworka symulatora.
 
 ```bash
 ./gradlew :sharedUi:linkDebugFrameworkIosSimulatorArm64
@@ -118,7 +124,7 @@ python3 scripts/test-apple-ui.py
 ```
 
 CI result wymaga sukcesu kontroli zakresu i lekkich kontroli. W full także
-verify, ios oraz obu macierzy quiet i upgrade. Failure, cancelled, brak wyniku lub
+verify oraz wszystkich trzech macierzy ios, quiet i upgrade. Failure, cancelled, brak wyniku lub
 nieoczekiwane skipped blokują sukces. W docs i reuse zadania Androida i iOS są
 pominięte zgodnie z zakresem i oznaczone NOT RUN. Nie opisujemy lekkiego
 przebiegu jako dawnego „5/5 pełnej regresji”.

@@ -302,9 +302,13 @@ jobs:
           retention-days: 14
 
   ios:
-    name: Shared Kotlin (iOS device compile + simulator tests)
+    name: iOS (${{ matrix.family }})
     needs: scope
     if: needs.scope.outputs.mode == 'full'
+    strategy:
+      fail-fast: false
+      matrix:
+        family: [iPhone, iPad]
     runs-on: macos-26
     timeout-minutes: 20
     env:
@@ -319,18 +323,22 @@ jobs:
           distribution: temurin
           java-version: '21'
       - uses: gradle/actions/setup-gradle@v5
-      - name: Compile shared Kotlin for iPhone and iPad and test on the simulator
+      - name: Compile device libraries, run shared tests and link the simulator framework
+        if: matrix.family == 'iPhone'
         run: |
           xcodebuild -version
           ./gradlew --no-daemon --stacktrace :shared:compileKotlinIosArm64 :shared:iosSimulatorArm64Test \
             :sharedUi:compileKotlinIosArm64 :sharedUi:linkDebugFrameworkIosSimulatorArm64
           python3 scripts/check-shared-tests.py iosSimulatorArm64Test
-      - name: Build the silent app once and test on iPhone and iPad
+      - name: Link the simulator framework
+        if: matrix.family == 'iPad'
+        run: ./gradlew --no-daemon --stacktrace :sharedUi:linkDebugFrameworkIosSimulatorArm64
+      - name: Build the silent app and test on ${{ matrix.family }}
         env:
           HOMEBREW_NO_AUTO_UPDATE: '1'
         run: |
           command -v xcodegen || brew install xcodegen
-          python3 scripts/test-apple-ui.py --isolated-runner
+          python3 scripts/test-apple-ui.py --isolated-runner --family "${{ matrix.family }}"
       - name: Export screenshots for viewing without Xcode
         if: always()
         run: |
@@ -340,7 +348,7 @@ jobs:
               echo "::warning::Could not extract attachments from $result"
           done
       - uses: actions/upload-artifact@v4
-        if: always()
+        if: always() && matrix.family == 'iPhone'
         with:
           name: shared-ios-test-results
           path: shared/build/test-results/iosSimulatorArm64Test/
@@ -349,7 +357,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: ios-ui-results
+          name: ios-ui-results-${{ matrix.family }}
           path: iosApp/build/ui-*/**
           if-no-files-found: error
           retention-days: 14
