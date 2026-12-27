@@ -2,8 +2,8 @@
 
 Celem 1.5.0 jest utrzymanie jednej implementacji zachowania metronomu na
 Androidzie, iPhonie i iPadzie. Punktem odniesienia jest [wydane 1.4.0](releases/1.4.0.md).
-Obecna aplikacja ma jeden moduł Androida `:app`. Poniższe moduły, testy i wydania
-Apple są planowane. Zakres kończy się na funkcjach 1.4.0, bez stroika,
+Aplikacja Androida `:app` korzysta z modeli tempa w module KMP `:shared`.
+Kolejne etapy i wydania Apple pozostają planowane. Zakres kończy się na funkcjach 1.4.0, bez stroika,
 synchronizacji i zmian formatu kopii.
 
 ## Kolejność prac i kryteria odbioru
@@ -11,16 +11,15 @@ synchronizacji i zmian formatu kopii.
 Każdy etap dzielimy na małe PR-y. Po każdym przeniesieniu Android korzysta
 z przeniesionego kodu. Nie utrzymujemy dwóch produkcyjnych silników.
 
-1. **Domknięcie 1.4.** Osobno scalić README i CHANGELOG z linkami do publicznego
-   APK, sumy, certyfikatu i wyników aktualizacji. Sprawdzić ścieżkę docs w CI.
-2. **Pierwszy PR z kodem.** Dodać moduł KMP `:shared` bez zależności od UI.
-   Przenieść `Tempo`, `TempoPercent`, `TempoChange` i ich czyste testy, zachowując
-   nazwy pakietów, wartości, walidację, sposób wyświetlania i zgodność zapisów.
-   Użyć wspólnych przypadków w `commonTest` oraz zachować testy kodeków na JVM.
-   Równocześnie uruchomić [macOS w Actions](https://docs.github.com/en/actions/reference/runners/github-hosted-runners)
-   z ustalonym Xcode. Sprawdzić zgodność Kotlin, AGP, Gradle i Xcode na małym
-   module. Wymagać kompilacji `iosArm64` i [testów na symulatorze ARM64](https://kotlinlang.org/docs/multiplatform/multiplatform-run-tests.html)
-   oraz pełnej regresji Androida. Ten etap nie wymaga podpisu dystrybucyjnego.
+1. **Domknięcie 1.4 — zakończone.** [PR #79](https://github.com/Franek2009/OpenMetronome/pull/79)
+   zaktualizował README i CHANGELOG. Kontrola dokumentacji przeszła na main.
+2. **Modele tempa — wdrożone w [PR #80](https://github.com/Franek2009/OpenMetronome/pull/80).**
+   Moduł KMP `:shared` zawiera `Tempo`, `TempoPercent` i `TempoChange`.
+   Zachowano nazwy pakietów, walidację, sposób wyświetlania i testy kodeków JVM.
+   W [pierwszym pełnym przebiegu](https://github.com/Franek2009/OpenMetronome/actions/runs/52095529379)
+   przeszły cztery wspólne testy na JVM i symulatorze iOS ARM64, kompilacja
+   biblioteki `iosArm64` oraz regresja Androida. Odbiór aplikacji na urządzeniach
+   Apple pozostaje otwarty.
 3. **Silnik i reguły.** Przenosić kolejno metrum, akcenty, tap tempo, trening,
    odliczanie, ciszę, harmonogram i renderowanie PCM. Następnie wydzielać
    reguły presetów, sesji, grupowania, statystyk i walidacji danych. Obliczenia

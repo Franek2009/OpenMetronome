@@ -44,9 +44,15 @@ lokalne linki mają jawne NOT RUN, a aplikacja wymaga full.
 Pozostają JVM PROD/DEV, Lint debug/release, buildy, PCM offline, izolacja,
 ciche API26/35 oraz aktualizacje API26/35. Bez fizycznego audio lub wibracji.
 
+Moduł KMP `:shared` uruchamia te same testy na JVM (`:shared:jvmTest`)
+i symulatorze iOS (`:shared:iosSimulatorArm64Test`). Zadanie `ios` na macOS
+z Xcode 26.4 kompiluje też bibliotekę dla urządzeń ARM64 bez podpisywania.
+Brak wyników lub pominięte testy wspólne blokują przejście. Ta kontrola
+obejmuje bibliotekę. Aplikacja iOS i testy sprzętowe są osobnymi etapami.
+
 CI result wymaga sukcesu kontroli zakresu i lekkich kontroli. W full także
-verify, obu macierzy quiet i upgrade. Failure, cancelled, brak wyniku lub
-nieoczekiwane skipped blokują sukces. W docs wymagane zadania Androida są
+verify, ios oraz obu macierzy quiet i upgrade. Failure, cancelled, brak wyniku lub
+nieoczekiwane skipped blokują sukces. W docs zadania Androida i iOS są
 pominięte zgodnie z zakresem i oznaczone NOT RUN. Nie opisujemy lekkiego
 przebiegu jako dawnego „5/5 pełnej regresji”.
 

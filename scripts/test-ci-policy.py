@@ -180,15 +180,52 @@ class GitPolicyTest(unittest.TestCase):
         self.assertEqual("NOT RUN", report["documentation"]["status"])
 
 
+class SharedResultsTest(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        self.report = self.root / "shared/build/test-results/jvmTest/TEST-tempo.xml"
+        self.report.parent.mkdir(parents=True)
+        self.valid = '<testsuite tests="1" failures="0" errors="0" skipped="0"><testcase/></testsuite>'
+
+    def check_report(self):
+        return subprocess.run(
+            [sys.executable, SCRIPT.with_name("check-shared-tests.py"), "jvmTest"],
+            cwd=self.root, capture_output=True, text=True,
+        )
+
+    def test_requires_executed_passing_tests(self):
+        self.assertNotEqual(0, self.check_report().returncode)
+        self.report.write_text(self.valid)
+        self.assertEqual(0, self.check_report().returncode)
+        for xml in (self.valid.replace('tests="1"', 'tests="2"'),
+                    self.valid.replace('skipped="0"', 'skipped="1"'),
+                    self.valid.replace("<testcase/>", "<testcase><failure/></testcase>"),
+                    self.valid.replace("<testcase/>", "").replace('tests="1"', 'tests="0"'),
+                    self.valid[:-1]):
+            with self.subTest(xml=xml):
+                self.report.write_text(xml)
+                self.assertNotEqual(0, self.check_report().returncode)
+
+    def test_rejects_doctype_before_processing_the_suite(self):
+        for encoding in ("utf-8", "utf-16"):
+            with self.subTest(encoding=encoding):
+                self.report.write_text("<!DOCTYPE testsuite>" + self.valid, encoding=encoding)
+                result = self.check_report()
+                self.assertNotEqual(0, result.returncode)
+                self.assertIn("DOCTYPE is forbidden", result.stderr)
+
+
 class GateTest(unittest.TestCase):
     def needs(self, mode, statuses):
-        result = {name: {"result": value} for name, value in zip(("scope", "verify", "quiet", "upgrade"), statuses)}
+        result = {name: {"result": value} for name, value in zip(("scope", "verify", "quiet", "upgrade", "ios"), statuses)}
         result["scope"]["outputs"] = {"mode": mode, "head": "a" * 40}
         return result
 
     def test_all_success_failure_cancelled_and_skipped_combinations(self):
         for mode in ("docs", "full"):
-            for statuses in itertools.product(("success", "failure", "cancelled", "skipped"), repeat=4):
+            for statuses in itertools.product(("success", "failure", "cancelled", "skipped"), repeat=5):
                 with self.subTest(mode=mode, statuses=statuses):
                     expected = statuses[0] == "success" and all(
                         status == ("skipped" if mode == "docs" else "success") for status in statuses[1:])
@@ -198,20 +235,20 @@ class GateTest(unittest.TestCase):
                         self.assertEqual("NOT RUN — docs-only", report["android"])
 
     def test_unknown_scope_missing_or_extra_job_refused(self):
-        needs = self.needs("unknown", ("success",) * 4)
+        needs = self.needs("unknown", ("success",) * 5)
         self.assertEqual("FAIL", POLICY["evaluate"](needs)["status"])
-        for mutate in (lambda n: n.pop("upgrade"), lambda n: n.update(extra={"result": "success"})):
-            needs = self.needs("full", ("success",) * 4)
+        for mutate in (lambda n: n.pop("upgrade"), lambda n: n.pop("ios"), lambda n: n.update(extra={"result": "success"})):
+            needs = self.needs("full", ("success",) * 5)
             mutate(needs)
             self.assertEqual("FAIL", POLICY["evaluate"](needs)["status"])
 
     def test_workflow_cancelled_after_scope_cannot_turn_docs_green(self):
-        for mode, statuses in (("docs", ("success", "skipped", "skipped", "skipped")),
-                               ("full", ("success",) * 4)):
+        for mode, statuses in (("docs", ("success",) + ("skipped",) * 4),
+                               ("full", ("success",) * 5)):
             self.assertEqual("FAIL", POLICY["evaluate"](self.needs(mode, statuses), cancelled=True)["status"])
 
     def test_missing_or_mismatched_source_sha_refused(self):
-        needs = self.needs("docs", ("success", "skipped", "skipped", "skipped"))
+        needs = self.needs("docs", ("success",) + ("skipped",) * 4)
         self.assertEqual("FAIL", POLICY["evaluate"](needs, expected_head="b" * 40)["status"])
         needs["scope"]["outputs"].pop("head")
         self.assertEqual("FAIL", POLICY["evaluate"](needs)["status"])
