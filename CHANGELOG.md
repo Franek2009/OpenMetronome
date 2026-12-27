@@ -1,8 +1,9 @@
 # Zmiany
 
-## 1.4.0 — w przygotowaniu
+## 1.4.0 — wydanie stabilne, 27 grudnia 2026 (CET)
 
-Android 8+, `versionCode 27`. [Zmiany od 1.3.0 i aktualizacja](docs/releases/1.4.0.md).
+Android 8+, `versionCode 27`. [Oficjalne wydanie](https://github.com/Franek2009/OpenMetronome/releases/tag/v1.4.0)
+· [Zmiany od 1.3.0 i aktualizacja](docs/releases/1.4.0.md).
 
 - Nowa nawigacja, podziałka tempa, szybkie wpisy w Dzienniku i 30 palet z kreatorem.
 - Od RC1 poprawiono kontrast tekstu, kolory wykresów, oznaczenie wybranego procentu w widgetach i kolor pulsu na pełnym ekranie.

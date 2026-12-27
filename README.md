@@ -6,14 +6,14 @@ kont i Google Play Services.
 
 ## Pobierz i zacznij ćwiczyć
 
-### Wydanie stabilne — OpenMetronome 1.3.0
+### Wydanie stabilne — OpenMetronome 1.4.0
 
-**[Pobierz stabilne APK 1.3.0](https://github.com/Franek2009/OpenMetronome/releases/download/v1.3.0/OpenMetronome-1.3.0.apk)**
+**[Pobierz stabilne APK 1.4.0](https://github.com/Franek2009/OpenMetronome/releases/download/v1.4.0/OpenMetronome-1.4.0.apk)**
 
-[Opis wydania](https://github.com/Franek2009/OpenMetronome/releases/tag/v1.3.0)
-· [Raport odbioru](docs/V1.3-VALIDATION.md)
-· [Sumy SHA-256](https://github.com/Franek2009/OpenMetronome/releases/download/v1.3.0/SHA256SUMS)
-· [Fingerprint certyfikatu](https://github.com/Franek2009/OpenMetronome/releases/download/v1.3.0/SIGNING-CERT-SHA256.txt)
+[Opis wydania](https://github.com/Franek2009/OpenMetronome/releases/tag/v1.4.0)
+· [Testy aktualizacji](https://github.com/Franek2009/OpenMetronome/actions/runs/52091233760)
+· [Sumy SHA-256](https://github.com/Franek2009/OpenMetronome/releases/download/v1.4.0/SHA256SUMS)
+· [Fingerprint certyfikatu](https://github.com/Franek2009/OpenMetronome/releases/download/v1.4.0/SIGNING-CERT-SHA256.txt)
 
 Wymagany Android **8.0 lub nowszy**. Interfejs jest po polsku; obsługuje
 telefony i tablety w pionie oraz poziomie.
@@ -27,40 +27,32 @@ Zachowujemy pakiet `org.openmetronome` i dotychczasowy podpis.
 **APK debug lub z innych źródeł mogą mieć inny certyfikat.** Jeśli Android
 odrzuca aktualizację, nie usuwaj aplikacji ani jej danych w celu obejścia
 niezgodności — [podpis i aktualizacje](docs/RELEASING.md).
-Przed aktualizacją warto zachować własną kopię `.ombak`.
+Przed aktualizacją zapisz kopię `.ombak` poza aplikacją. Jeśli używasz własnych
+motywów, wyeksportuj je osobno do JSON. [Zakres kopii](#kopie-i-zgodność).
 
-## Nowości w 1.3.0
+## Nowości w 1.4.0
 
-- **Aktywności muzyczne i statystyki.** Zapisuj lekcje, próby, koncerty i ćwiczenia
-  bez metronomu. Przełączaj zakres statystyk między metronomem a całą
-  aktywnością. Nakładające się okresy liczą się raz.
-- **Grupowanie odtworzeń.** Łącz odtworzenia w sesje ćwiczeniowe automatycznie
-  lub koryguj grupy ręcznie. Przerwy nie zwiększają czasu gry metronomu.
-- **Widgety 2.0.** Wybieraj zakres statystyk osobno dla każdego widgetu.
-  Skróty otwierają formularz dodawania aktywności z opcjonalnym szablonem.
-- **Lokalny import Garmin FIT.** Wybieraj pliki z urządzenia, sprawdzaj
-  podgląd, wykrywaj duplikaty i zachowuj pauzy tam, gdzie plik pozwala
-  odtworzyć przedziały. Import nie wymaga Garmin Connect.
-- **Pełna kopia `.ombak` v3.** Obejmuje aktywności, korekty grupowania
-  i metadane pochodzenia FIT. Aplikacja odczytuje również starsze kopie v1 i v2.
-  W razie korzystania z eksportu zgodności v2 aktywności i korekty są pomijane.
-- **Puls metronomu.** Usunęliśmy wibracje i uprawnienie do ich używania.
-  Wizualny puls nadal działa. Aplikacja pomija dawną opcję wibracji w presetach i kopiach.
+- **Nawigacja.** Dolny pasek prowadzi do metronomu, presetów, Dziennika
+  i ustawień. Na głównym ekranie znajdziesz podziałkę tempa, metrum i trening.
+- **Dziennik.** Dodaj szybki wpis za 15, 30, 45 lub 60 minut ćwiczeń.
+- **Motywy.** W **Więcej → Motywy** wybierz jedną z 30 palet lub utwórz własną.
+  Możesz przypisać osobne palety do jasnego i ciemnego trybu systemu.
 
-[Pełna lista zmian i ograniczeń](docs/releases/1.3.0.md)
+[Zmiany i instrukcja aktualizacji](docs/releases/1.4.0.md)
 
 ## Widgety pulpitu
 
-Mini Metronom, większy panel Start/Stop z procentami tempa i widget statystyk
-z czasem ćwiczeń dzisiaj. Wszystkie korzystają ze wspólnego stanu aplikacji,
-bez animowanego pulsu ani osobnego zegara audio.
+Do wyboru jest sześć widgetów. Mini Metronom i Sterowanie metronomem korzystają
+z tej samej sesji co aplikacja. Statystyki ćwiczeń pokazują czas praktyki.
+Dodaj aktywność, Szablon aktywności i Skróty aktywności otwierają formularz
+nowego wpisu w Dzienniku.
 
 Start/Stop steruje wspólną sesją; dotknięcie BPM otwiera metronom. Procenty
 zmieniają mnożnik bez nadpisywania bazy. Zapis `120 × 75%` pokazuje bazę
 i wybrany procent; strzałka `→` oznacza zmianę oczekującą na zastosowanie.
 Przy 100%, bez oczekującej zmiany, ta linia znika. Większa wysokość panelu odsłania −1/+1 bazy.
 Widget statystyk pokazuje zapisany czas dzisiaj, serię i aktywne dni tygodnia;
-dotknięcie otwiera Statystyki.
+dotknięcie otwiera Dziennik.
 
 [Obsługa, rozmiary i ograniczenia](docs/WIDGETS.md)
 · [Opis wydania 1.2.0](docs/releases/1.2.0.md).
@@ -89,7 +81,7 @@ dotknięcie otwiera Statystyki.
 
 ## Co potrafi?
 
-- Zmiana tempa przyciskami, suwakiem, wpisywaniem BPM i tap tempo.
+- Zmiana tempa przyciskami, podziałką, wpisywaniem BPM i tap tempo.
 - Metrum, akcenty, podziały rytmiczne i wizualny puls.
 - Trening pulsu: losowa cisza, całe ciche takty i rosnąca trudność.
 - Automatyczne zwiększanie i zmniejszanie tempa.
@@ -106,19 +98,20 @@ CSV służy do analizy; do przywracania danych używaj `.ombak`.
 
 ## Kopie i zgodność
 
-Do przeniesienia wszystkich danych użyj pełnej kopii `.ombak` v3.
-OpenMetronome 1.3.0 odczytuje też kopie v1 i v2. Kopie v3 obsługuje również
-1.3.0-rc.2. Wersja 1.2.1 i wcześniejsze wydania stabilne nie otworzą kopii v3.
+Do przeniesienia danych ćwiczeń użyj kopii `.ombak` v3. Kopia pomija własne
+motywy i wybór palet dzień/noc. Każdy własny motyw wyeksportuj osobno do JSON.
+OpenMetronome 1.4.0 odczytuje też kopie v1 i v2. Kopie v3 obsługują również
+1.3.0 i 1.3.0-rc.2. Wersja 1.2.1 i wcześniejsze wydania stabilne nie otworzą kopii v3.
 Eksport zgodności v2 pomija aktywności muzyczne
 i korekty grupowania. Przed aktualizacją zachowaj kopię z dotychczasowej wersji.
 
-## Jak wygląda?
+## Zrzuty z wcześniejszych wersji
 
 | Metronom | Pełny ekran | Statystyki |
 | --- | --- | --- |
 | ![Ekran główny po 1.1](docs/images/phone-current.png) | ![Pełny ekran](docs/images/fullscreen-current.png) | ![Podsumowanie statystyk](docs/images/statistics-current.png) |
 
-Aktualne zrzuty interfejsu po 1.1 pochodzą z cichych testów emulatora API35
+Zrzuty interfejsu po 1.1 pochodzą z cichych testów emulatora API35
 na gałęzi przygotowującej 1.2. Używają izolowanych danych testowych;
 odtwarzanie jest zatrzymane. Nie są odbiorem fizycznego audio.
 
@@ -136,9 +129,9 @@ Rozmiary i marginesy na pulpicie zależą od launchera.
 
 Regresja obejmuje JVM, PCM offline, Lint, buildy, ciche testy API26/35,
 migracje, backup/restore i aktualizacje z porównaniem danych.
-Na emulatorach API 26 i 35 sprawdziliśmy aktualizację do 1.3.0 z wersji
-1.2.0, 1.2.1 i 1.3.0-rc.2. Zachowały się dane testowe i wszystkie 18
-przypiętych widgetów. [Raport odbioru 1.3.0](docs/V1.3-VALIDATION.md).
+Na emulatorach API 26 i 35 sprawdziliśmy aktualizację z oficjalnie podpisanych
+wersji 1.3.0 i 1.4.0-rc.1 do 1.4.0. We wszystkich czterech próbach zachowały się
+dane testowe i konfiguracje widgetów.
 Odbiór widgetów w launcherze Samsunga pozostaje niepotwierdzony.
 
 Użytkownik potwierdził prawidłową aktualizację i import statystyk oraz
@@ -159,7 +152,7 @@ Nie przesyłaj kluczy podpisu ani prywatnych danych.
 
 DEV jest osobnym narzędziem dla deweloperów, z odrębnym pakietem, danymi,
 podpisem i oznaczoną ikoną. Nie zastępuje zwykłej aplikacji.
-Wydanie 1.3.0 obejmuje wyłącznie zwykły APK.
+Wydanie 1.4.0 obejmuje wyłącznie zwykły APK.
 
 **Pełna rejestracja sesji DEV jest wyłączona** po niezaliczonej kwalifikacji
 narzutu API26. Wynik FAIL pozostaje jawny; nie obiecujemy raportu nowej sesji.

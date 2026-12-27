@@ -3,15 +3,27 @@
 Każdy etap kończy się weryfikacją i wspólnym przeglądem. Samo przygotowanie
 plików nie oznacza przejścia testów ani ukończenia etapu.
 
-## Aktualne wydanie stabilne — 1.3.0
+## Aktualne wydanie stabilne — 1.4.0
+
+[OpenMetronome 1.4.0 na Androida](https://github.com/Franek2009/OpenMetronome/releases/tag/v1.4.0)
+wprowadza nową nawigację, podziałkę tempa, szybkie wpisy w Dzienniku i motywy.
+[Testy podpisanych aktualizacji](https://github.com/Franek2009/OpenMetronome/actions/runs/52091233760)
+z 1.3.0 i 1.4.0-rc.1 przeszły na API 26 i 35.
+
+## Plan 1.5 — Android, iPhone i iPad
+
+[Plan migracji i warunki wydania](MULTIPLATFORM-1.5.md) obejmują wspólny
+silnik Kotlin Multiplatform, interfejs Compose Multiplatform i natywne
+integracje systemowe. Zachowujemy zakres funkcji 1.4.0. Stroik i synchronizacja
+pozostają poza zakresem 1.5.
+
+## Historia 1.3 i 1.4
 
 [OpenMetronome 1.3.0](https://github.com/Franek2009/OpenMetronome/releases/tag/v1.3.0)
 obejmuje aktywności muzyczne, statystyki, grupowanie sesji, Widgety 2.0,
 lokalny import Garmin FIT i pełne kopie v3. Usunięto wibracje metronomu.
 [Raport odbioru](V1.3-VALIDATION.md) opisuje sześć aktualizacji z oficjalnych
 APK i kontrolę publicznych plików.
-
-## Rozwój linii 1.3 i dalsze plany
 
 - **1.3:** fundament danych aktywności, silnik statystyk muzycznych, grupowanie
   odtworzeń, interfejs aktywności i grupowania oraz Widgety 2.0 są na main.
