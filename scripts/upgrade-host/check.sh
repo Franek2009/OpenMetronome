@@ -8,6 +8,14 @@ choose() {
     await_ui "text=\"$1\""
     tap_node "text=\"$1\""
 }
+widget_keyboard_visible() {
+    # On Oreo the accessibility tree can include controls behind the soft keyboard.
+    # The input view alone may stay initialized after the keyboard has closed.
+    "${upgrade_adb[@]}" shell dumpsys input_method | awk '
+        /mInputShown=true/ { shown = 1 }
+        /mIsInputViewShown=true/ { visible = 1 }
+        END { exit !(shown && visible) }'
+}
 seed_widgets() {
     bash scripts/upgrade-host/install.sh
     probe bind
@@ -16,7 +24,22 @@ seed_widgets() {
         id=$(sed -n "s/^INSTRUMENTATION_RESULT: $type=//p" "$upgrade_report/widgets-bind.txt")
         [[ "$id" =~ ^[1-9][0-9]*$ ]]
         "${upgrade_adb[@]}" shell am start -W -n "$release_package/.widget.WidgetConfigureActivity" --ei appWidgetId "$id"
-        if [[ "$type" == Statistics ]]; then choose 'Cała aktywność'; else choose 'Koncert'; fi
+        if [[ "$type" == Statistics ]]; then
+            choose 'Cała aktywność'
+        else
+            choose 'Koncert'
+            if widget_keyboard_visible; then
+                "${upgrade_adb[@]}" shell input keyevent KEYCODE_BACK
+                for attempt in {1..10}; do
+                    if ! widget_keyboard_visible; then break; fi
+                    sleep 0.2
+                done
+                if widget_keyboard_visible; then
+                    echo "Keyboard still covers widget configuration: $type" >&2
+                    return 1
+                fi
+            fi
+        fi
         await_ui 'text="Zapisz"' true
         tap_node 'text="Zapisz"'
         await_ui 'text="Metronom"'
