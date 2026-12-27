@@ -1,0 +1,51 @@
+name: OpenMetronome
+options:
+  deploymentTarget:
+    iOS: "16.0"
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    TARGETED_DEVICE_FAMILY: "1,2"
+    GENERATE_INFOPLIST_FILE: YES
+targets:
+  OpenMetronome:
+    type: application
+    platform: iOS
+    sources: [App]
+    info:
+      path: build/Info.plist
+      properties:
+        CADisableMinimumFrameDurationOnPhone: true
+        UILaunchScreen: {}
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: false
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationPortraitUpsideDown
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: org.openmetronome.preview
+        MARKETING_VERSION: "1.5.0"
+        CURRENT_PROJECT_VERSION: 1
+        FRAMEWORK_SEARCH_PATHS: '$(inherited) "$(SRCROOT)/../sharedUi/build/bin/iosSimulatorArm64/debugFramework"'
+        OTHER_LDFLAGS: $(inherited) -framework MetronomeUI -lsqlite3 -lc++
+  InstrumentUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [UITests]
+    dependencies:
+      - target: OpenMetronome
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: org.openmetronome.preview.uitests
+        TEST_TARGET_NAME: OpenMetronome
+schemes:
+  OpenMetronome:
+    build:
+      targets:
+        OpenMetronome: all
+        InstrumentUITests: [test]
+    test:
+      targets: [InstrumentUITests]

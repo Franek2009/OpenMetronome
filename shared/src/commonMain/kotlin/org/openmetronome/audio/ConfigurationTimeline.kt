@@ -1,5 +1,6 @@
 package org.openmetronome.audio
 
+import kotlin.concurrent.Volatile
 import org.openmetronome.domain.model.MetronomeConfig
 
 data class ConfigurationChange(val frame: Long, val config: MetronomeConfig)

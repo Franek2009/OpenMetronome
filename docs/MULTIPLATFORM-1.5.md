@@ -3,7 +3,7 @@
 Celem 1.5.0 jest utrzymanie jednej implementacji zachowania metronomu na
 Androidzie, iPhonie i iPadzie. Punktem odniesienia jest [wydane 1.4.0](releases/1.4.0.md).
 Aplikacja Androida `:app` korzysta z reguł ćwiczeń w module KMP `:shared`.
-Kolejne etapy i wydania Apple pozostają planowane. Zakres kończy się na funkcjach 1.4.0, bez stroika,
+Aplikacja Apple jest eksperymentalnym podglądem metronomu. Zakres kończy się na funkcjach 1.4.0, bez stroika,
 synchronizacji i zmian formatu kopii.
 
 ## Kolejność prac i kryteria odbioru
@@ -29,12 +29,14 @@ z przeniesionego kodu. Nie utrzymujemy dwóch produkcyjnych silników.
    Podział przedziałów na dni uwzględnia granice strefy czasowej podane przez
    platformę. Android korzysta z `java.time`. Dla iOS pozostaje przygotowanie
    i sprawdzenie odpowiednika oraz podłączenie trwałego zapisu danych.
-4. **Pierwszy działający ekran na obu systemach.** Dodać aplikację Xcode
-   dla iPhone’a i iPada oraz moduł Compose Multiplatform `:sharedUi`.
-   Zacząć od metronomu i pełnego ekranu ze sztucznym wyjściem PCM, następnie
-   podłączyć natywne audio. W CI budować aplikację bez podpisu i sprawdzać
-   uruchomienie na obu typach symulatora. Wcześnie przygotować próbę sprzętową
-   audio, zanim przeniesiemy wszystkie ekrany.
+4. **Wspólny ekran — w weryfikacji.** Android i podgląd Apple korzystają
+   z Compose Multiplatform w `:sharedUi`. Obejmują regulację tempa, Tap Tempo,
+   metrum, podziały, akcenty, trening, pełny ekran i blokadę dotyku.
+   Android zachowuje dotychczasową usługę, brzmienia, ustawienia i zapis.
+   Na iOS Start uruchamia cichą symulację PCM w pamięci. Wyjście z aktywnego
+   okna zatrzymuje symulację. Ustawienia podglądu nie przetrwają restartu.
+   [Testy uruchomienia](CI.md) obejmują symulatory telefonu i tabletu.
+   Następny etap to natywne audio, obsługa przerwań i praca w tle.
 5. **Dane i pozostałe ekrany.** Przenosić pionowo po jednym obszarze
    wraz z zapisem i testem ponownego uruchomienia. Kolejność to presety,
    Dziennik, statystyki, ustawienia, motywy, import i kopie. Sprawdzić mały
@@ -42,9 +44,11 @@ z przeniesionego kodu. Nie utrzymujemy dwóch produkcyjnych silników.
 6. **Widgety.** Dodać natywne rozszerzenie WidgetKit. Sprawdzić sześć
    przypadków użycia z tabeli, także po zamknięciu i wznowieniu aplikacji.
    Odnotować różnice wynikające z wersji systemu i ograniczeń odświeżania.
-7. **Kandydat 1.5.0.** Zestawić wyniki Androida, obu symulatorów i TestFlight
-   dla konkretnego commitu. Każda różnica funkcjonalna wymaga opisu i decyzji
-   przed wydaniem. Osobno zatwierdzić publikację Androida i wysłanie do App Store.
+7. **Kandydat 1.5.0.** Zestawić wyniki Androida i obu symulatorów dla
+   konkretnego commitu. Opisać różnice funkcjonalne i zakres testów sprzętowych.
+   Brak urządzeń Apple lub TestFlight nie blokuje stabilnego wydania Androida.
+   Wersja iOS pozostaje eksperymentalna do czasu odbioru na urządzeniach.
+   Publikację dla każdej platformy zatwierdzamy osobno.
 
 ## Jak chronimy dokładność i dane
 
@@ -69,7 +73,15 @@ z przeniesionego kodu. Nie utrzymujemy dwóch produkcyjnych silników.
   Archiwizować wyniki testów i zrzuty błędów. Pominięta kompilacja Apple
   lub brak uruchomionych testów wspólnych nie zaliczają etapu. Podpisywanie
   i wysyłka do App Store Connect należą do osobnej procedury.
-- **TestFlight.** Ustalić modele i wersje systemów dostępnych testerom przed
+- **iOS przy budżecie 0 zł.** Na GitHub Releases planujemy eksperymentalny
+  pakiet `.ipa` do samodzielnego podpisania. Przed publikacją sprawdzić,
+  czy zawiera kompilację na urządzenie, zweryfikować strukturę pakietu
+  i dołączyć sumę SHA-256 oraz instrukcję podpisania i odnawiania profilu.
+  AltStore Classic jest wariantem do sprawdzenia. Osobno podać, czy udało
+  się zainstalować aplikację, uruchomić widgety i sprawdzić dostęp do danych
+  w App Group. Bez urządzenia oznaczyć te próby jako niewykonane.
+- **TestFlight i App Store (opcjonalnie).** Wrócić do tego etapu po uzyskaniu
+  finansowania lub uzgodnieniu współpracy z wydawcą. Ustalić modele i wersje systemów dostępnych testerom przed
   określeniem minimalnego iOS/iPadOS. Przygotować [Apple Developer Program](https://developer.apple.com/help/account/membership/programs-overview/),
   identyfikatory aplikacji i rozszerzenia, podpis oraz wpis w App Store Connect.
   Dla [testerów zewnętrznych](https://developer.apple.com/help/app-store-connect/test-a-beta-version/invite-external-testers/)

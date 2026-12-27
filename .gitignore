@@ -21,3 +21,6 @@ captures/
 *.password
 .env
 .env.*
+
+# XcodeGen output
+iosApp/OpenMetronome.xcodeproj/

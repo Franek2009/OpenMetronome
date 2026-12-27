@@ -10,6 +10,10 @@ on:
 permissions:
   contents: read
 
+env:
+  ISOLATION_SHA256: 8817ee2ef382634a0de1a6a7699d7de8e22bb629afa2a24411692e36e5c9b631
+  UPGRADE_SHA256: d75bce992ebdbe7febf0a4410b4afc62e8d530f15a194c1aa7ffe1b658a0f792
+
 concurrency:
   group: android-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
@@ -41,6 +45,24 @@ jobs:
         env:
           GH_TOKEN: ${{ github.event_name == 'push' && github.token || '' }}
         run: python3 scripts/ci-policy.py scope
+      # PR caches are private to the merge ref. Seed main for future PRs even
+      # when the merge reuses green results. A warm-up never gates verification.
+      - uses: ./.github/actions/release-baseline
+        if: steps.scope.outputs.mode == 'reuse'
+        continue-on-error: true
+        timeout-minutes: 1
+        with:
+          version: '1.0.0'
+          sha256: ${{ env.ISOLATION_SHA256 }}
+          warm-only: 'true'
+      - uses: ./.github/actions/release-baseline
+        if: steps.scope.outputs.mode == 'reuse'
+        continue-on-error: true
+        timeout-minutes: 1
+        with:
+          version: '0.13.0-beta.3'
+          sha256: ${{ env.UPGRADE_SHA256 }}
+          warm-only: 'true'
       - name: Upload scope evidence
         if: always()
         uses: actions/upload-artifact@v4
@@ -85,6 +107,8 @@ jobs:
           python3 scripts/test-release-smoke-lines.py
           python3 scripts/test-official-upgrade-guards.py
           python3 scripts/test-upgrade-tools.py
+          python3 scripts/test-release-baseline.py
+          python3 scripts/test-apple-ui-guards.py
           python3 scripts/test-dev-icon-input.py
           python3 scripts/test-dev-trace-tools.py
           python3 scripts/generate-sampled-bank.py --check
@@ -186,10 +210,10 @@ jobs:
       - uses: android-actions/setup-android@v4
         with:
           packages: 'platform-tools build-tools;36.0.0'
-      - name: Download immutable stable coexistence baseline
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh release download v1.0.0 --repo Franek2009/OpenMetronome --pattern 'OpenMetronome-1.0.0.apk' --dir isolation-baseline
+      - uses: ./.github/actions/release-baseline
+        with:
+          version: '1.0.0'
+          sha256: ${{ env.ISOLATION_SHA256 }}
       - name: Enable emulator acceleration on the disposable runner
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -205,7 +229,7 @@ jobs:
           script: |
             ANDROID_SERIAL=emulator-5554 bash scripts/quiet-emulator.sh prod
             ANDROID_SERIAL=emulator-5554 bash scripts/quiet-emulator.sh dev
-            ANDROID_SERIAL=emulator-5554 bash scripts/verify-variant-isolation.sh isolation-baseline/OpenMetronome-1.0.0.apk
+            ANDROID_SERIAL=emulator-5554 bash scripts/verify-variant-isolation.sh baseline/OpenMetronome-1.0.0.apk
             ANDROID_SERIAL=emulator-5554 bash scripts/verify-fit-journal-upgrade.sh fit-journal-baseline quiet-apks/prod/debug/app-prod-debug.apk 5
             ANDROID_SERIAL=emulator-5554 bash scripts/verify-fit-journal-upgrade.sh fit-journal-baseline quiet-apks/prod/debug/app-prod-debug.apk 6
       - uses: actions/upload-artifact@v4
@@ -249,10 +273,10 @@ jobs:
       - uses: android-actions/setup-android@v4
         with:
           packages: 'platform-tools build-tools;36.0.0'
-      - name: Download fixed public upgrade baseline
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh release download v0.13.0-beta.3 --repo Franek2009/OpenMetronome --pattern 'OpenMetronome-0.13.0-beta.3.apk' --dir upgrade-baseline
+      - uses: ./.github/actions/release-baseline
+        with:
+          version: '0.13.0-beta.3'
+          sha256: ${{ env.UPGRADE_SHA256 }}
       - name: Enable emulator acceleration on disposable runner
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -265,7 +289,7 @@ jobs:
           arch: ${{ matrix.arch }}
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none
           disable-animations: true
-          script: ANDROID_SERIAL=emulator-5554 bash scripts/verify-upgrade.sh upgrade-baseline/OpenMetronome-0.13.0-beta.3.apk upgrade-candidate/app-prod-release-unsigned.apk
+          script: ANDROID_SERIAL=emulator-5554 bash scripts/verify-upgrade.sh baseline/OpenMetronome-0.13.0-beta.3.apk upgrade-candidate/app-prod-release-unsigned.apk
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -278,7 +302,7 @@ jobs:
     needs: scope
     if: needs.scope.outputs.mode == 'full'
     runs-on: macos-26
-    timeout-minutes: 30
+    timeout-minutes: 40
     env:
       DEVELOPER_DIR: /Applications/Xcode_26.4.app/Contents/Developer
     steps:
@@ -294,13 +318,35 @@ jobs:
       - name: Compile shared Kotlin for iPhone and iPad and test on the simulator
         run: |
           xcodebuild -version
-          ./gradlew --no-daemon --stacktrace :shared:compileKotlinIosArm64 :shared:iosSimulatorArm64Test
+          ./gradlew --no-daemon --stacktrace :shared:compileKotlinIosArm64 :shared:iosSimulatorArm64Test \
+            :sharedUi:compileKotlinIosArm64 :sharedUi:linkDebugFrameworkIosSimulatorArm64
           python3 scripts/check-shared-tests.py iosSimulatorArm64Test
+      - name: Build the silent app once and test on iPhone and iPad
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: '1'
+        run: |
+          command -v xcodegen || brew install xcodegen
+          python3 scripts/test-apple-ui.py
+      - name: Export screenshots for viewing without Xcode
+        if: always()
+        run: |
+          for result in iosApp/build/ui-*/*.xcresult; do
+            test -d "$result" || continue
+            xcrun xcresulttool export attachments --path "$result" --output-path "${result%.xcresult}-screens" ||
+              echo "::warning::Could not extract attachments from $result"
+          done
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: shared-ios-test-results
           path: shared/build/test-results/iosSimulatorArm64Test/
+          if-no-files-found: error
+          retention-days: 14
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ios-ui-results
+          path: iosApp/build/ui-*/**
           if-no-files-found: error
           retention-days: 14
 

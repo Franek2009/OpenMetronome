@@ -41,6 +41,11 @@ jobs:
           ref: ${{ inputs.commit || github.sha }}
           fetch-depth: 0
           persist-credentials: false
+      # The historical tag used by manual retests predates the local action.
+      - uses: ./.github/actions/release-baseline
+        with:
+          version: ${{ matrix.baseline }}
+          sha256: ${{ env.OFFICIAL_BASELINE_SHA256 }}
       - name: Reuse the tagged sources and the corrected widget driver for a manual retest
         if: inputs.signed_run_id != ''
         env:
@@ -70,12 +75,12 @@ jobs:
       - uses: android-actions/setup-android@v4
         with:
           packages: 'platform-tools build-tools;36.0.0 platforms;android-37.0'
-      - name: Download public baseline and verify published checksum
+      - name: Always fetch and check the published checksum
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          gh release download "v$BASELINE" --repo "$GITHUB_REPOSITORY" --pattern "OpenMetronome-$BASELINE.apk" --pattern SHA256SUMS --dir baseline
+          gh release download "v$BASELINE" --repo "$GITHUB_REPOSITORY" --pattern SHA256SUMS --dir baseline
           grep -Fx "$OFFICIAL_BASELINE_SHA256  OpenMetronome-$BASELINE.apk" baseline/SHA256SUMS
       - uses: actions/download-artifact@v4
         with:

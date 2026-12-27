@@ -66,11 +66,41 @@ lokalne linki mają jawne NOT RUN, a aplikacja wymaga full.
 Pozostają JVM PROD/DEV, Lint debug/release, buildy, PCM offline, izolacja,
 ciche API26/35 oraz aktualizacje API26/35. Bez fizycznego audio lub wibracji.
 
+Akcja `.github/actions/release-baseline` przechowuje w cache wyłącznie
+historyczne APK. Klucz zawiera wersję i przypiętą sumę SHA-256. Przed użyciem
+sprawdzamy zawartość pliku. Brak lub uszkodzenie wymaga ponownego pobrania
+z GitHub Releases i zgodnej sumy. Skrypty nadal sprawdzają podpis przed
+instalacją. Kandydat, dane testowe i wyniki nie trafiają do tego cache.
+
+Cache utworzony przez PR ma ograniczony zasięg. Po scaleniu w trybie `reuse`
+uzupełniamy na `main` brakujące APK 1.0.0 i 0.13.0-beta.3 dla kolejnych PR.
+Ta optymalizacja nie wpływa na wynik bramki. Przy pustym cache równoległe
+zadania mogą pobrać tę samą wersję więcej niż raz. Liczniki pobrań wydań
+obejmują też automatyzację i nie określają liczby użytkowników.
+
 Moduł KMP `:shared` uruchamia te same testy na JVM (`:shared:jvmTest`)
 i symulatorze iOS (`:shared:iosSimulatorArm64Test`). Zadanie `ios` na macOS
 z Xcode 26.4 kompiluje też bibliotekę dla urządzeń ARM64 bez podpisywania.
-Brak wyników lub pominięte testy wspólne blokują przejście. Ta kontrola
-obejmuje bibliotekę. Aplikacja iOS i testy sprzętowe są osobnymi etapami.
+Kompiluje też `:sharedUi` dla urządzenia i buduje statyczny framework
+symulatora. Brak wyników lub pominięte testy wspólne blokują przejście.
+
+W tym samym zadaniu XcodeGen tworzy projekt według `iosApp/project.yml`.
+Podgląd używa roboczego identyfikatora `org.openmetronome.preview` i minimum
+iOS 16. To ustawienia kompilacji testowej. Skrypt buduje aplikację bez
+podpisu na symulator ARM64 i uruchamia ten sam test XCTest na iPhonie i iPadzie.
+Sprawdza zmianę tempa, Start, pełny ekran, blokadę, Stop i powrót. Oba
+urządzenia muszą zwrócić wyniki bez błędów i pominięć. Artefakt
+`ios-ui-results` zawiera pakiety `.xcresult` ze zrzutami ekranów. Po udanym
+eksporcie można też otworzyć obrazy z folderów `iPhone-screens` i `iPad-screens`.
+Symulacja odrzuca PCM. Test nie mierzy dźwięku ani działania w tle.
+
+Na macOS z Xcode, XcodeGen, JDK 21 oraz oboma symulatorami można odtworzyć
+sprawdzenie UI z katalogu projektu. Wymaga ono tylko frameworka symulatora.
+
+```bash
+./gradlew :sharedUi:linkDebugFrameworkIosSimulatorArm64
+python3 scripts/test-apple-ui.py
+```
 
 CI result wymaga sukcesu kontroli zakresu i lekkich kontroli. W full także
 verify, ios oraz obu macierzy quiet i upgrade. Failure, cancelled, brak wyniku lub
@@ -119,6 +149,7 @@ Po podpisaniu PROD workflow `release.yml` wywołuje `official-upgrade.yml`.
 Utworzenie draftu wymaga sukcesu czterech aktualizacji z oficjalnych APK
 1.3.0 i 1.4.0-rc.1 na świeżych emulatorach API 26 i 35. Dla każdej pary
 sprawdzane są sumy SHA-256, podpis, pakiet, wersja i brak flagi debug.
+Nawet przy trafieniu w cache APK pobieramy aktualne `SHA256SUMS` z wydania.
 Test instaluje kandydata przez `adb install -r` bez modyfikacji obu APK.
 Osobna aplikacja testowa w `scripts/upgrade-host/` ma własny jednorazowy
 podpis i służy wyłącznie do odczytu widgetów z poziomu launchera.
