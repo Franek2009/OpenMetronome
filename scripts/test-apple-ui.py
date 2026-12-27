@@ -6,6 +6,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import time
 
 
 def destinations(devices, sdk):
@@ -35,6 +36,17 @@ def checked(summary):
             and summary["passedTests"] == summary["totalTestCount"])
 
 
+def run_on_simulator(project, base, udid, path):
+    # A cold boot must not consume the time allowed for XCTest and result export.
+    started = time.monotonic()
+    subprocess.run(["xcrun", "simctl", "bootstatus", udid, "-b"], check=True,
+                   stdout=subprocess.DEVNULL, timeout=360)
+    print(f"Simulator ready after {time.monotonic() - started:.1f}s. Starting XCTest.", flush=True)
+    subprocess.run(base + ["-destination", f"platform=iOS Simulator,id={udid}",
+                           "-resultBundlePath", str(path), "test-without-building"],
+                   cwd=project, check=True, timeout=360)
+
+
 def run():
     project = Path(__file__).resolve().parents[1] / "iosApp"
     (project / "build").mkdir(exist_ok=True)
@@ -53,9 +65,7 @@ def run():
         path = results / (family + ".xcresult")
         print(f"Testing {family} ({udid})", flush=True)
         try:
-            subprocess.run(base + ["-destination", f"platform=iOS Simulator,id={udid}",
-                                   "-resultBundlePath", str(path), "test-without-building"],
-                           cwd=project, check=True, timeout=360)
+            run_on_simulator(project, base, udid, path)
             summary = json.loads(subprocess.check_output([
                 "xcrun", "xcresulttool", "get", "test-results", "summary", "--path", str(path)]))
             if not checked(summary):

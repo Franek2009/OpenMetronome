@@ -1,12 +1,34 @@
 """Offline checks for destination selection and the XCTest gate."""
 import runpy
+import subprocess
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 ui = runpy.run_path(str(Path(__file__).with_name("test-apple-ui.py")))
 
 
 class AppleUIGuards(unittest.TestCase):
+    @patch("subprocess.run")
+    def test_slow_boot_does_not_consume_xctest_timeout(self, invoke):
+        ui["run_on_simulator"](".", ["xcodebuild"], "phone", "phone.xcresult")
+        boot, test = invoke.call_args_list
+        self.assertEqual(boot.args[0], ["xcrun", "simctl", "bootstatus", "phone", "-b"])
+        self.assertIn("platform=iOS Simulator,id=phone", test.args[0])
+        self.assertIn("test-without-building", test.args[0])
+        for command in (boot, test):
+            self.assertTrue(command.kwargs["check"])
+            self.assertEqual(command.kwargs["timeout"], 360)
+
+    @patch("subprocess.run")
+    def test_timeout_of_either_phase_is_a_failure(self, invoke):
+        for phase in (0, 1):
+            invoke.reset_mock()
+            invoke.side_effect = [None] * phase + [subprocess.TimeoutExpired("stalled", 360)]
+            with self.assertRaises(subprocess.TimeoutExpired):
+                ui["run_on_simulator"](".", ["xcodebuild"], "pad", "pad.xcresult")
+            self.assertEqual(invoke.call_count, phase + 1)
+
     def test_select_latest_complete_pair_supported_by_sdk(self):
         def device(name, available=True):
             return {"name": name, "udid": name, "isAvailable": available}

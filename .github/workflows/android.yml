@@ -113,9 +113,13 @@ jobs:
           python3 scripts/test-dev-trace-tools.py
           python3 scripts/generate-sampled-bank.py --check
 
+      # Gradle 9.5 retries transient repository errors (including HTTP 429).
+      # Back off for 4, 8, 16, 32 seconds without rerunning failed tasks.
       - name: Unit tests, Lint and builds (release is unsigned)
         run: >-
           ./gradlew --no-daemon --stacktrace
+          -Dorg.gradle.internal.repository.max.tentatives=5
+          -Dorg.gradle.internal.repository.initial.backoff=4000
           :shared:jvmTest
           :app:testProdDebugUnitTest :app:lintProdDebug :app:lintProdRelease
           :app:assembleProdDebug :app:assembleProdDebugAndroidTest :app:assembleProdRelease

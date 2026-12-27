@@ -66,6 +66,11 @@ lokalne linki mają jawne NOT RUN, a aplikacja wymaga full.
 Pozostają JVM PROD/DEV, Lint debug/release, buildy, PCM offline, izolacja,
 ciche API26/35 oraz aktualizacje API26/35. Bez fizycznego audio lub wibracji.
 
+Przy przejściowym błędzie repozytorium zależności (np. HTTP 429) w zadaniu
+`verify` Gradle czeka 4, 8, 16 i 32 sekundy przed kolejnymi próbami pobrania.
+Testów nie ponawiamy. Przy aktualizacji Gradle sprawdzamy ponownie wewnętrzne
+opcje `org.gradle.internal.repository.*` używane przez wersję 9.5.
+
 Akcja `.github/actions/release-baseline` przechowuje w cache wyłącznie
 historyczne APK. Klucz zawiera wersję i przypiętą sumę SHA-256. Przed użyciem
 sprawdzamy zawartość pliku. Brak lub uszkodzenie wymaga ponownego pobrania
@@ -88,7 +93,10 @@ W tym samym zadaniu XcodeGen tworzy projekt według `iosApp/project.yml`.
 Podgląd używa roboczego identyfikatora `org.openmetronome.preview` i minimum
 iOS 16. To ustawienia kompilacji testowej. Skrypt buduje aplikację bez
 podpisu na symulator ARM64 i uruchamia ten sam test XCTest na iPhonie i iPadzie.
-Sprawdza zmianę tempa, Start, pełny ekran, blokadę, Stop i powrót. Oba
+Na każdym symulatorze najpierw czeka na gotowość systemu (`simctl bootstatus`).
+Uruchomienie systemu i wykonanie XCTest mają po 360 sekund. Przekroczenie
+któregokolwiek limitu blokuje CI, nawet gdy zapisano zrzuty lub wstępne wyniki.
+Test sprawdza zmianę tempa, Start, pełny ekran, blokadę, Stop i powrót. Oba
 urządzenia muszą zwrócić wyniki bez błędów i pominięć. Artefakt
 `ios-ui-results` zawiera pakiety `.xcresult` ze zrzutami ekranów. Po udanym
 eksporcie można też otworzyć obrazy z folderów `iPhone-screens` i `iPad-screens`.
