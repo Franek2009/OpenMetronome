@@ -99,7 +99,7 @@ internal class StreamingBackupValidator(private val limits: BackupStreamLimits, 
             val id = input.readString()
             keys.insert("presets", id)
             val name = input.readString()
-            require(name.isNotBlank() && name.length <= 120)
+            require(PresetRules.validStoredName(name))
             val config = input.readString()
             referencedSample(config)
             val created = input.readLong()

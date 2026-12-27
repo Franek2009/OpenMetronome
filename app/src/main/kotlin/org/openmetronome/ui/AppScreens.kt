@@ -261,7 +261,7 @@ private fun PresetsScreen(data: AppData, model: MetronomeViewModel, loaded: (Str
     // Keep Done within Compose: Oreo can restore cleared window focus to its sole editor.
     Column(Modifier.fillMaxSize().focusRequester(editorFocus).focusable().verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text("Presety", style = MaterialTheme.typography.headlineMedium)
-        OutlinedTextField(name, { name = it.take(120) }, enabled = !saving, label = { Text("Nazwa presetu") }, singleLine = true,
+        OutlinedTextField(name, { name = it.take(PresetRules.MAX_NAME_LENGTH) }, enabled = !saving, label = { Text("Nazwa presetu") }, singleLine = true,
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
             keyboardActions = KeyboardActions(onDone = { editorFocus.requestFocus() }))
         Button({ write { data.savePreset(name, model.state.value.config) } }, enabled = !saving && name.isNotBlank()) { Text("Zapisz jako nowy") }

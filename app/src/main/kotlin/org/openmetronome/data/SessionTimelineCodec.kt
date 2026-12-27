@@ -3,9 +3,6 @@ package org.openmetronome.data
 import java.io.*
 import java.util.Base64
 
-data class SessionConfiguration(val offsetMs: Long, val config: String)
-data class SessionTimeline(val complete: Boolean, val changes: List<SessionConfiguration>)
-
 /** Bounded per-session history. Null in Room means legacy/unknown, never an invented zero. */
 object SessionTimelineCodec {
     const val MAX_BYTES = 512 * 1024

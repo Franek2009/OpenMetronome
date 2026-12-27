@@ -600,18 +600,18 @@ class AppData private constructor(
         return result
     }
     fun savePreset(name: String, config: MetronomeConfig, existing: Preset? = null) = submitWrite {
-        require(name.trim().isNotEmpty() && name.trim().length <= 120)
+        val validName = PresetRules.nameForWrite(name)
         val now = System.currentTimeMillis()
         database.withTransaction {
             config.sound.customSampleId?.let { id ->
                 check(dao.allSamples().any { it.id == id }) { "Brak wybranego sampla." }
             }
-            dao.savePreset(Preset(existing?.id ?: UUID.randomUUID().toString(), name.trim(), ConfigCodec.encode(config), existing?.createdAt ?: now, now))
+            dao.savePreset(Preset(existing?.id ?: UUID.randomUUID().toString(), validName, ConfigCodec.encode(config), existing?.createdAt ?: now, now))
         }
     }
     fun renamePreset(preset: Preset, name: String) = submitWrite {
-        require(name.trim().isNotEmpty() && name.trim().length <= 120)
-        dao.savePreset(preset.copy(name = name.trim(), updatedAt = System.currentTimeMillis()))
+        val validName = PresetRules.nameForWrite(name)
+        dao.savePreset(preset.copy(name = validName, updatedAt = System.currentTimeMillis()))
     }
     fun deletePreset(preset: Preset) = operation { dao.deletePreset(preset.id) }
 
