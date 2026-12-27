@@ -93,14 +93,21 @@ W tym samym zadaniu XcodeGen tworzy projekt według `iosApp/project.yml`.
 Podgląd używa roboczego identyfikatora `org.openmetronome.preview` i minimum
 iOS 16. To ustawienia kompilacji testowej. Skrypt buduje aplikację bez
 podpisu na symulator ARM64 i uruchamia ten sam test XCTest na iPhonie i iPadzie.
-Na każdym symulatorze najpierw czeka na gotowość systemu (`simctl bootstatus`).
+Całe zadanie `ios` ma limit 20 minut, łącznie z kompilacją i eksportem wyników.
+Na każdym symulatorze skrypt najpierw czeka na gotowość systemu (`simctl bootstatus`).
+Na jednorazowej maszynie CI opcja `--isolated-runner` zamyka każdy wybrany
+symulator po próbie, również po błędzie. Lokalnie pomijamy tę opcję.
 Uruchomienie systemu i wykonanie XCTest mają po 360 sekund. Przekroczenie
 któregokolwiek limitu blokuje CI, nawet gdy zapisano zrzuty lub wstępne wyniki.
-Test sprawdza zmianę tempa, Start, pełny ekran, blokadę, Stop i powrót. Oba
+Test sprawdza zmianę tempa, Start, pełny ekran, blokadę, Stop, otwarcie
+edytora presetów i zachowanie tempa po powrocie do metronomu. Oba
 urządzenia muszą zwrócić wyniki bez błędów i pominięć. Artefakt
 `ios-ui-results` zawiera pakiety `.xcresult` ze zrzutami ekranów. Po udanym
 eksporcie można też otworzyć obrazy z folderów `iPhone-screens` i `iPad-screens`.
-Symulacja odrzuca PCM. Test nie mierzy dźwięku ani działania w tle.
+Swift wybiera na symulatorze cichą symulację, która odrzuca PCM. XCTest
+pomija próbę na urządzeniu fizycznym. Testy KMP sprawdzają kolejkę na atrapie
+i bufor AVAudioPCMBuffer w pamięci bez aktywowania sesji audio. Wyniki CI
+nie potwierdzają dźwięku ani działania w tle.
 
 Na macOS z Xcode, XcodeGen, JDK 21 oraz oboma symulatorami można odtworzyć
 sprawdzenie UI z katalogu projektu. Wymaga ono tylko frameworka symulatora.

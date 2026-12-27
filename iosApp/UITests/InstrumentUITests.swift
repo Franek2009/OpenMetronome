@@ -2,7 +2,10 @@ import XCTest
 
 final class InstrumentUITests: XCTestCase {
     @MainActor
-    func testPractice() {
+    func testPractice() throws {
+        #if !targetEnvironment(simulator)
+        throw XCTSkip("This test starts playback and is restricted to the silent simulator.")
+        #else
         continueAfterFailure = false
         let app = XCUIApplication()
         app.launch()
@@ -36,5 +39,12 @@ final class InstrumentUITests: XCTestCase {
         find("exit-fullscreen").tap()
         _ = find("tempo-121")
         XCTAssertTrue(find("start").isEnabled)
+        find("navigation-Presety").tap()
+        let save = elements.matching(NSPredicate(format: "label == %@", "Zapisz jako nowy")).firstMatch
+        XCTAssertTrue(save.waitForExistence(timeout: 20))
+        capture("Presets")
+        find("navigation-Metronom").tap()
+        _ = find("tempo-121")
+        #endif
     }
 }

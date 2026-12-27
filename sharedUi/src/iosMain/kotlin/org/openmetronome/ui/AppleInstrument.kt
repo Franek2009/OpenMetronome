@@ -7,12 +7,12 @@ import androidx.compose.ui.window.ComposeUIViewController
 import platform.UIKit.UIViewController
 
 /** One coordinator per SwiftUI window. Resigning active stops the silent preview. */
-class AppleInstrument {
+class AppleInstrument(private val nativeAudio: Boolean) {
     private var active by mutableStateOf(false)
     private var reduceMotion by mutableStateOf(false)
 
     fun controller(): UIViewController = ComposeUIViewController {
-        SilentInstrument(active, reduceMotion)
+        ApplePractice(active, reduceMotion, nativeAudio)
     }
 
     fun update(active: Boolean, reduceMotion: Boolean) {

@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Build once, then require a real XCTest result from each simulator family."""
+import argparse
 import json
 from pathlib import Path
 import re
@@ -36,18 +37,34 @@ def checked(summary):
             and summary["passedTests"] == summary["totalTestCount"])
 
 
-def run_on_simulator(project, base, udid, path):
+def run_on_simulator(project, base, udid, path, *, isolated=False):
     # A cold boot must not consume the time allowed for XCTest and result export.
     started = time.monotonic()
-    subprocess.run(["xcrun", "simctl", "bootstatus", udid, "-b"], check=True,
-                   stdout=subprocess.DEVNULL, timeout=360)
-    print(f"Simulator ready after {time.monotonic() - started:.1f}s. Starting XCTest.", flush=True)
-    subprocess.run(base + ["-destination", f"platform=iOS Simulator,id={udid}",
-                           "-resultBundlePath", str(path), "test-without-building"],
-                   cwd=project, check=True, timeout=360)
+    try:
+        subprocess.run(["xcrun", "simctl", "bootstatus", udid, "-b"], check=True,
+                       stdout=subprocess.DEVNULL, timeout=360)
+        ready = time.monotonic()
+        print(f"Simulator ready after {ready - started:.1f}s. Starting XCTest.", flush=True)
+        try:
+            subprocess.run(base + ["-destination", f"platform=iOS Simulator,id={udid}",
+                                   "-resultBundlePath", str(path), "test-without-building"],
+                           cwd=project, check=True, timeout=360)
+        finally:
+            print(f"XCTest command took {time.monotonic() - ready:.1f}s.", flush=True)
+    finally:
+        # Only the disposable macOS runner owns its simulators. Leave local ones alone.
+        if isolated:
+            try:
+                subprocess.run(["xcrun", "simctl", "shutdown", udid], check=True, timeout=30)
+            except subprocess.SubprocessError as error:
+                print(f"::warning::Simulator shutdown failed: {error}", file=sys.stderr)
 
 
 def run():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--isolated-runner", action="store_true",
+                        help="Shut down each selected simulator after testing on a disposable runner")
+    args = parser.parse_args()
     project = Path(__file__).resolve().parents[1] / "iosApp"
     (project / "build").mkdir(exist_ok=True)
     subprocess.run(["xcodegen", "generate"], cwd=project, check=True)
@@ -65,7 +82,7 @@ def run():
         path = results / (family + ".xcresult")
         print(f"Testing {family} ({udid})", flush=True)
         try:
-            run_on_simulator(project, base, udid, path)
+            run_on_simulator(project, base, udid, path, isolated=args.isolated_runner)
             summary = json.loads(subprocess.check_output([
                 "xcrun", "xcresulttool", "get", "test-results", "summary", "--path", str(path)]))
             if not checked(summary):

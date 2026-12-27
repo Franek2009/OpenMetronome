@@ -15,7 +15,13 @@ private struct InstrumentView: UIViewControllerRepresentable {
     @Environment(\.scenePhase) private var phase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    func makeCoordinator() -> AppleInstrument { AppleInstrument() }
+    func makeCoordinator() -> AppleInstrument {
+        #if targetEnvironment(simulator)
+        return AppleInstrument(nativeAudio: false)
+        #else
+        return AppleInstrument(nativeAudio: true)
+        #endif
+    }
 
     func makeUIViewController(context: Context) -> UIViewController {
         context.coordinator.controller()

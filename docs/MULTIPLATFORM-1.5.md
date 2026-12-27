@@ -23,7 +23,7 @@ z przeniesionego kodu. Nie utrzymujemy dwóch produkcyjnych silników.
 3. **Silnik i reguły — w toku.** Wspólny moduł obejmuje konfigurację metronomu,
    metrum, akcenty, podziały, Tap Tempo, rampy, wyciszenia i plan odliczania.
    Wspólny harmonogram wyznacza ramki uderzeń, a renderer wytwarza bufory PCM.
-   Wyjście audio, odczyt plików WAV i rejestrator diagnostyczny pozostają w Androidzie.
+   Wyjście audio, odczyt plików WAV i rejestrator diagnostyczny pozostają zależne od platformy.
    Moduł `:shared` obejmuje także format konfiguracji, reguły nazw presetów,
    grupowanie odtworzeń i korekty, analizę sesji, wykresy, serie i cele.
    Podział przedziałów na dni uwzględnia granice strefy czasowej podane przez
@@ -33,13 +33,20 @@ z przeniesionego kodu. Nie utrzymujemy dwóch produkcyjnych silników.
    z Compose Multiplatform w `:sharedUi`. Obejmują regulację tempa, Tap Tempo,
    metrum, podziały, akcenty, trening, pełny ekran i blokadę dotyku.
    Android zachowuje dotychczasową usługę, brzmienia, ustawienia i zapis.
-   Na iOS Start uruchamia cichą symulację PCM w pamięci. Wyjście z aktywnego
-   okna zatrzymuje symulację. Ustawienia podglądu nie przetrwają restartu.
+   Na symulatorze Start uruchamia cichą symulację PCM w pamięci. Wyjście z aktywnego
+   okna zatrzymuje symulację. Bieżące ustawienia metronomu na iOS nadal
+   resetują się przy ponownym uruchomieniu aplikacji.
    [Testy uruchomienia](CI.md) obejmują symulatory telefonu i tabletu.
-   Następny etap to natywne audio, obsługa przerwań i praca w tle.
-5. **Dane i pozostałe ekrany.** Przenosić pionowo po jednym obszarze
-   wraz z zapisem i testem ponownego uruchomienia. Kolejność to presety,
-   Dziennik, statystyki, ustawienia, motywy, import i kopie. Sprawdzić mały
+   W wariancie dla urządzeń Start aktywuje sesję audio i uruchamia AVAudioEngine.
+   Przerwanie lub zmiana urządzenia kończy odtwarzanie. Wznowienie wymaga Start.
+   Odtwarzanie, praca w tle i obsługa przerwań wymagają weryfikacji sprzętowej.
+5. **Dane i pozostałe ekrany.** Nawigacja i edytor presetów są wspólne.
+   Android zachowuje Room. Na iOS presety trafiają do prywatnego pliku JSON
+   w Application Support. Zapis wymaga poprawnego odczytu poprzedniej listy.
+   Test w `iosTest` otwiera ponownie izolowany plik po zmianach. Do sprawdzenia
+   pozostaje restart całej aplikacji. Własne sample wymagają biblioteki iOS.
+   Dalej przenosić po jednym obszarze wraz z zapisem i testem restartu.
+   Kolejność to Dziennik, statystyki, ustawienia, motywy, import i kopie. Sprawdzić mały
    ekran, zmianę rozmiaru okna iPada, obrót, duży tekst, TalkBack i VoiceOver.
 6. **Widgety.** Dodać natywne rozszerzenie WidgetKit. Sprawdzić sześć
    przypadków użycia z tabeli, także po zamknięciu i wznowieniu aplikacji.
@@ -56,7 +63,7 @@ z przeniesionego kodu. Nie utrzymujemy dwóch produkcyjnych silników.
 | --- | --- |
 | Pozycje uderzeń | `FrameTimeline` zachowuje ułamkową część ramki w arytmetyce całkowitej. `SchedulerParityTest` porównuje uderzenia i podziały ze wzorcem 1.4.0 opartym na `BigInteger` na JVM. Testy obejmują 44,1 i 48 kHz, bazy 20–300, wszystkie procenty oraz zmiany tempa i metrum. Wspólne testy sprawdzają też symulację 24 h. Każde przesunięcie o ramkę blokuje migrację. |
 | PCM | `PcmRenderer` przyjmuje źródło losowości oraz opcjonalny `PcmTraceSink`. Porównujemy próbki i zdarzenia dla różnych rozmiarów bufora, akcentów, ciszy, odliczania i ramp. Zachowujemy testy historycznych brzmień na JVM i analizę PCM offline. |
-| Wyjście i tło | Android zachowuje `AndroidPcmSink` i `MetronomeService`. Na iOS przygotować bufory poza wątkiem czasu rzeczywistego, odbierać je przez AVAudioEngine. Skonfigurować [AVAudioSession i odtwarzanie w tle](https://developer.apple.com/documentation/avfaudio/avaudiosession/category-swift.struct/playback). Jeden zegar ramek obsługuje sesję. Sprawdzić blokadę ekranu, przerwanie, zmianę wyjścia i bezpieczny Stop bez podwójnego zapisu. |
+| Wyjście i tło | Android zachowuje `AndroidPcmSink` i `MetronomeService`. Na iOS kolejka szeregowa wypełnia pięć buforów po 20 ms. Puls śledzi pozycję [AVAudioPlayerNode](https://developer.apple.com/documentation/avfaudio/avaudioplayernode). Projekt deklaruje tryb tła `audio` i używa [AVAudioSession z kategorią playback](https://developer.apple.com/documentation/avfaudio/avaudiosession/category-swift.struct/playback). Sprawdzić blokadę ekranu, przerwanie, zmianę wyjścia i bezpieczny Stop bez podwójnego zapisu. |
 | Trwałość danych | Zachować Android Room 7, DataStore, identyfikatory, historię, kolejkę zapisów i odzyskiwanie po błędzie. Nie zmieniać magazynu podczas wydzielania reguł. Na iOS wdrożyć magazyn lokalny za tymi samymi interfejsami. Przetestować zamknięcie procesu, brak miejsca i przerwany import na izolowanych danych. |
 | Pliki | Systemowe wybieranie plików i dekodowanie sampli pozostają natywne. Sprawdzić FIT i duplikaty, WAV/MP3/OGG, CSV, JSON motywu oraz kopie v1/v2/v3. Wykonać wymianę kopii v3 Android ↔ iOS. Własne motywy przenosić pojedynczo przez JSON, wybór dzień/noc testować osobno. |
 | Widgety | Zachować Mini Metronom, Sterowanie metronomem, Statystyki ćwiczeń, Dodaj aktywność, Szablon aktywności i Skróty aktywności. Na Apple użyć SwiftUI, współdzielonej migawki w App Group i [App Intents](https://developer.apple.com/documentation/widgetkit/adding-interactivity-to-widgets-and-live-activities). Sterowanie kierować do jednej sesji aplikacji. Sprawdzić Start/Stop i procenty na urządzeniu. Uwzględnić [budżet odświeżeń WidgetKit](https://developer.apple.com/documentation/widgetkit/keeping-a-widget-up-to-date). |

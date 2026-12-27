@@ -306,7 +306,7 @@ jobs:
     needs: scope
     if: needs.scope.outputs.mode == 'full'
     runs-on: macos-26
-    timeout-minutes: 40
+    timeout-minutes: 20
     env:
       DEVELOPER_DIR: /Applications/Xcode_26.4.app/Contents/Developer
     steps:
@@ -330,7 +330,7 @@ jobs:
           HOMEBREW_NO_AUTO_UPDATE: '1'
         run: |
           command -v xcodegen || brew install xcodegen
-          python3 scripts/test-apple-ui.py
+          python3 scripts/test-apple-ui.py --isolated-runner
       - name: Export screenshots for viewing without Xcode
         if: always()
         run: |

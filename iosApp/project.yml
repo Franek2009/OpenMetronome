@@ -17,6 +17,7 @@ targets:
       properties:
         CADisableMinimumFrameDurationOnPhone: true
         UILaunchScreen: {}
+        UIBackgroundModes: [audio]
         UIApplicationSceneManifest:
           UIApplicationSupportsMultipleScenes: false
         UISupportedInterfaceOrientations:
@@ -29,7 +30,8 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: org.openmetronome.preview
         MARKETING_VERSION: "1.5.0"
         CURRENT_PROJECT_VERSION: 1
-        FRAMEWORK_SEARCH_PATHS: '$(inherited) "$(SRCROOT)/../sharedUi/build/bin/iosSimulatorArm64/debugFramework"'
+        "FRAMEWORK_SEARCH_PATHS[sdk=iphoneos*]": '$(inherited) "$(SRCROOT)/../sharedUi/build/bin/iosArm64/debugFramework"'
+        "FRAMEWORK_SEARCH_PATHS[sdk=iphonesimulator*]": '$(inherited) "$(SRCROOT)/../sharedUi/build/bin/iosSimulatorArm64/debugFramework"'
         OTHER_LDFLAGS: $(inherited) -framework MetronomeUI -lsqlite3 -lc++
   InstrumentUITests:
     type: bundle.ui-testing

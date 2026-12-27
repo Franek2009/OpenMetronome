@@ -10,6 +10,26 @@ ui = runpy.run_path(str(Path(__file__).with_name("test-apple-ui.py")))
 
 class AppleUIGuards(unittest.TestCase):
     @patch("subprocess.run")
+    def test_isolated_runner_releases_each_simulator_before_booting_the_next(self, invoke):
+        for device in ("phone", "pad"):
+            ui["run_on_simulator"](".", ["xcodebuild"], device, device + ".xcresult", isolated=True)
+        calls = [call.args[0] for call in invoke.call_args_list]
+        self.assertEqual(len(calls), 6)
+        self.assertEqual(calls[2], ["xcrun", "simctl", "shutdown", "phone"])
+        self.assertEqual(calls[3], ["xcrun", "simctl", "bootstatus", "pad", "-b"])
+        self.assertEqual(calls[5], ["xcrun", "simctl", "shutdown", "pad"])
+
+    @patch("subprocess.run")
+    def test_cleanup_does_not_hide_xctest_timeout(self, invoke):
+        invoke.side_effect = [None, subprocess.TimeoutExpired("xcodebuild", 360),
+                              subprocess.TimeoutExpired("shutdown", 30)]
+        with patch("sys.stderr") as stderr, self.assertRaises(subprocess.TimeoutExpired) as failure:
+            ui["run_on_simulator"](".", ["xcodebuild"], "pad", "pad.xcresult", isolated=True)
+        self.assertIn("Simulator shutdown failed", stderr.write.call_args_list[0].args[0])
+        self.assertEqual(failure.exception.cmd, "xcodebuild")
+        self.assertEqual(invoke.call_args.args[0], ["xcrun", "simctl", "shutdown", "pad"])
+
+    @patch("subprocess.run")
     def test_slow_boot_does_not_consume_xctest_timeout(self, invoke):
         ui["run_on_simulator"](".", ["xcodebuild"], "phone", "phone.xcresult")
         boot, test = invoke.call_args_list
