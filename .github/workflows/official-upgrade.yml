@@ -9,7 +9,7 @@ on:
   workflow_dispatch:
     inputs:
       signed_run_id:
-        description: Run ID of official signing workflow
+        description: Run ID containing the original signed PROD artifact
         required: true
         type: string
       candidate_sha256:
@@ -41,6 +41,21 @@ jobs:
           ref: ${{ inputs.commit || github.sha }}
           fetch-depth: 0
           persist-credentials: false
+      - name: Reuse the tagged sources and the corrected widget driver for a manual retest
+        if: inputs.signed_run_id != ''
+        env:
+          SIGNING_RUN: ${{ inputs.signed_run_id }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          [[ "$SIGNING_RUN" =~ ^[0-9]+$ ]]
+          tagged=$(git rev-parse 'v1.4.0^{commit}')
+          source_sha=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$SIGNING_RUN" \
+            --jq 'select(.path == ".github/workflows/release.yml" and .event == "workflow_dispatch" and .head_branch == "main") | .head_sha')
+          test "$source_sha" = "$tagged"
+          git merge-base --is-ancestor "$tagged" "$GITHUB_SHA"
+          git checkout --detach "$tagged"
+          git restore --source="$GITHUB_SHA" --worktree -- scripts/upgrade-host/check.sh
       - name: Check tagged source
         run: |
           set -euo pipefail

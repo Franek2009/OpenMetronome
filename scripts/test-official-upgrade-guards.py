@@ -12,6 +12,47 @@ ROOT = Path(__file__).resolve().parent.parent
 CERT = "563cd960efc3fc5b483ceae4b96e66728af9e2bb0c52d6162fe37cded72ac4a2"
 
 
+class WidgetKeyboardTest(unittest.TestCase):
+    def test_only_dismiss_a_visible_keyboard_before_saving_shortcuts(self):
+        # Oreo can retain an initialized input view after the keyboard has closed.
+        script = r"""
+set -euo pipefail
+source scripts/upgrade-host/check.sh
+upgrade_adb=(fake_device)
+upgrade_report=$PWD
+release_package=org.openmetronome
+fake_device() {
+    case "$*" in
+        "shell am start "*) ;;
+        "shell dumpsys input_method")
+            echo "mInputShown=$shown mIsInputViewShown=$visible" ;;
+        "shell input keyevent KEYCODE_BACK") echo back; shown=false ;;
+        *) exit 20 ;;
+    esac
+}
+bash() { [[ "$1" == scripts/upgrade-host/install.sh ]]; }
+probe() { :; }
+choose() { :; }
+await_ui() { :; }
+tap_node() { echo "$1"; }
+seed_widgets
+"""
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "scripts").symlink_to(ROOT / "scripts", target_is_directory=True)
+            (root / "widgets-bind.txt").write_text(
+                "INSTRUMENTATION_RESULT: Statistics=1\nINSTRUMENTATION_RESULT: ActivityTemplate=2\n"
+                "INSTRUMENTATION_RESULT: ActivityShortcuts=3\n")
+            for shown in ("true", "false"):
+                for visible in ("true", "false"):
+                    result = subprocess.run(["bash", "-c", script], cwd=root,
+                                            env={"PATH": os.defpath, "shown": shown, "visible": visible},
+                                            check=True, capture_output=True, text=True)
+                    save = 'text="Zapisz"'
+                    dismiss = ["back"] if shown == visible == "true" else []
+                    self.assertEqual([save, *dismiss, save, save], result.stdout.splitlines())
+
+
 class OfficialUpgradeGuardsTest(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory(prefix="official-upgrade-guards-")
