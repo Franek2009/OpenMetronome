@@ -2,7 +2,7 @@
 
 Celem 1.5.0 jest utrzymanie jednej implementacji zachowania metronomu na
 Androidzie, iPhonie i iPadzie. Punktem odniesienia jest [wydane 1.4.0](releases/1.4.0.md).
-Aplikacja Androida `:app` korzysta z modeli tempa w module KMP `:shared`.
+Aplikacja Androida `:app` korzysta z reguł ćwiczeń w module KMP `:shared`.
 Kolejne etapy i wydania Apple pozostają planowane. Zakres kończy się na funkcjach 1.4.0, bez stroika,
 synchronizacji i zmian formatu kopii.
 
@@ -20,11 +20,12 @@ z przeniesionego kodu. Nie utrzymujemy dwóch produkcyjnych silników.
    przeszły cztery wspólne testy na JVM i symulatorze iOS ARM64, kompilacja
    biblioteki `iosArm64` oraz regresja Androida. Odbiór aplikacji na urządzeniach
    Apple pozostaje otwarty.
-3. **Silnik i reguły.** Przenosić kolejno metrum, akcenty, tap tempo, trening,
-   odliczanie, ciszę, harmonogram i renderowanie PCM. Następnie wydzielać
-   reguły presetów, sesji, grupowania, statystyk i walidacji danych. Obliczenia
-   lokalnych dni i zmian czasu sprawdzać na obu platformach. Warunki dotyczące
-   dokładności opisano poniżej.
+3. **Silnik i reguły — w toku.** Wspólny moduł obejmuje konfigurację metronomu,
+   metrum, akcenty, podziały, Tap Tempo, rampy, wyciszenia i plan odliczania.
+   Wspólny harmonogram wyznacza ramki uderzeń, a renderer wytwarza bufory PCM.
+   Wyjście audio, odczyt plików WAV i rejestrator diagnostyczny pozostają w Androidzie.
+   Dalej wydzielać reguły presetów, sesji, grupowania, statystyk i walidacji
+   danych. Obliczenia lokalnych dni i zmian czasu sprawdzać na obu platformach.
 4. **Pierwszy działający ekran na obu systemach.** Dodać aplikację Xcode
    dla iPhone’a i iPada oraz moduł Compose Multiplatform `:sharedUi`.
    Zacząć od metronomu i pełnego ekranu ze sztucznym wyjściem PCM, następnie
@@ -46,8 +47,8 @@ z przeniesionego kodu. Nie utrzymujemy dwóch produkcyjnych silników.
 
 | Obszar | Granica i test regresji |
 | --- | --- |
-| Pozycje uderzeń | Obecny `BeatScheduler` używa `java.math.BigInteger`. Przed zmianą zachować wzorzec JVM w testach i wygenerować z 1.4.0 wspólne przypadki odniesienia. Porównywać dokładne numery ramek pulsu i podziałów przy 44,1 i 48 kHz, bazach 20–300, wszystkich procentach, zmianach tempa i metrum, także w symulacji 24 h. Każde przesunięcie o ramkę blokuje migrację. |
-| PCM | Wstrzykiwać źródło losowości dla powtarzalnych prób. Oddzielić dekodowanie sampli przez `ByteBuffer`/Base64 oraz atomowe liczniki `PcmTrace` od renderera. Porównać przebieg klików, akcentów, ciszy i ramp przy różnych rozmiarach bufora. Zachować testy i analizę PCM 1.4.0. |
+| Pozycje uderzeń | `FrameTimeline` zachowuje ułamkową część ramki w arytmetyce całkowitej. `SchedulerParityTest` porównuje uderzenia i podziały ze wzorcem 1.4.0 opartym na `BigInteger` na JVM. Testy obejmują 44,1 i 48 kHz, bazy 20–300, wszystkie procenty oraz zmiany tempa i metrum. Wspólne testy sprawdzają też symulację 24 h. Każde przesunięcie o ramkę blokuje migrację. |
+| PCM | `PcmRenderer` przyjmuje źródło losowości oraz opcjonalny `PcmTraceSink`. Porównujemy próbki i zdarzenia dla różnych rozmiarów bufora, akcentów, ciszy, odliczania i ramp. Zachowujemy testy historycznych brzmień na JVM i analizę PCM offline. |
 | Wyjście i tło | Android zachowuje `AndroidPcmSink` i `MetronomeService`. Na iOS przygotować bufory poza wątkiem czasu rzeczywistego, odbierać je przez AVAudioEngine. Skonfigurować [AVAudioSession i odtwarzanie w tle](https://developer.apple.com/documentation/avfaudio/avaudiosession/category-swift.struct/playback). Jeden zegar ramek obsługuje sesję. Sprawdzić blokadę ekranu, przerwanie, zmianę wyjścia i bezpieczny Stop bez podwójnego zapisu. |
 | Trwałość danych | Zachować Android Room 7, DataStore, identyfikatory, historię, kolejkę zapisów i odzyskiwanie po błędzie. Nie zmieniać magazynu podczas wydzielania reguł. Na iOS wdrożyć magazyn lokalny za tymi samymi interfejsami. Przetestować zamknięcie procesu, brak miejsca i przerwany import na izolowanych danych. |
 | Pliki | Systemowe wybieranie plików i dekodowanie sampli pozostają natywne. Sprawdzić FIT i duplikaty, WAV/MP3/OGG, CSV, JSON motywu oraz kopie v1/v2/v3. Wykonać wymianę kopii v3 Android ↔ iOS. Własne motywy przenosić pojedynczo przez JSON, wybór dzień/noc testować osobno. |
