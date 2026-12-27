@@ -32,7 +32,8 @@ na żądanie. W tle pracuje dotychczasowy zapis odtworzeń.
   opróżnieniu zaległego zapisu. Powtórzenie obowiązującego zakończenia jest
   operacją pustą. Jeśli nowsze łączenie przesłoniło zakończenie, można je
   jawnie zapisać ponownie. Rozdzielenie zachowuje granicę przed wskazanym
-  UUID. Łączenie sąsiednich grup zapisuje pierwszy UUID lewej i ostatni UUID
+  UUID również po zmianie progu. Od 1.5 ponowienie obowiązującego rozdzielenia
+  nie dopisuje kolejnej korekty. Łączenie sąsiednich grup zapisuje pierwszy UUID lewej i ostatni UUID
   prawej grupy. Obejmuje cały zakres między nimi po zmianie lub wyłączeniu
   progu, również jeśli w środku pojawi się późno zapisane odtworzenie.
 - Na każdej granicy wygrywa ostatnia jawna decyzja o największym numerze

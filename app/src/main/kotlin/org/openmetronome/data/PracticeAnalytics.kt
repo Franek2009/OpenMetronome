@@ -48,44 +48,8 @@ internal class PracticeSummaryAccumulator(private val preferences: StatisticsPre
     }
 }
 
-internal data class PracticeAnalysis(
-    val hasHistory: Boolean,
-    val tempoMs: Map<String, Long>, val meterMs: Map<String, Long>,
-    val trainingMs: Long, val rampMs: Long, val knownMs: Long, val unknownMs: Long,
-)
-
-internal class PracticeAnalysisAccumulator {
-    private val tempoLabels = listOf("5–59.99 BPM", "60–89.99 BPM", "90–119.99 BPM", "120–179.99 BPM", "180–300 BPM")
-    private val tempos = LongArray(tempoLabels.size)
-    private val meters = sortedMapOf<String, Long>()
-    private var known = 0L
-    private var training = 0L
-    private var ramps = 0L
-
-    fun add(durationMs: Long, encodedTimeline: String) {
-        val timeline = runCatching { SessionTimelineCodec.decode(encodedTimeline, durationMs) }.getOrNull()
-        if (timeline?.complete != true) return
-        known = Math.addExact(known, durationMs)
-        timeline.changes.forEachIndexed { index, change ->
-            val duration = (timeline.changes.getOrNull(index + 1)?.offsetMs ?: durationMs) - change.offsetMs
-            val config = ConfigCodec.decode(change.config)
-            val n = config.tempo.bpm * config.tempoPercent.numerator
-            val d = config.tempoPercent.denominator
-            val bucket = when {
-                n < 60 * d -> 0
-                n < 90 * d -> 1
-                n < 120 * d -> 2
-                n < 180 * d -> 3
-                else -> 4
-            }
-            tempos[bucket] = Math.addExact(tempos[bucket], duration)
-            val meter = "${config.timeSignature.numerator}/${config.timeSignature.denominator}"
-            meters[meter] = Math.addExact(meters[meter] ?: 0, duration)
-            if (config.silence.probability > 0 || config.silence.cycleEnabled || config.progression.enabled) training += duration
-            if (config.ramp.enabled) ramps += duration
-        }
-    }
-
-    fun result(totalMs: Long, hasHistory: Boolean) = PracticeAnalysis(hasHistory, tempoLabels.zip(tempos.asIterable()).toMap(), meters.toMap(),
-        training, ramps, known, totalMs - known)
+/** Legacy or unreadable timelines contribute to unknown time, as in 1.4.0. */
+internal fun PracticeAnalysisAccumulator.add(durationMs: Long, encodedTimeline: String) {
+    val timeline = runCatching { SessionTimelineCodec.decode(encodedTimeline, durationMs) }.getOrNull()
+    add(durationMs, timeline)
 }

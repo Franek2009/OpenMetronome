@@ -17,8 +17,6 @@ data class PracticeSession(
 @Entity(tableName = "practice_days", primaryKeys = ["sessionId", "date"],
     foreignKeys = [ForeignKey(entity = PracticeSession::class, parentColumns = ["id"], childColumns = ["sessionId"], onDelete = ForeignKey.CASCADE)])
 data class PracticeDay(val sessionId: String, val date: String, val durationMs: Long)
-data class DayTotal(val date: String, val durationMs: Long)
-data class PracticeTotal(val sessions: Long, val durationMs: Long)
 
 internal data class PracticeHistoryPlayback(val id: String, val startedAt: Long, val durationMs: Long,
     val zoneId: String, val checkpointAt: Long)

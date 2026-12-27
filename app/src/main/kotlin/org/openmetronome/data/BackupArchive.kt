@@ -249,7 +249,7 @@ object BackupArchive {
         require(presets.map { it.id }.distinct().size == presets.size)
         require(sessions.map { it.id }.distinct().size == sessions.size)
         require(samples.size <= 32 && samples.map { it.id }.distinct().size == samples.size)
-        require(presets.all { it.name.isNotBlank() && it.name.length <= 120 })
+        require(presets.all { PresetRules.validStoredName(it.name) })
         require(samples.all { it.name.isNotBlank() && it.name.length <= 80 })
         require(sessions.all { it.durationMs >= 0 && it.checkpointAt >= it.startedAt })
         sessions.forEach { session -> session.timeline?.let { SessionTimelineCodec.decode(it, session.durationMs) } }

@@ -24,8 +24,11 @@ z przeniesionego kodu. Nie utrzymujemy dwóch produkcyjnych silników.
    metrum, akcenty, podziały, Tap Tempo, rampy, wyciszenia i plan odliczania.
    Wspólny harmonogram wyznacza ramki uderzeń, a renderer wytwarza bufory PCM.
    Wyjście audio, odczyt plików WAV i rejestrator diagnostyczny pozostają w Androidzie.
-   Dalej wydzielać reguły presetów, sesji, grupowania, statystyk i walidacji
-   danych. Obliczenia lokalnych dni i zmian czasu sprawdzać na obu platformach.
+   Moduł `:shared` obejmuje także format konfiguracji, reguły nazw presetów,
+   grupowanie odtworzeń i korekty, analizę sesji, wykresy, serie i cele.
+   Podział przedziałów na dni uwzględnia granice strefy czasowej podane przez
+   platformę. Android korzysta z `java.time`. Dla iOS pozostaje przygotowanie
+   i sprawdzenie odpowiednika oraz podłączenie trwałego zapisu danych.
 4. **Pierwszy działający ekran na obu systemach.** Dodać aplikację Xcode
    dla iPhone’a i iPada oraz moduł Compose Multiplatform `:sharedUi`.
    Zacząć od metronomu i pełnego ekranu ze sztucznym wyjściem PCM, następnie
