@@ -4,6 +4,7 @@ on:
   push:
     branches: [main]
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
   workflow_dispatch:
 
 permissions:
@@ -16,11 +17,16 @@ concurrency:
 jobs:
   scope:
     name: CI scope and docs
+    if: github.event.pull_request.draft != true
+    permissions:
+      contents: read
+      actions: read
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
       mode: ${{ steps.scope.outputs.mode }}
       head: ${{ steps.scope.outputs.head }}
+      source_run: ${{ steps.scope.outputs.source_run }}
     steps:
       - name: Checkout exact candidate and comparison history
         uses: actions/checkout@v5
@@ -32,6 +38,8 @@ jobs:
         run: python3 scripts/test-ci-policy.py
       - name: Classify changes and check local documentation
         id: scope
+        env:
+          GH_TOKEN: ${{ github.event_name == 'push' && github.token || '' }}
         run: python3 scripts/ci-policy.py scope
       - name: Upload scope evidence
         if: always()
@@ -298,7 +306,7 @@ jobs:
 
   result:
     name: CI result
-    if: always()
+    if: always() && github.event.pull_request.draft != true
     needs: [scope, verify, quiet, upgrade, ios]
     runs-on: ubuntu-24.04
     timeout-minutes: 5

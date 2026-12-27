@@ -2,13 +2,17 @@
 
 ## Wybór zakresu
 
-Workflow **Android verification** uruchamia się dla PR, push na main oraz
-ręcznie. Zawsze pokazuje końcową kontrolę **CI result**.
+Workflow **Android verification** sprawdza gotowe PR-y, push na main i ręczne
+uruchomienia. Zbieramy powiązane poprawki przed otwarciem PR. Na gałęzi bez
+PR push nie uruchamia tej weryfikacji. W draftach zadania są pomijane.
+Po oznaczeniu PR jako gotowego oraz po każdej aktualizacji gotowego PR
+GitHub pokazuje **CI result**. Pominięte zadania draftu nie potwierdzają testów.
 
 | Zmiana / zdarzenie | Zakres |
 | --- | --- |
 | Wyłącznie README.md, CHANGELOG.md, PRIVACY.md lub Markdown w docs/ | docs |
-| Aplikacja, zasoby, źródła sampli, skrypty, workflow, Gradle, schematy, inne ścieżki | full |
+| Push na main po scaleniu identycznego, w pełni sprawdzonego PR | reuse |
+| Pozostałe zmiany aplikacji, zasoby, źródła sampli, skrypty, workflow, Gradle, schematy, inne ścieżki | full |
 | Zmiany mieszane, pusty diff, brak wiarygodnego porównania | full |
 | Ręczne workflow_dispatch, również po zmianie samej dokumentacji | full |
 
@@ -20,6 +24,24 @@ Dla PR porównujemy merge-base SHA bazy i dokładnego HEAD PR. Dla push
 sprawdzamy cały zakres before → after, nie tylko ostatni commit. Nieprawidłowy
 lub niedostępny zakres wybiera full. Awaria samego narzędzia blokuje CI result;
 nie może dać pozornego sukcesu dokumentacji.
+
+## Po scaleniu PR
+
+Tryb `reuse` dotyczy tylko automatycznego push na main. Pierwszy rodzic
+commitu scalającego musi odpowiadać poprzedniemu main i być przodkiem
+drugiego rodzica, czyli sprawdzonego commitu PR. Drzewa Git drugiego
+rodzica i wyniku scalenia muszą być identyczne.
+
+Na GitHubie sprawdzamy ostatni przebieg `android.yml` dla tego SHA z wydarzenia
+`pull_request` w tym samym repozytorium. Wszystkie osiem zadań z jednej próby
+musi zakończyć się sukcesem, w tym obie wersje API dla obu macierzy.
+Brak dowodu, błąd API, zmiany przy scaleniu lub inna lista zadań oznaczają
+pełny przebieg. Przy zmianie nazw zadań aktualizujemy też `FULL_JOBS`.
+
+W trybie `reuse` ponownie sprawdzamy politykę, odnośniki i diff. Podsumowanie
+prowadzi do pełnych wyników PR. Nie tworzymy APK ani nie oznaczamy testów
+jako wykonanych dla SHA scalenia. W trybie `full` tabela pokazuje stan
+poszczególnych grup zadań. Szczegóły pozostają w logach i artefaktach.
 
 ## Lekka ścieżka
 
@@ -52,7 +74,7 @@ obejmuje bibliotekę. Aplikacja iOS i testy sprzętowe są osobnymi etapami.
 
 CI result wymaga sukcesu kontroli zakresu i lekkich kontroli. W full także
 verify, ios oraz obu macierzy quiet i upgrade. Failure, cancelled, brak wyniku lub
-nieoczekiwane skipped blokują sukces. W docs zadania Androida i iOS są
+nieoczekiwane skipped blokują sukces. W docs i reuse zadania Androida i iOS są
 pominięte zgodnie z zakresem i oznaczone NOT RUN. Nie opisujemy lekkiego
 przebiegu jako dawnego „5/5 pełnej regresji”.
 
@@ -66,14 +88,14 @@ do oceny przed scaleniem; dotychczasowe nazwy zadań Androida pozostają.
 - Najpierw zbieramy wersję, changelog i szkic opisu. Potem pełna regresja
   dokładnego HEAD, scalenie oraz kontrola właściwego zakresu nowego main.
 - Przed tagiem wymagane jest **pełne zielone CI dokładnego SHA main**.
-  Jeśli ostatni automatyczny przebieg był docs, uruchom ręcznie:
+  Jeśli automatyczny przebieg miał tryb docs lub reuse, uruchom ręcznie:
 
   ```bash
   gh workflow run android.yml --ref main
   ```
 
   Sprawdź headSha, scope=full i wszystkie wymagane zadania PASS. Sam zielony
-  CI result w docs nie wystarcza. Zgoda na tag, podpis i publikację pozostaje osobna.
+  CI result w docs lub reuse nie wystarcza. Zgoda na tag, podpis i publikację pozostaje osobna.
 - SOURCE_REVISION w APK pozostaje SHA źródła. Nie osłabiamy identyfikacji buildu
   w celu poprawienia cache; lekki zakres w ogóle nie buduje aplikacji.
 - Lokalnie wykonujemy potrzebne testy zmiany i reprodukcję błędu. Pełny zestaw

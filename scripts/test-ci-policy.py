@@ -49,6 +49,54 @@ class GitPolicyTest(unittest.TestCase):
             payload = {"before": base, "after": head}
         return POLICY["classify"](self.repo, event, payload)
 
+    def merged_pr(self, change_tree=False):
+        self.git("checkout", "-qb", "feature")
+        source = self.commit({"app/Main.kt": "class Updated\n"})
+        self.git("checkout", "-q", "main")
+        self.git("merge", "--no-ff", "--no-commit", "feature")
+        head = self.commit({"extra.txt": "merge edit"} if change_tree else None)
+        report = self.scope(head, event="push")
+        run = dict(id=42, run_attempt=1, head_sha=source, event="pull_request",
+                   path=".github/workflows/android.yml", head_repository={"id": 8},
+                   repository={"id": 8}, status="completed", conclusion="success")
+        jobs = [dict(name=name, run_id=42, run_attempt=1, head_sha=source,
+                     status="completed", conclusion="success") for name in POLICY["FULL_JOBS"]]
+        return report, run, jobs
+
+    def test_identical_merge_requires_latest_complete_full_pr(self):
+        report, run, jobs = self.merged_pr()
+
+        def verify(candidate, results):
+            def api(path):
+                if path.startswith("workflows/android.yml/runs?"):
+                    self.assertIn("head_sha=" + run["head_sha"], path)
+                    return {"workflow_runs": [candidate, run]}
+                self.assertTrue(path.startswith("runs/42/jobs?"))
+                return {"jobs": results, "total_count": len(results)}
+            return POLICY["verified_merge"](self.repo, report, api)
+
+        self.assertEqual(42, verify(run, jobs))
+        for change in (dict(head_sha=self.base), dict(status="in_progress"), dict(conclusion="failure"),
+                       dict(event="push"), dict(path="other.yml"), dict(head_repository={"id": 9}),
+                       dict(run_attempt=2)):
+            self.assertIsNone(verify(run | change, jobs))
+        for change in (dict(head_sha=self.base), dict(run_id=43), dict(conclusion="skipped"),
+                       dict(conclusion="cancelled"), dict(conclusion="failure"), dict(name="unexpected")):
+            self.assertIsNone(verify(run, [jobs[0] | change] + jobs[1:]))
+        self.assertIsNone(verify(run, jobs[:-1]))
+        self.assertIsNone(verify(run, jobs + jobs[:1]))
+        self.assertIsNone(POLICY["verified_merge"](self.repo, report, lambda _: {}))
+
+        def offline(_):
+            raise TimeoutError()
+        self.assertIsNone(POLICY["verified_merge"](self.repo, report, offline))
+
+    def test_different_merge_tree_or_direct_push_never_queries_actions(self):
+        report, run, _ = self.merged_pr(change_tree=True)
+        for candidate in (report, self.scope(run["head_sha"], event="push"),
+                          report | {"diff_available": False}):
+            self.assertIsNone(POLICY["verified_merge"](self.repo, candidate, self.fail))
+
     def test_allowlisted_documents_only(self):
         for name in ("README.md", "CHANGELOG.md", "PRIVACY.md", "docs/plans/next.md"):
             with self.subTest(name=name):
@@ -233,6 +281,19 @@ class GateTest(unittest.TestCase):
                     self.assertEqual(expected, report["status"] == "PASS")
                     if mode == "docs":
                         self.assertEqual("NOT RUN — docs-only", report["android"])
+
+    def test_reuse_requires_push_run_id_and_skipped_heavy_jobs(self):
+        needs = self.needs("reuse", ("success",) + ("skipped",) * 4)
+        evaluate = POLICY["evaluate"]
+        self.assertEqual("FAIL", evaluate(needs, event_name="push")["status"])
+        needs["scope"]["outputs"]["source_run"] = "42"
+        report = evaluate(needs, event_name="push")
+        self.assertEqual("PASS", report["status"])
+        self.assertIn("NOT RUN", report["android"])
+        for event in ("pull_request", "workflow_dispatch"):
+            self.assertEqual("FAIL", evaluate(needs, event_name=event)["status"])
+        needs["ios"]["result"] = "failure"
+        self.assertEqual("FAIL", evaluate(needs, event_name="push")["status"])
 
     def test_unknown_scope_missing_or_extra_job_refused(self):
         needs = self.needs("unknown", ("success",) * 5)
