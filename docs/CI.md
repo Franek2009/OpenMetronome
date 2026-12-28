@@ -104,7 +104,13 @@ Na jednorazowej maszynie CI opcja `--isolated-runner` zamyka każdy wybrany
 symulator po próbie, również po błędzie. Lokalnie pomijamy tę opcję.
 Uruchomienie systemu i wykonanie XCTest mają po 360 sekund. Przekroczenie
 któregokolwiek limitu blokuje CI, nawet gdy zapisano zrzuty lub wstępne wyniki.
-Test sprawdza zmianę tempa, Start, pełny ekran, blokadę, Stop, otwarcie
+Każda próba XCTest używa osobnego identyfikatora UUID i tymczasowych plików
+ustawień, presetów i Dziennika. Ponowne otwarcie z tym samym identyfikatorem korzysta
+z tych samych plików. Wariant urządzenia ignoruje ten argument symulatora.
+Jeśli podczas startu test wykryje baner Apple Intelligence, zapisuje zrzut
+i czeka do 15 sekund na jego zniknięcie. Po jednym dotknięciu „+1” tempo
+musi zmienić się ze 120 na 121 BPM. Przy błędzie XCTest skrypt próbuje wypisać
+treść asercji z raportu. Test sprawdza też Start, pełny ekran, blokadę, Stop, otwarcie
 edytora presetów i zachowanie tempa po powrocie do metronomu. Oba
 urządzenia muszą zwrócić wyniki bez błędów i pominięć. Artefakty
 `ios-ui-results-iPhone` i `ios-ui-results-iPad` zawierają pakiety `.xcresult` ze zrzutami ekranów. Po udanym

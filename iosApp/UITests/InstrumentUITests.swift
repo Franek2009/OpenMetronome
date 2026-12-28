@@ -8,6 +8,7 @@ final class InstrumentUITests: XCTestCase {
         #else
         continueAfterFailure = false
         let app = XCUIApplication()
+        app.launchArguments.append("--ui-test-id=" + UUID().uuidString)
         app.launch()
         let elements = app.descendants(matching: .any)
         func find(_ tag: String) -> XCUIElement {
@@ -23,7 +24,19 @@ final class InstrumentUITests: XCTestCase {
         }
 
         _ = find("tempo-120")
-        find("tempo-step-+1").tap()
+        let increase = find("tempo-step-+1")
+        // A newly booted simulator may present this SpringBoard banner during launch.
+        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        let banner = springboard.descendants(matching: .any)
+            .matching(NSPredicate(format: "label CONTAINS[c] %@", "Apple Intelligence")).firstMatch
+        if banner.exists {
+            capture("LaunchBanner")
+            let gone = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: banner)
+            wait(for: [gone], timeout: 15)
+        }
+        XCTAssertEqual(app.state, .runningForeground)
+        XCTAssertTrue(increase.isHittable, "Tempo +1 is not hittable")
+        increase.tap()
         _ = find("tempo-121")
         capture("Metronome")
         find("start").tap()

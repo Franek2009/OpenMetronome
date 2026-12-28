@@ -41,6 +41,11 @@ def checked(summary):
             and summary["passedTests"] == summary["totalTestCount"])
 
 
+def test_summary(path):
+    return json.loads(subprocess.check_output([
+        "xcrun", "xcresulttool", "get", "test-results", "summary", "--path", str(path)], timeout=30))
+
+
 def run_on_simulator(project, base, udid, path, *, isolated=False):
     # A cold boot must not consume the time allowed for XCTest and result export.
     started = time.monotonic()
@@ -53,6 +58,15 @@ def run_on_simulator(project, base, udid, path, *, isolated=False):
             subprocess.run(base + ["-destination", f"platform=iOS Simulator,id={udid}",
                                    "-resultBundlePath", str(path), "test-without-building"],
                            cwd=project, check=True, timeout=360)
+        except subprocess.CalledProcessError:
+            # Quiet xcodebuild often reports only exit 65. Preserve the actual failure.
+            try:
+                for issue in test_summary(path).get("testFailures", [])[:5]:
+                    message = " ".join(issue.get("failureText", "").split())
+                    print(f"XCTest: {message[:500]}", file=sys.stderr)
+            except (OSError, subprocess.SubprocessError, ValueError, TypeError, AttributeError) as error:
+                print(f"Could not read XCTest failure details: {error}", file=sys.stderr)
+            raise
         finally:
             print(f"XCTest command took {time.monotonic() - ready:.1f}s.", flush=True)
     finally:
@@ -88,8 +102,7 @@ def run():
         print(f"Testing {family} ({udid})", flush=True)
         try:
             run_on_simulator(project, base, udid, path, isolated=args.isolated_runner)
-            summary = json.loads(subprocess.check_output([
-                "xcrun", "xcresulttool", "get", "test-results", "summary", "--path", str(path)]))
+            summary = test_summary(path)
             if not checked(summary):
                 raise ValueError(f"Missing, failed or skipped tests in {path}")
             print(f"{family}: {summary['passedTests']} passed", flush=True)

@@ -5,12 +5,10 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -26,14 +24,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import org.openmetronome.data.*
 import org.openmetronome.domain.model.*
 import org.openmetronome.widget.WidgetShortcut
-
-internal fun MusicActivityKind.label() = when (this) {
-    MusicActivityKind.LESSON -> "Lekcja"
-    MusicActivityKind.INDIVIDUAL_PRACTICE -> "Ćwiczenie indywidualne"
-    MusicActivityKind.ENSEMBLE_REHEARSAL -> "Próba zespołowa"
-    MusicActivityKind.CONCERT -> "Koncert"
-    MusicActivityKind.OTHER -> "Inne"
-}
 
 private val historyDateFormat = DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm")
 internal fun historyDate(timestamp: Long, zone: ZoneId): String =
@@ -63,31 +53,9 @@ internal fun MusicActivityHistory(data: AppData) {
     }
     LazyColumn(Modifier.fillMaxWidth().heightIn(max = 420.dp)) {
       items(activities, key = { it.id }) { activity ->
-        Card(Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(12.dp)) {
-                Text(activity.details.kind.label(), style = MaterialTheme.typography.titleMedium)
-                Text(historyDate(activity.details.startAt, ZoneId.of(activity.details.zoneId)))
-                Text(dailyPracticeDuration(activity.details.timerDurationMs))
-                if (activity.details.source == MusicActivitySource.FIT && activity.details.intervals.isEmpty()) {
-                    Text("Podsumowanie FIT • poza łącznym czasem ćwiczeń")
-                }
-                activity.details.instrument?.let { Text(it) }
-                activity.details.note?.let { Text(it) }
-                Row {
-                    if (activity.details.source == MusicActivitySource.FIT) {
-                        TextButton({ editingId = activity.id }) { Text("Edytuj") }
-                        if (activity.details.intervals.isEmpty()) {
-                            TextButton({
-                                intervalEditor.open(activity)
-                                completingId = activity.id
-                            }) { Text("Uzupełnij przedziały") }
-                        }
-                    }
-                    if (activity.details.source == MusicActivitySource.MANUAL && activity.details.intervals.size == 1 && activity.details.timerDurationMs % 1000L == 0L && activity.details.startAt % 1000L == 0L) TextButton({ editingId = activity.id }) { Text("Edytuj") }
-                    TextButton({ deletingId = activity.id }) { Text("Usuń") }
-                }
-            }
-        }
+        JournalActivityCard(activity, historyDate(activity.details.startAt, ZoneId.of(activity.details.zoneId)),
+            edit = { editingId = activity.id }, delete = { deletingId = activity.id },
+            complete = { intervalEditor.open(activity); completingId = activity.id })
       }
     }
     if (adding || editing?.details?.source == MusicActivitySource.MANUAL) ActivityDialog(editing, data) { adding = false; editingId = null }
@@ -104,8 +72,6 @@ internal fun MusicActivityHistory(data: AppData) {
         confirmButton = { TextButton({ data.deleteMusicActivity(id); deletingId = null }) { Text("Usuń") } },
         dismissButton = { TextButton({ deletingId = null }) { Text("Anuluj") } }) }
 }
-
-internal enum class ActivitySaveState { IDLE, SAVING, SAVED, FAILED }
 
 internal class MusicActivitySaveViewModel : ViewModel() {
     val state = MutableStateFlow(ActivitySaveState.IDLE)
@@ -134,81 +100,25 @@ internal fun ActivityDialog(activity: MusicActivity?, data: AppData, template: W
         data.activityEditorVisible.value = true
         onDispose { data.activityEditorVisible.value = false }
     }
-    val initial = activity?.details
-    val zone = initial?.zoneId?.let(ZoneId::of) ?: ZoneId.systemDefault()
-    val initialMinutes = template?.durationMinutes ?: 30
-    val start = initial?.startAt?.let { Instant.ofEpochMilli(it).atZone(zone).toLocalDateTime() }
-        ?: Instant.now().minusSeconds(initialMinutes * 60L).atZone(zone).toLocalDateTime().withSecond(0).withNano(0)
-    var kind by rememberSaveable(activity?.id) { mutableStateOf((initial?.kind ?: template?.category ?: MusicActivityKind.INDIVIDUAL_PRACTICE).name) }
-    var date by rememberSaveable(activity?.id) { mutableStateOf(start.toLocalDate().toString()) }
-    var time by rememberSaveable(activity?.id) { mutableStateOf(start.toLocalTime().withNano(0).toString()) }
-    var autoStart by rememberSaveable(activity?.id) { mutableStateOf(initial == null) }
-    var hours by rememberSaveable(activity?.id) { mutableStateOf(((initial?.timerDurationMs ?: initialMinutes * 60_000L) / 3_600_000).toString()) }
-    var minutes by rememberSaveable(activity?.id) { mutableStateOf((((initial?.timerDurationMs ?: initialMinutes * 60_000L) / 60_000) % 60).toString()) }
-    fun updateStart() {
-        if (!autoStart) return
-        val h = hours.toIntOrNull()?.takeIf { it in 0..168 } ?: return
-        val m = minutes.toIntOrNull()?.takeIf { it in 0..59 } ?: return
-        val from = Instant.now().minusSeconds(3600L * h + 60L * m).atZone(zone).withSecond(0).withNano(0)
-        date = from.toLocalDate().toString()
-        time = from.toLocalTime().toString()
-    }
-    val remainder = (initial?.timerDurationMs ?: 0L) % 60_000L
-    var instrument by rememberSaveable(activity?.id) { mutableStateOf(initial?.instrument ?: template?.instrument.orEmpty()) }
-    var note by rememberSaveable(activity?.id) { mutableStateOf(initial?.note.orEmpty()) }
-    val details = runCatching {
-        val local = LocalDateTime.of(LocalDate.parse(date), LocalTime.parse(time))
-        val offsets = zone.rules.getValidOffsets(local)
-        require(offsets.size == 1)
-        val from = local.toInstant(offsets.single()).toEpochMilli()
-        val hourValue = hours.toLong().also { require(it in 0..168) }
-        val minuteValue = minutes.toLong().also { require(it in 0..59) }
-        val duration = (hourValue * 60 + minuteValue) * 60_000 + remainder
-        require(duration in 1..604_800_000)
-        MusicActivityDetails.manual(MusicActivityKind.valueOf(kind), from, Math.addExact(from, duration), zone.id, instrument, note)
-    }.getOrNull()
-    val endsInFuture = details?.endAt?.let { it > System.currentTimeMillis() } == true
     val context = LocalContext.current
     val editor: MusicActivitySaveViewModel = viewModel()
     val saveState by editor.state.collectAsStateWithLifecycle()
-    val saving = saveState == ActivitySaveState.SAVING
-    LaunchedEffect(saveState) {
-        if (saveState == ActivitySaveState.SAVED) { editor.reset(); close() }
-    }
-    fun dismiss() { if (!saving) { editor.reset(); close() } }
-    AlertDialog(onDismissRequest = ::dismiss, title = { Text(if (activity == null) "Dodaj aktywność" else "Edytuj aktywność") }, text = {
-        Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                MusicActivityKind.entries.forEach { item -> FilterChip(kind == item.name, { kind = item.name }, label = { Text(item.label()) }) }
-            }
-            OutlinedTextField(date, { autoStart = false; date = it }, label = { Text("Data RRRR-MM-DD") }, singleLine = true)
-            OutlinedTextField(time, { autoStart = false; time = it }, label = { Text("Godzina GG:MM") }, singleLine = true)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(hours, { hours = it; updateStart() }, Modifier.weight(1f), label = { Text("Godziny") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true)
-                OutlinedTextField(minutes, { minutes = it; updateStart() }, Modifier.weight(1f), label = { Text("Minuty") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true)
-            }
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                listOf(15, 30, 45, 60).forEach { amount -> TextButton({ hours = (amount / 60).toString(); minutes = (amount % 60).toString(); updateStart() }) { Text("$amount min") } }
-            }
+    ManualActivityDialog(
+        activity = activity, initialMinutes = template?.durationMinutes ?: 30,
+        initialKind = template?.category ?: MusicActivityKind.INDIVIDUAL_PRACTICE,
+        initialInstrument = template?.instrument.orEmpty(), saveState = saveState,
+        save = { editor.save(data, it, activity?.id) }, close = { editor.reset(); close() },
+        pickers = { current, start, setDate, setTime ->
+            val fallback = LocalDateTime.of(LocalDate.parse(start.date), LocalTime.parse(start.time))
             Row {
-                TextButton({ android.app.DatePickerDialog(context, { _, y, m, d -> autoStart = false; date = LocalDate.of(y, m + 1, d).toString() },
-                    runCatching { LocalDate.parse(date).year }.getOrDefault(start.year), runCatching { LocalDate.parse(date).monthValue - 1 }.getOrDefault(start.monthValue - 1),
-                    runCatching { LocalDate.parse(date).dayOfMonth }.getOrDefault(start.dayOfMonth)).show() }) { Text("Wybierz datę") }
-                TextButton({ val selected = runCatching { LocalTime.parse(time) }.getOrDefault(start.toLocalTime())
-                    android.app.TimePickerDialog(context, { _, h, m -> autoStart = false; time = LocalTime.of(h, m).toString() }, selected.hour, selected.minute, true).show() }) { Text("Wybierz godzinę") }
+                TextButton({ android.app.DatePickerDialog(context, { _, y, m, d -> setDate(LocalDate.of(y, m + 1, d).toString()) },
+                    runCatching { LocalDate.parse(current.date).year }.getOrDefault(fallback.year), runCatching { LocalDate.parse(current.date).monthValue - 1 }.getOrDefault(fallback.monthValue - 1),
+                    runCatching { LocalDate.parse(current.date).dayOfMonth }.getOrDefault(fallback.dayOfMonth)).show() }) { Text("Wybierz datę") }
+                TextButton({ val selected = runCatching { LocalTime.parse(current.time) }.getOrDefault(fallback.toLocalTime())
+                    android.app.TimePickerDialog(context, { _, h, m -> setTime(LocalTime.of(h, m).toString()) }, selected.hour, selected.minute, true).show() }) { Text("Wybierz godzinę") }
             }
-            OutlinedTextField(instrument, { instrument = it }, label = { Text("Instrument (opcjonalnie)") })
-            OutlinedTextField(note, { note = it }, label = { Text("Notatka (opcjonalnie)") })
-            if (details == null) Text("Sprawdź datę, godzinę i czas. Godzina musi istnieć jednoznacznie w strefie $zone.", color = MaterialTheme.colorScheme.error)
-            if (saveState == ActivitySaveState.FAILED) Text("Nie udało się zapisać aktywności. Spróbuj ponownie.", color = MaterialTheme.colorScheme.error)
-        }
-    }, confirmButton = {
-        Column {
-        if (endsInFuture) Text("Aktywność nie może kończyć się w przyszłości.", color = MaterialTheme.colorScheme.error)
-        else details?.let { Text("$time – ${Instant.ofEpochMilli(it.endAt).atZone(zone).toLocalTime().withNano(0)}") }
-        TextButton({ details?.takeIf { it.endAt <= System.currentTimeMillis() }?.let { editor.save(data, it, activity?.id) } },
-        enabled = details != null && !endsInFuture && !saving && saveState != ActivitySaveState.SAVED) { Text(if (saving) "Zapisywanie…" else "Zapisz") } } },
-        dismissButton = { TextButton(::dismiss, enabled = !saving) { Text("Anuluj") } })
+        },
+    )
 }
 
 @Composable
