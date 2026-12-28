@@ -1,5 +1,6 @@
 package org.openmetronome.audio
 
+import kotlin.time.Clock
 import org.openmetronome.domain.audio.PcmRenderer
 import org.openmetronome.domain.model.MetronomeConfig
 
@@ -13,16 +14,29 @@ internal interface BufferedOutput {
     fun close()
 }
 
+/** Immutable delta for the serial history writer. Positions use the player's source sample rate. */
+internal data class PlaybackCheckpoint(
+    val startedAt: Long, val durationMs: Long, val finished: Boolean, val interrupted: Boolean,
+    val changes: List<ConfigurationChange>, val complete: Boolean,
+    val countInFrames: Long, val sampleRate: Int,
+)
+
 /** Dispatch always enqueues, even from a node completion or an interruption notification. */
 internal class BufferedPlayback(
     private val dispatch: (() -> Unit) -> Unit,
     private val createOutput: () -> BufferedOutput,
     private val publish: (AudioEngineState) -> Unit,
+    private val checkpoint: (PlaybackCheckpoint) -> Unit,
+    private val now: () -> Long = { Clock.System.now().toEpochMilliseconds() },
 ) {
     private class Session(val output: BufferedOutput, var requested: MetronomeConfig) {
         lateinit var samples: ShortArray
         lateinit var renderer: PcmRenderer
         val upcoming = ArrayDeque<PlaybackPulse>()
+        val timeline = ConfigurationTimeline()
+        var rate = 0
+        var startedAt: Long? = null
+        var lastSavedMs = 0L
         var playing = false
         var position = 0L
         var shown: PlaybackPulse? = null
@@ -43,9 +57,10 @@ internal class BufferedPlayback(
         try {
             val rate = session.output.open { dispatch { end(session, AudioFailure.DEVICE_LOST) } }
             require(rate in 8_000..192_000)
+            session.rate = rate
             val blockFrames = rate / 50
             session.samples = ShortArray(blockFrames)
-            session.renderer = PcmRenderer(rate, config) { beat, silent ->
+            session.renderer = PcmRenderer(rate, config, onConfiguration = session.timeline::record) { beat, silent ->
                 session.upcoming.addLast(PlaybackPulse(beat.frame, beat.barIndex, beat.beatInBar, silent,
                     session.renderer.activeConfig, session.renderer.appliedConfig))
             }
@@ -83,11 +98,9 @@ internal class BufferedPlayback(
     private fun refill(session: Session, slot: Int) {
         if (current !== session || !session.playing) return
         try {
-            val written = session.renderer.renderedFrames
-            // A consumed block may still be ahead of the player's timeline.
-            val head = session.output.playerFrame() ?: session.position
-            session.position = head.coerceIn(session.position, written)
-            check(written - session.position <= session.samples.size.toLong() * SLOTS * 4) {
+            updatePosition(session)
+            record(session, finished = false, interrupted = false)
+            check(session.renderer.renderedFrames - session.position <= session.samples.size.toLong() * SLOTS * 4) {
                 "Player timeline stopped advancing"
             }
             queue(session, slot)
@@ -106,16 +119,41 @@ internal class BufferedPlayback(
         }
     }
 
+    private fun updatePosition(session: Session) {
+        // A consumed block may still be ahead of the player's timeline.
+        val head = session.output.playerFrame() ?: return
+        session.position = head.coerceIn(session.position, session.renderer.renderedFrames)
+    }
+
+    private fun record(session: Session, finished: Boolean, interrupted: Boolean) {
+        val prefix = session.renderer.countInFrames
+        val duration = (session.position - prefix).coerceAtLeast(0) * 1000 / session.rate
+        if (duration == 0L) return
+        if (session.startedAt == null) session.startedAt = now() - duration
+        else if (!finished && duration - session.lastSavedMs < 5_000) return
+        session.lastSavedMs = duration
+        checkpoint(PlaybackCheckpoint(checkNotNull(session.startedAt), duration, finished, interrupted,
+            session.timeline.drainThrough(session.position), session.timeline.dropped == 0L, prefix, session.rate))
+    }
+
     private fun end(session: Session, failure: AudioFailure?) {
         if (current !== session) return
         // Stopping a player can itself deliver callbacks for cancelled buffers.
         current = null
+        // An interrupted device may have already lost its clock. Keep the last confirmed frame.
+        var problem = failure
+        if (session.playing) try {
+            updatePosition(session)
+        } catch (_: Exception) {
+            problem = failure ?: AudioFailure.DEVICE_LOST
+        }
         val reason = try {
             session.output.close()
-            failure
+            problem
         } catch (_: Exception) {
-            failure ?: AudioFailure.DEVICE_LOST
+            problem ?: AudioFailure.DEVICE_LOST
         }
+        if (session.playing) record(session, finished = true, interrupted = reason != null)
         publish(if (reason == null) AudioEngineState() else AudioEngineState(PlaybackStatus.ERROR, failure = reason))
     }
 

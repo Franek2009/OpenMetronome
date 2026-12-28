@@ -1,0 +1,124 @@
+@file:OptIn(kotlinx.cinterop.ExperimentalForeignApi::class)
+
+package org.openmetronome.data
+
+import org.openmetronome.audio.PlaybackCheckpoint
+import platform.Foundation.*
+import platform.darwin.*
+
+/** Loads and incremental updates arrive on main in the same order as the file operations. */
+class AppleSessionHistory(
+    storage: AppleStorage,
+    private val loaded: (List<PlaybackSummary>?, Boolean, Boolean) -> Unit,
+    private val groupingLoaded: (JournalGrouping?) -> Unit,
+) {
+    private val queue = dispatch_queue_create("org.openmetronome.history", null)
+    private val files = AppleSessionFiles(storage)
+    private val history = PlaybackHistory(files::write)
+    private val grouping = AppleGroupingFile(storage)
+    private var sessions: List<PlaybackSummary>? = null
+
+    fun load() = dispatch_async(queue) {
+        sessions = try {
+            // An unfinished checkpoint with no live writer survived a previous process.
+            files.read().map {
+                if (!it.finished && it.id != history.activeId) it.copy(finished = true, interrupted = true) else it
+            }
+        } catch (_: Exception) { null }
+        publish(read = true)
+        val rules = try { grouping.read() } catch (_: Exception) { null }
+        dispatch_async(dispatch_get_main_queue()) { groupingLoaded(rules) }
+    }
+
+    fun saveGrouping(expected: JournalGrouping, next: JournalGrouping, rows: List<PlaybackSummary>,
+        done: (Boolean) -> Unit) = dispatch_async(queue) {
+        val ok = try {
+            check(!history.failed && rows == sessions)
+            grouping.replace(expected, next)
+            true
+        } catch (_: Exception) { false }
+        dispatch_async(dispatch_get_main_queue()) {
+            if (ok) groupingLoaded(next)
+            done(ok)
+        }
+    }
+
+    internal fun record(point: PlaybackCheckpoint) = dispatch_async(queue) { notifySaved(history.accept(point)) }
+    fun retry() = dispatch_async(queue) { notifySaved(history.retry()) }
+
+    private fun notifySaved(rows: List<PlaybackSummary>) {
+        val current = sessions ?: return publish()
+        val ids = rows.mapTo(mutableSetOf()) { it.id }
+        sessions = (rows + current.filterNot { it.id in ids }).sortedByDescending { it.startedAt }
+        publish()
+    }
+
+    private fun publish(read: Boolean = false) {
+        val snapshot = sessions
+        val failed = history.failed
+        dispatch_async(dispatch_get_main_queue()) { loaded(snapshot, failed, read) }
+    }
+}
+
+/** Each checkpoint atomically replaces just its own session, even after a failed write. */
+internal class AppleSessionFiles(private val storage: AppleStorage) {
+    private fun directory(): String {
+        val path = storage.path("sessions")
+        check(NSFileManager.defaultManager.createDirectoryAtPath(path, withIntermediateDirectories = true,
+            attributes = null, error = null))
+        return path
+    }
+
+    fun write(row: RecordedPlayback) {
+        val session = row.summary
+        row.timeline.validateOffsets(session.durationMs)
+        val document = mapOf("version" to "1", "id" to session.id, "startedAt" to session.startedAt.toString(),
+            "durationMs" to session.durationMs.toString(), "zoneId" to session.zoneId,
+            "finished" to session.finished.toString(), "interrupted" to session.interrupted.toString(),
+            "complete" to row.timeline.complete.toString(), "changes" to row.timeline.changes.map {
+                mapOf("offsetMs" to it.offsetMs.toString(), "config" to it.config)
+            })
+        val data = checkNotNull(NSJSONSerialization.dataWithJSONObject(document, options = 0u, error = null))
+        check(data.writeToFile(directory() + "/" + session.id + ".json", atomically = true))
+    }
+
+    private fun document(path: String, name: String): Map<*, *> {
+        val data = checkNotNull(readAppleFile("$path/$name"))
+        val doc = NSJSONSerialization.JSONObjectWithData(data, options = 0u, error = null) as Map<*, *>
+        require(doc["version"] == "1" && doc["id"] as String + ".json" == name)
+        return doc
+    }
+
+    fun read(): List<PlaybackSummary> {
+        val path = directory()
+        val names = checkNotNull(NSFileManager.defaultManager.contentsOfDirectoryAtPath(path, error = null))
+        return names.filterIsInstance<String>().filter { it.endsWith(".json") }.map { name ->
+            val doc = document(path, name)
+            fun field(key: String) = doc[key] as String
+            PlaybackSummary(field("id"), field("startedAt").toLong(), field("durationMs").toLong(),
+                field("zoneId"), field("finished").toBooleanStrict(), field("interrupted").toBooleanStrict())
+        }.sortedByDescending { it.startedAt }
+    }
+
+    fun analyze(rows: List<PlaybackSummary>): PracticeAnalysis {
+        val path = directory()
+        val accumulator = PracticeAnalysisAccumulator()
+        val threshold = StatisticsPreferences().minimumSessionSeconds * 1000L
+        var total = 0L
+        for (row in rows) {
+            if (row.durationMs < threshold) continue
+            total = addExact(total, row.durationMs)
+            val doc = document(path, row.id + ".json")
+            if (doc["durationMs"] != row.durationMs.toString() || doc["complete"] != "true") continue
+            // Invalid or incomplete timelines count as unknown time, just as on Android.
+            try {
+                val changes = (doc["changes"] as List<*>).map { raw ->
+                    val change = raw as Map<*, *>
+                    SessionConfiguration((change["offsetMs"] as String).toLong(), change["config"] as String)
+                }
+                accumulator.add(row.durationMs, SessionTimeline(true, changes))
+            } catch (_: Exception) { continue }
+        }
+        return accumulator.result(total, rows.isNotEmpty())
+    }
+}

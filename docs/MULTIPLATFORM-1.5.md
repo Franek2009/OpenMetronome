@@ -47,10 +47,23 @@ z przeniesionego kodu. Nie utrzymujemy dwóch produkcyjnych silników.
    Test w `iosTest` otwiera ponownie izolowany plik po zmianach. Do sprawdzenia
    pozostaje restart całej aplikacji. Własne sample wymagają biblioteki iOS.
    Dziennik na iOS obsługuje ręczne wpisy, szybki wybór 15/30/45/60 minut,
-   historię, edycję i usuwanie. Podsumowanie liczy wspólny czas nakładających
-   się wpisów tylko raz. Przy zmianie czasu formularz odrzuca godziny
-   nieistniejące i niejednoznaczne. Na iOS trzeba jeszcze podłączyć zapis
-   sesji metronomu i import FIT. Dalej przenosić statystyki, pozostałe ustawienia, motywy, import
+   historię, edycję i usuwanie. Przy zmianie czasu formularz odrzuca godziny
+   nieistniejące i niejednoznaczne. Wariant na urządzenia Apple zapisuje
+   sesję po rozpoczęciu ćwiczenia, co 5 s i przy zatrzymaniu lub przerwaniu.
+   Liczy pozycję odtwarzacza po wstępie. Każda sesja ma własny plik i stały
+   identyfikator. Po awarii procesu pozostaje ostatni udany zapis. Nieudane
+   zapisy czekają w pamięci na ponowienie podczas działania aplikacji.
+   Symulator w trybie podglądu nie dodaje sesji. Zakres „Metronom” stosuje
+   w podsumowaniu domyślny próg 20 s oraz strefę czasową nagrania.
+   „Cała aktywność” uwzględnia też krótsze sesje i liczy wspólny czas
+   nakładających się wpisów tylko raz.
+   W historii metronomu można wybrać próg grupowania, zakończyć sesję,
+   łączyć i rozdzielać odtworzenia oraz resetować korekty po podglądzie.
+   Korekty pozostają w oddzielnym pliku. Zmiana zapisanej historii po
+   podglądzie wymaga ponownego potwierdzenia. Oba zakresy pokazują aktywne
+   dni, serie i wykresy. Analiza metronomu odczytuje przebieg na żądanie.
+   Pozostaje sprawdzić restart oraz przerwania na urządzeniu, przenieść
+   import FIT, konfigurowalne progi statystyk, cele, kalendarz, motywy, import
    i kopie wraz z testami restartu. Sprawdzić mały
    ekran, zmianę rozmiaru okna iPada, obrót, duży tekst, TalkBack i VoiceOver.
 6. **Widgety.** Dodać natywne rozszerzenie WidgetKit. Sprawdzić sześć

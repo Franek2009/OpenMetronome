@@ -28,6 +28,7 @@ class AppleStorage(testId: String? = null) {
         return checkNotNull(directory.path) + "/" + name
     }
 
+    fun analyze(rows: List<PlaybackSummary>) = AppleSessionFiles(this).analyze(rows)
     fun presets() = PresetStore(ApplePresetFile(path("presets.json")))
     fun journal() = ManualJournal(AppleJournalFile(path("manual-activities.json")))
 

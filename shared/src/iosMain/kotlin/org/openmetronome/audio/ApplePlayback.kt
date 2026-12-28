@@ -1,6 +1,7 @@
 package org.openmetronome.audio
 
 import kotlinx.cinterop.ExperimentalForeignApi
+import org.openmetronome.data.AppleSessionHistory
 import org.openmetronome.domain.model.MetronomeConfig
 import platform.AVFAudio.*
 import platform.Foundation.NSNotificationCenter
@@ -9,12 +10,13 @@ import platform.darwin.*
 
 /** Only created for the native playback path. No AVAudioSession is opened before Start. */
 @OptIn(ExperimentalForeignApi::class)
-class ApplePlayback(onState: (AudioEngineState) -> Unit) {
+class ApplePlayback(history: AppleSessionHistory, onState: (AudioEngineState) -> Unit) {
     private val worker = dispatch_queue_create("org.openmetronome.playback", null)
     private val playback = BufferedPlayback(
         dispatch = { work -> dispatch_async(worker, work) },
         createOutput = { AppleOutput() },
         publish = { state -> dispatch_async(dispatch_get_main_queue()) { onState(state) } },
+        checkpoint = history::record,
     )
 
     fun start(config: MetronomeConfig) = playback.start(config)

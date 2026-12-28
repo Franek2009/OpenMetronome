@@ -162,15 +162,7 @@ private fun MusicSettingsDialog(value: MusicStatisticsPreferences, close: () -> 
 
 @Composable
 internal fun GroupingPreviewDialog(preview: PracticeGroupingPreview, close: () -> Unit, confirm: () -> Unit) {
-    AlertDialog(onDismissRequest = close, title = { Text("Potwierdź zmianę grupowania") }, text = {
-        Column(Modifier.verticalScroll(rememberScrollState())) {
-            Text("Przed")
-            preview.before.forEach { Text("${it.playbackIds.size} odtw. · ${dailyPracticeDuration(it.playbackMs)} · ${Instant.ofEpochMilli(it.startedAt)}") }
-            Text("Po")
-            preview.after.forEach { Text("${it.playbackIds.size} odtw. · ${dailyPracticeDuration(it.playbackMs)} · ${Instant.ofEpochMilli(it.startedAt)}") }
-            if (preview.resetCount > 0) Text("Resetowane korekty: ${preview.resetCount}")
-        }
-    }, confirmButton = { TextButton(confirm) { Text("Zastosuj") } }, dismissButton = { TextButton(close) { Text("Anuluj") } })
+    GroupingPreviewDialog(preview.before, preview.after, preview.resetCount, close, confirm)
 }
 
 @Composable
