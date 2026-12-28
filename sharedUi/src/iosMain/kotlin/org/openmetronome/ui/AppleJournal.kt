@@ -16,6 +16,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import org.openmetronome.data.*
 import org.openmetronome.domain.model.*
+import org.openmetronome.widget.WidgetShortcut
 
 /** The coordinator outlives tab changes. A successful disk write precedes every list update. */
 internal class AppleJournal(
@@ -154,18 +155,20 @@ internal class AppleJournal(
         private set
     var editing by mutableStateOf<MusicActivity?>(null)
         private set
-    var initialMinutes by mutableIntStateOf(0)
+    var requestPractice by mutableStateOf<Boolean?>(null)
+    var requestNewActivity by mutableStateOf<WidgetShortcut?>(null)
+    var initialTemplate by mutableStateOf<WidgetShortcut?>(null)
         private set
 
-    fun edit(item: MusicActivity?, minutes: Int = 30) {
+    fun edit(item: MusicActivity?, template: WidgetShortcut = WidgetShortcut()) {
         if (busy) return
         editing = item
-        initialMinutes = minutes
+        initialTemplate = template
         saveState = ActivitySaveState.IDLE
     }
 
     fun closeEditor() {
-        initialMinutes = 0
+        initialTemplate = null
         editing = null
         saveState = ActivitySaveState.IDLE
     }
@@ -259,6 +262,33 @@ internal fun AppleJournalScreen(model: AppleJournal, active: Boolean, playing: B
         if (model.preferences == null) model.settings()
         if (model.rows == null) model.load()
         if (model.sessions == null) model.history.load()
+    }
+    DisposableEffect(model) {
+        onDispose {
+            model.requestNewActivity = null
+            model.requestPractice = null
+        }
+    }
+    LaunchedEffect(model.requestPractice) {
+        val practice = model.requestPractice ?: return@LaunchedEffect
+        model.requestPractice = null
+        if (!showSettings && !showBackup && deleting == null && model.initialTemplate == null &&
+            model.groupingEdit == null && fit.screen == FitImportScreen.Closed && fit.editing == null && fit.completing == null) {
+            practiceOnly = practice
+            page = "Podsumowanie"
+        }
+    }
+    LaunchedEffect(model.requestNewActivity, active, manualRows, model.busy, model.error) {
+        val template = model.requestNewActivity ?: return@LaunchedEffect
+        if (!active) return@LaunchedEffect
+        if (manualRows == null && model.error == null) return@LaunchedEffect
+        model.requestNewActivity = null
+        if (manualRows != null && !model.busy && model.initialTemplate == null && !showSettings && !showBackup &&
+            deleting == null && model.groupingEdit == null && fit.screen == FitImportScreen.Closed &&
+            fit.editing == null && fit.completing == null) {
+            practiceOnly = false
+            model.edit(null, template)
+        }
     }
     LaunchedEffect(rows, sessions, practiceOnly, active, retry, page, settings, calendar) {
         if (settings == null || sessions == null || !active || (page == "Historia" && !calendar) || (!practiceOnly && rows == null)) return@LaunchedEffect
@@ -395,7 +425,7 @@ internal fun AppleJournalScreen(model: AppleJournal, active: Boolean, playing: B
                 journalHistory(model, activities, sessions.orEmpty()) { if (!model.busy && !fit.busy) deleting = it }
             }
         } else {
-            if (page == "Podsumowanie" && rows != null) item { QuickActivities { model.edit(null, it) } }
+            if (page == "Podsumowanie" && rows != null) item { QuickActivities { model.edit(null, WidgetShortcut(durationMinutes = it)) } }
             if (page == "Podsumowanie" && settings != null) item {
                 TextButton({ showSettings = true }, enabled = !model.preferencesBusy) {
                     Text(if (practiceOnly) "Progi · sesja ${settings.practice.minimumSessionSeconds} s · dzień ${settings.practice.activeDayMinutes} min"
@@ -457,9 +487,11 @@ internal fun AppleJournalScreen(model: AppleJournal, active: Boolean, playing: B
         } else GroupingPreviewDialog(edit.plan.before, edit.plan.after, edit.plan.correctionsToReset.size,
             close = { model.groupingEdit = null }, confirm = { model.confirm(edit) })
     }
-    if (model.initialMinutes > 0) ManualActivityDialog(model.editing, model.initialMinutes,
-        saveState = model.saveState, save = model::save, close = model::closeEditor,
-        pickers = { current, start, setDate, setTime -> AppleActivityPickers(current, start, setDate, setTime) })
+    model.initialTemplate?.let { template ->
+        ManualActivityDialog(model.editing, template.durationMinutes, template.category, template.instrument,
+            saveState = model.saveState, save = model::save, close = model::closeEditor,
+            pickers = { current, start, setDate, setTime -> AppleActivityPickers(current, start, setDate, setTime) })
+    }
     deleting?.let { row ->
         AlertDialog(onDismissRequest = { deleting = null }, title = { Text("Usunąć aktywność?") },
             confirmButton = { TextButton({

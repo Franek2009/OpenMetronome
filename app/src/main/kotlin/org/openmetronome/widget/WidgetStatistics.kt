@@ -1,43 +1,20 @@
 package org.openmetronome.widget
 
 import java.time.LocalDate
+import org.openmetronome.data.MusicDayTotal
 import org.openmetronome.data.MusicStatisticsSummary
+import org.openmetronome.data.MusicWeekTotal
 import org.openmetronome.data.PracticeSummary
 
-/** A projection of the existing statistics, not an independent statistics calculator. */
-internal data class WidgetDay(val date: LocalDate, val durationMs: Long, val active: Boolean)
+internal fun WidgetStatisticsProjector.metronome(today: LocalDate, savedTodayMs: Long, summary: PracticeSummary) =
+    metronome(today.toEpochDay(), savedTodayMs, summary.summary.currentStreak, summary.weekMs, summary.days.map {
+        val date = LocalDate.parse(it.date)
+        MusicDayTotal(date.toEpochDay(), it.durationMs, date in summary.activeDates)
+    })
 
-internal data class WidgetStatistics(
-    val todayMs: Long,
-    val streakDays: Int,
-    val weekMs: Long,
-    val activeDays: Int,
-    val weeklyGoal: Int?,
-    val week: List<WidgetDay>,
-    val hasData: Boolean = true,
-)
-
-internal object WidgetStatisticsProjector {
-    fun metronome(today: LocalDate, savedTodayMs: Long, summary: PracticeSummary): WidgetStatistics {
-        val monday = today.minusDays((today.dayOfWeek.value - 1).toLong())
-        val values = summary.days.associate { LocalDate.parse(it.date) to it.durationMs }
-        val days = (0L..6L).map { offset ->
-            val date = monday.plusDays(offset)
-            WidgetDay(date, if (date <= today) values[date] ?: 0L else 0L,
-                date <= today && date in summary.activeDates)
-        }
-        return WidgetStatistics(savedTodayMs, summary.summary.currentStreak, summary.weekMs,
-            days.count { it.active }, null, days, summary.days.isNotEmpty() || savedTodayMs > 0)
-    }
-
-    fun music(summary: MusicStatisticsSummary): WidgetStatistics {
-        val values = summary.days.associateBy { it.date }
-        val days = (0L..6L).map { offset ->
-            val date = summary.currentWeek.monday.plusDays(offset)
-            val day = values[date]
-            WidgetDay(date, day?.durationMs ?: 0L, day?.active == true)
-        }
-        return WidgetStatistics(summary.todayMs, summary.dayStreak.current, summary.weekMs,
-            summary.currentWeek.activeDays, summary.currentWeek.goalDays, days, summary.days.isNotEmpty())
-    }
+internal fun WidgetStatisticsProjector.music(summary: MusicStatisticsSummary): WidgetStatistics {
+    val week = summary.currentWeek
+    return music(summary.todayMs, summary.dayStreak.current, summary.weekMs,
+        MusicWeekTotal(week.monday.toEpochDay(), week.activeDays, week.goalDays),
+        summary.days.map { MusicDayTotal(it.date.toEpochDay(), it.durationMs, it.active) })
 }

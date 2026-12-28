@@ -11,6 +11,7 @@ import org.junit.Test
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import org.openmetronome.data.MusicDayTotal
 import org.openmetronome.TestApplication
 import org.openmetronome.data.MusicStatisticsPreferences
 import org.openmetronome.domain.model.MusicActivityDetails
@@ -122,7 +123,7 @@ class WidgetSystemHostTest {
                 view.setAppWidget(second, manager.getAppWidgetInfo(second))
                 val monday = java.time.LocalDate.of(2026, 11, 23)
                 val sample = WidgetStatistics(600_000, 3, 3_600_000, 4, 5,
-                    (0L..6L).map { WidgetDay(monday.plusDays(it), it * 60_000, it > 2) })
+                    (0L..6L).map { MusicDayTotal(monday.plusDays(it).toEpochDay(), it * 60_000, it > 2) })
                 view.updateAppWidget(WidgetHost.statisticsViews(context, second,
                     WidgetConfiguration(scope = WidgetStatisticsScope.MUSIC), Result.success(sample), true))
                 val density = context.resources.displayMetrics.density

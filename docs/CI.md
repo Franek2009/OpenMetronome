@@ -97,7 +97,15 @@ uruchomić iPada bez czekania na iPhone’a. Błąd jednej gałęzi nie anuluje 
 Podgląd używa roboczego identyfikatora `org.openmetronome.preview` i minimum
 iOS 16. To ustawienia kompilacji testowej. Skrypt buduje aplikację bez
 podpisu na symulator ARM64 i uruchamia ten sam test XCTest dla rodziny wybranej
-przez `--family`. Każde zadanie ma limit 20 minut wraz z kompilacją i eksportem
+przez `--family`. Po kompilacji skrypt sprawdza osadzenie `JournalWidgets.appex`,
+identyfikatory, wersje, plik wykonywalny, schemat adresów aplikacji i zgodność
+wartości `WidgetAppGroup` w obu plikach Info.plist. Cichy test używa izolowanego
+identyfikatora i pomija zapis w App Group. Dostęp grupy po podpisaniu, przyciski
+App Intents oraz pracę odtwarzacza należy sprawdzić oddzielnie.
+Od iOS 16.4 test otwiera link widgetu „Dodaj aktywność”, anuluje formularz
+i sprawdza pustą historię. Dodanie kafelka na ekranie początkowym i jego wygląd
+wymagają osobnego odbioru.
+Każde zadanie ma limit 20 minut wraz z kompilacją i eksportem
 wyników. Czas oczekiwania na dostępność maszyny zależy od GitHuba.
 Na każdym symulatorze skrypt najpierw czeka na gotowość systemu (`simctl bootstatus`).
 Na jednorazowej maszynie CI opcja `--isolated-runner` zamyka każdy wybrany

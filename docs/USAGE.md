@@ -171,6 +171,24 @@ Odbiór sprzętowy nowych barw pozostaje osobny. Aktualne wyniki:
 [historia M2–M5](M2-M5-VALIDATION.md).
 
 
+## Widgety w eksperymentalnej wersji na iPhone’a i iPada
+
+„Dodaj aktywność” otwiera pusty formularz dziennika. Od iOS 17 możesz też
+skonfigurować „Szablon aktywności” albo cztery „Skróty aktywności”. W edycji
+widgetu wybierz rodzaj, instrument i czas od 1 do 10080 minut. Sprawdź dane
+w formularzu i wybierz **Zapisz**. Anulowanie pozostawia dziennik bez zmian.
+
+Od iOS 17 „Mini Metronom” i „Sterowanie metronomem” otwierają aplikację,
+żeby wykonać polecenie. Przyciski **Start** i **Stop** są osobne. Zmiana
+tempa o 1 BPM wyłącza rampę. Zmiana procentu zachowuje tempo bazowe.
+Pełny ekran blokuje sterowanie z widgetu z wyjątkiem **Stop**.
+
+W „Statystykach ćwiczeń” wybierz metronom albo całą aktywność. Dotknięcie
+otwiera podsumowanie w wybranym zakresie. Odświeżanie zależy od systemu.
+Widgety pokazują ostatnie dane przekazane przez aplikację. Jeśli są nieaktualne,
+otwórz aplikację. Komunikat o braku dostępu do danych może oznaczać, że
+aplikacja i rozszerzenie nie dostały wspólnej grupy przy podpisywaniu.
+
 ## Objaśnienia przeniesione z ekranów aplikacji
 
 Na ekranach pozostają wartości, statusy, błędy i ostrzeżenia operacji.

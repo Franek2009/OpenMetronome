@@ -24,7 +24,7 @@ object WidgetModel {
             }, state.keepsScreenOn, state.hasPendingChanges)
     }
     fun edit(config: MetronomeConfig, command: String): MetronomeConfig = when (command) {
-        "minus", "plus" -> config.copy(tempo = Tempo((config.tempo.bpm + if (command == "plus") 1 else -1).coerceIn(20, 300)),
+        "minus", "plus" -> config.copy(tempo = Tempo((config.tempo.bpm + if (command == "plus") 1 else -1).coerceIn(Tempo.MIN_BPM, Tempo.MAX_BPM)),
             ramp = config.ramp.copy(enabled = false))
         else -> TempoPercent.entries.firstOrNull { it.percent.toString() == command }?.let { config.copy(tempoPercent = it) } ?: config
     }

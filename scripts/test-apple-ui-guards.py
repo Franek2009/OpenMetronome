@@ -1,5 +1,7 @@
 """Offline checks for destination selection and the XCTest gate."""
+import plistlib
 import runpy
+import tempfile
 import subprocess
 import unittest
 from pathlib import Path
@@ -9,6 +11,34 @@ ui = runpy.run_path(str(Path(__file__).with_name("test-apple-ui.py")))
 
 
 class AppleUIGuards(unittest.TestCase):
+    def test_require_embedded_widget_binary_matching_host_and_url(self):
+        with tempfile.TemporaryDirectory() as root:
+            app = Path(root) / "OpenMetronome.app"
+            widget = app / "PlugIns" / "JournalWidgets.appex"
+            widget.mkdir(parents=True)
+            version = {"CFBundleVersion": "1", "CFBundleShortVersionString": "1.5.0", "WidgetAppGroup": "group.test"}
+            host = dict(version, CFBundleIdentifier="test.app",
+                        CFBundleURLTypes=[{"CFBundleURLSchemes": ["openmetronome"]}])
+            info = dict(version, CFBundleIdentifier="test.app.widgets", CFBundleExecutable="JournalWidgets",
+                        NSExtension={"NSExtensionPointIdentifier": "com.apple.widgetkit-extension"})
+            (app / "Info.plist").write_bytes(plistlib.dumps(host))
+            (widget / "Info.plist").write_bytes(plistlib.dumps(info))
+            check = ui["check_widget_bundle"]
+            with self.assertRaises(RuntimeError):
+                check(app)
+            (widget / "JournalWidgets").write_bytes(b"fixture")
+            check(app)
+            for key, value in (("CFBundleVersion", "2"), ("CFBundleShortVersionString", "1.4.0"),
+                               ("WidgetAppGroup", "group.other"), ("CFBundleIdentifier", "other.widgets"),
+                               ("NSExtension", {})):
+                with self.subTest(key=key), self.assertRaises(RuntimeError):
+                    (widget / "Info.plist").write_bytes(plistlib.dumps({**info, key: value}))
+                    check(app)
+            (widget / "Info.plist").write_bytes(plistlib.dumps(info))
+            (app / "Info.plist").write_bytes(plistlib.dumps({**host, "CFBundleURLTypes": []}))
+            with self.assertRaises(RuntimeError):
+                check(app)
+
     @patch("subprocess.check_output")
     @patch("subprocess.run")
     def test_xcode_failure_reports_assertion_without_masking_exit_code(self, invoke, output):

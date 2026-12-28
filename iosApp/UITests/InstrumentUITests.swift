@@ -77,6 +77,20 @@ final class InstrumentUITests: XCTestCase {
         capture("Themes")
         find("navigation-Metronom").tap()
         _ = find("tempo-121")
+        if #available(iOS 16.4, *) {
+            // Exercise the extension's URL with the same isolated app, without saving a journal entry.
+            app.open(try XCTUnwrap(URL(string: "openmetronome://widget/add-activity")))
+            let title = elements.matching(NSPredicate(format: "label == %@", "Dodaj aktywność")).firstMatch
+            XCTAssertTrue(title.waitForExistence(timeout: 20), "Missing widget activity form")
+            capture("WidgetActivity")
+            let cancel = elements.matching(NSPredicate(format: "label == %@", "Anuluj")).firstMatch
+            XCTAssertTrue(cancel.waitForExistence(timeout: 10))
+            cancel.tap()
+            find("journal-Historia").tap()
+            _ = find("journal-empty")
+            find("navigation-Metronom").tap()
+            _ = find("tempo-121")
+        }
         find("sounds").tap()
         XCTAssertTrue(find("sample-import").isEnabled)
         capture("Sounds")

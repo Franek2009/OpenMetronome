@@ -10,6 +10,19 @@ import org.junit.Test
 import org.openmetronome.domain.model.MusicActivityKind
 
 class WidgetConfigurationTest {
+    @Test fun readOriginalAndroidSettingsAndPreservePartialShortcuts() {
+        val saved = """{"scope":"MUSIC","streak":false,"week":true,"active":false,"chart":false,
+            "category":"LESSON","instrument":"Altówka","duration":40,
+            "shortcuts":[{"category":"CONCERT","instrument":"Kontrabas","duration":90}]}"""
+        val expected = WidgetConfiguration(WidgetStatisticsScope.MUSIC, false, true, false, false,
+            MusicActivityKind.LESSON, "Altówka", 40, listOf(WidgetShortcut(MusicActivityKind.CONCERT, "Kontrabas", 90)))
+        val restored = WidgetConfiguration.decode(saved)
+        assertEquals(expected, restored)
+        assertEquals(expected, WidgetConfiguration.decode(restored.encode()))
+        assertEquals(45, restored.shortcut(1).durationMinutes)
+        assertEquals(1, restored.shortcuts.size)
+    }
+
     @Test fun instanceDefaultsIsolationDeletionAndOverlappingRestores() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val fixture = "widget-config-test-${UUID.randomUUID()}"

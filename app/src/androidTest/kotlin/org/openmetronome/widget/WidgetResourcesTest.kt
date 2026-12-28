@@ -8,6 +8,7 @@ import android.widget.TextView
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.*
 import org.junit.Test
+import org.openmetronome.data.MusicDayTotal
 import org.openmetronome.R
 
 /** Actual RemoteViews inflation; does not start playback or depend on launcher bind permission. */
@@ -17,7 +18,7 @@ class WidgetResourcesTest {
 
     @Test fun statisticsInstancesRespectScopeSelectionSizeAndFailure() {
         val monday = java.time.LocalDate.of(2026, 11, 23)
-        val days = (0L..6L).map { WidgetDay(monday.plusDays(it), it * 60_000, it > 2) }
+        val days = (0L..6L).map { MusicDayTotal(monday.plusDays(it).toEpochDay(), it * 60_000, it > 2) }
         val sample = WidgetStatistics(600_000, 3, 3_600_000, 4, 5, days)
         instrumentation.runOnMainSync {
             val config = WidgetConfiguration(scope = WidgetStatisticsScope.MUSIC, showStreak = false, showWeek = true)
@@ -150,7 +151,7 @@ class WidgetResourcesTest {
             val sized = context.createConfigurationContext(configuration)
             val density = sized.resources.displayMetrics.density
             val monday = java.time.LocalDate.of(2026, 11, 23)
-            val sample = WidgetStatistics(600_000, 1, 3_600_000, 1, 1, (0L..6L).map { WidgetDay(monday.plusDays(it), 0, false) })
+            val sample = WidgetStatistics(600_000, 1, 3_600_000, 1, 1, (0L..6L).map { MusicDayTotal(monday.plusDays(it).toEpochDay(), 0, false) })
             val view = WidgetHost.statisticsViews(sized, 1010, WidgetConfiguration(scope = WidgetStatisticsScope.MUSIC), Result.success(sample), false)
                 .apply(sized, FrameLayout(sized))
             val width = (250 * density).toInt(); val height = (160 * density).toInt()
@@ -194,7 +195,7 @@ class WidgetResourcesTest {
             val sized = context.createConfigurationContext(android.content.res.Configuration(context.resources.configuration).apply { fontScale = 1.5f })
             val density = sized.resources.displayMetrics.density
             val monday = java.time.LocalDate.of(2026, 11, 23)
-            val sample = WidgetStatistics(600_000, 3, 3_600_000, 4, 5, (0L..6L).map { WidgetDay(monday.plusDays(it), it * 60_000, true) })
+            val sample = WidgetStatistics(600_000, 3, 3_600_000, 4, 5, (0L..6L).map { MusicDayTotal(monday.plusDays(it).toEpochDay(), it * 60_000, true) })
             val view = WidgetHost.statisticsViews(sized, 1011, WidgetConfiguration(scope = WidgetStatisticsScope.MUSIC), Result.success(sample), true).apply(sized, FrameLayout(sized))
             val width = (250 * density).toInt(); val height = (190 * density).toInt()
             view.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY))
@@ -322,7 +323,7 @@ class WidgetResourcesTest {
             }
             val monday = java.time.LocalDate.of(2026, 11, 23)
             val sample = WidgetStatistics(600_000, 3, 3_600_000, 4, 5,
-                (0L..6L).map { WidgetDay(monday.plusDays(it), it * 60_000, it > 2) })
+                (0L..6L).map { MusicDayTotal(monday.plusDays(it).toEpochDay(), it * 60_000, it > 2) })
             data class Capture(val name: String, val remote: android.widget.RemoteViews, val width: Int, val height: Int)
             for ((name, remote, width, height) in listOf(
                 Capture("widget-mini", WidgetHost.controlViews(context, value, false, false), 160, 180),
