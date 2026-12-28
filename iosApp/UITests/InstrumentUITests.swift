@@ -65,6 +65,11 @@ final class InstrumentUITests: XCTestCase {
         // The silent preview must never create a real playback record.
         _ = find("journal-empty")
         capture("Journal")
+        find("journal-calendar").tap()
+        _ = find("calendar-month")
+        find("navigation-Motywy").tap()
+        _ = find("theme-editor")
+        capture("Themes")
         find("navigation-Metronom").tap()
         _ = find("tempo-121")
         #endif
