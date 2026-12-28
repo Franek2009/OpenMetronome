@@ -63,3 +63,8 @@ internal actual fun sessionTimestamp(ms: Long, zoneId: String): String {
     return stamp + (if (offset < 0) "-" else "+") + two(seconds / 3600) + ":" + two(seconds / 60 % 60) +
         (if (seconds % 60 == 0) "" else ":" + two(seconds % 60))
 }
+
+internal actual fun requireBackupDate(date: String) {
+    val midnight = date + "T00:00:00Z"
+    require(kotlin.time.Instant.parse(midnight).toString() == midnight)
+}

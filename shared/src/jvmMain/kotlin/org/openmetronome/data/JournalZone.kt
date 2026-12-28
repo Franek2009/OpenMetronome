@@ -24,3 +24,7 @@ internal actual fun sessionTimestamp(ms: Long, zoneId: String): String {
     val zone = runCatching { ZoneId.of(zoneId) }.getOrDefault(java.time.ZoneOffset.UTC)
     return java.time.Instant.ofEpochMilli(ms).atZone(zone).format(java.time.format.DateTimeFormatter.ISO_OFFSET_DATE_TIME)
 }
+
+internal actual fun requireBackupDate(date: String) {
+    java.time.LocalDate.parse(date)
+}

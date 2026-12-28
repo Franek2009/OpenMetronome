@@ -84,7 +84,13 @@ z przeniesionego kodu. Nie utrzymujemy dwóch produkcyjnych silników.
    Android i iOS korzystają ze wspólnego formatu CSV dla sesji metronomu.
    Na iOS eksport w zakładce Historia czeka na zapis sesji i przekazuje
    plik do systemowego selektora. Na urządzeniach sprawdzić zapis w Plikach,
-   anulowanie i błąd dostawcy. Pozostaje obsługa kopii na iOS.
+   anulowanie i błąd dostawcy.
+   Wspólny kod czyta i zapisuje metadane `openmetronome.dat` v1–v3, w tym
+   historię konfiguracji, ustawienia, korekty grup i pochodzenie FIT.
+   Testy porównują bajty z trzema wzorcami utworzonymi na Androidzie przed
+   migracją. Na iOS pozostają obsługa kontenera ZIP i plików WAV, mapowanie
+   lokalnych danych, eksport, bezpieczne przywracanie oraz testy wymiany
+   całych archiwów w obie strony.
    Sprawdzić mały ekran, zmianę rozmiaru okna iPada, obrót, duży tekst, TalkBack i VoiceOver.
 6. **Widgety.** Dodać natywne rozszerzenie WidgetKit. Sprawdzić sześć
    przypadków użycia z tabeli, także po zamknięciu i wznowieniu aplikacji.

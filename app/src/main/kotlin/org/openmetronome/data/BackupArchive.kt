@@ -1,7 +1,6 @@
 package org.openmetronome.data
 
 import java.io.*
-import java.util.UUID
 import java.time.LocalDate
 import java.time.ZoneId
 import java.util.zip.ZipEntry
@@ -29,14 +28,14 @@ data class BackupSnapshot(
 
 /** Versioned, private backup format. Parsing is bounded and validates all data before import. */
 object BackupArchive {
-    internal const val VERSION = 3
-    internal const val METADATA = "openmetronome.dat"
-    internal const val MAX_ARCHIVE_BYTES = 16 * 1024 * 1024
-    internal const val MAX_MUSIC_ACTIVITIES = 10_000
-    internal const val MAX_MUSIC_INTERVALS = 65_536
-    internal const val MAX_ITEMS = 100_000
-    internal const val MAX_GROUPING_CORRECTIONS = 100_000
-    internal const val GROUPING_SECTION = 0x47525031 // GRP1
+    internal const val VERSION = BackupMetadataCodec.VERSION
+    internal const val METADATA = BackupMetadataCodec.METADATA
+    internal const val MAX_ARCHIVE_BYTES = BackupMetadataCodec.MAX_ARCHIVE_BYTES
+    internal const val MAX_MUSIC_ACTIVITIES = BackupMetadataCodec.MAX_MUSIC_ACTIVITIES
+    internal const val MAX_MUSIC_INTERVALS = BackupMetadataCodec.MAX_MUSIC_INTERVALS
+    internal const val MAX_ITEMS = BackupMetadataCodec.MAX_ITEMS
+    internal const val MAX_GROUPING_CORRECTIONS = BackupMetadataCodec.MAX_GROUPING_CORRECTIONS
+    internal const val GROUPING_SECTION = BackupMetadataCodec.GROUPING_SECTION
 
     fun write(snapshot: BackupSnapshot, output: OutputStream) {
         writeStored(normalize(snapshot), output)
@@ -93,50 +92,15 @@ object BackupArchive {
                 override fun flush() = zip.flush()
             }
             zip.putNextEntry(ZipEntry(METADATA))
-            DataOutputStream(bounded).apply {
-                writeInt(version); writeString(snapshot.settings)
-                writeList(snapshot.presets) { item ->
-                    writeString(item.id); writeString(item.name); writeString(item.config)
-                    writeLong(item.createdAt); writeLong(item.updatedAt)
-                }
-                writeList(snapshot.sessions) { item ->
-                    writeString(item.id); writeLong(item.startedAt); writeLong(item.checkpointAt)
-                    writeLong(item.durationMs); writeBoolean(item.finished); writeBoolean(item.interrupted)
-                    writeString(item.zoneId); writeString(item.config)
-                    if (version >= 2) { writeBoolean(item.timeline != null); item.timeline?.let { writeString(it) } }
-                }
-                writeList(snapshot.days) { item ->
-                    writeString(item.sessionId); writeString(item.date); writeLong(item.durationMs)
-                }
-                writeList(snapshot.samples) { item ->
-                    writeString(item.id); writeString(item.name); writeLong(item.createdAt)
-                }
-                if (version >= 2) { writeBoolean(snapshot.preferences != null); snapshot.preferences?.let { writeString(it) } }
-                if (version >= 3) {
-                    writeList(snapshot.musicActivities) { writeMusicActivity(it) }
-                    val notes = snapshot.musicActivities.filter { it.details.note != null }
-                    if (notes.isNotEmpty() || snapshot.groupingCorrections.isNotEmpty() || snapshot.fitOrigins.isNotEmpty()) writeList(notes) { activity ->
-                        writeString(activity.id); writeString(requireNotNull(activity.details.note))
-                    }
-                    if (snapshot.groupingCorrections.isNotEmpty()) {
-                        writeInt(GROUPING_SECTION)
-                        writeList(snapshot.groupingCorrections) { correction ->
-                            writeString(correction.id); writeLong(correction.sequenceNumber); writeString(correction.kind.name)
-                            writeString(correction.playbackId)
-                            writeBoolean(correction.otherPlaybackId != null); correction.otherPlaybackId?.let { writeString(it) }
-                            writeBoolean(correction.deletedAt != null); correction.deletedAt?.let { writeLong(it) }
-                        }
-                    }
-                    if (snapshot.fitOrigins.isNotEmpty()) {
-                        require(snapshot.fitOrigins.size <= snapshot.musicActivities.size)
-                        writeInt(FIT_SECTION)
-                        writeInt(FIT_REASON_LAYOUT)
-                        writeInt(snapshot.fitOrigins.size)
-                        snapshot.fitOrigins.sortedBy { it.activityId }.forEach { writeFitOrigin(it) }
-                    }
-                }
-                flush()
-            }
+            val metadata = BackupMetadata(version, snapshot.settings,
+                snapshot.presets.map { StoredPreset(it.id, it.name, it.config, it.createdAt, it.updatedAt) },
+                snapshot.sessions.map { BackupSession(it.id, it.startedAt, it.checkpointAt, it.durationMs,
+                    it.finished, it.interrupted, it.zoneId, it.config, it.timeline) },
+                snapshot.days.map { BackupDay(it.sessionId, it.date, it.durationMs) },
+                snapshot.samples.map { BackupSample(it.id, it.name, it.createdAt) },
+                snapshot.preferences, snapshot.musicActivities, snapshot.groupingCorrections,
+                snapshot.fitOrigins.map { it.forBackup() })
+            BackupMetadataCodec.write(metadata) { bytes, count -> bounded.write(bytes, 0, count) }
             zip.closeEntry()
             snapshot.samples.forEach { sample ->
                 val bytes = requireNotNull(snapshot.sampleFiles[sample.id])
@@ -209,82 +173,25 @@ object BackupArchive {
             cursor = next
         }
         require(cursor == end)
-        val metadata = DataInputStream(ByteArrayInputStream(requireNotNull(entries.remove(METADATA))))
-        val version = metadata.readInt(); require(version in 1..VERSION)
-        val settings = metadata.readString().also(ConfigCodec::decode)
-        val presets = metadata.readList { Preset(readString(), readString(), readString().also(ConfigCodec::decode), readLong(), readLong()) }
-        val sessions = metadata.readList {
-            PracticeSession(readString(), readLong(), readLong(), readLong(), readBoolean(), readBoolean(), readString(), readString().also(ConfigCodec::decode),
-                if (version >= 2 && readBoolean()) readString() else null)
-        }
-        val days = metadata.readList { PracticeDay(readString(), readString(), readLong()) }
-        val samples = metadata.readList { CustomSampleRecord(readString(), readString(), readLong()) }
-        val preferences = if (version >= 2 && metadata.readBoolean()) metadata.readString().also(AppPreferencesCodec::decode) else null
-        val musicActivities = if (version >= 3) metadata.readMusicActivities() else emptyList()
-        var section = if (version >= 3 && metadata.available() > 0) metadata.readInt() else null
-        val groupingCorrections = if (section == GROUPING_SECTION) {
-            metadata.readGroupingCorrections().also {
-                section = if (metadata.available() > 0) metadata.readInt() else null
-            }
-        } else emptyList()
-        val fitOrigins = if (section != null) {
-            require(section == FIT_SECTION)
-            val layout = metadata.readInt()
-            val withReason = layout == FIT_REASON_LAYOUT
-            val count = if (withReason) metadata.readInt() else layout
-            require(count in 1..musicActivities.size)
-            val origins = List(count) { metadata.readFitOrigin(withReason) }
-            val activities = musicActivities.filter { it.details.source == MusicActivitySource.FIT }
-                .associateBy { it.id }.toMutableMap()
-            require(origins.isNotEmpty())
-            for (origin in origins) {
-                val details = requireNotNull(activities.remove(origin.activityId)).details
-                origin.requireFits(details.startAt, details.endAt, details.timerDurationMs, details.intervalResolutionMs,
-                    details.intervals.lastOrNull()?.endAt)
-            }
-            require(origins.mapTo(hashSetOf()) { it.importKey }.size == origins.size)
-            origins
-        } else emptyList()
-        require(metadata.read() == -1)
-        require(presets.map { it.id }.distinct().size == presets.size)
-        require(sessions.map { it.id }.distinct().size == sessions.size)
-        require(samples.size <= 32 && samples.map { it.id }.distinct().size == samples.size)
-        require(presets.all { PresetRules.validStoredName(it.name) })
-        require(samples.all { it.name.isNotBlank() && it.name.length <= 80 })
-        require(sessions.all { it.durationMs >= 0 && it.checkpointAt >= it.startedAt })
-        sessions.forEach { session -> session.timeline?.let { SessionTimelineCodec.decode(it, session.durationMs) } }
-        sessions.forEach { ZoneId.of(it.zoneId) }
-        val sessionIds = sessions.mapTo(hashSetOf()) { it.id }
-        require(days.all { it.sessionId in sessionIds && it.durationMs >= 0 })
-        days.forEach { LocalDate.parse(it.date) }
-        require(days.map { it.sessionId to it.date }.distinct().size == days.size)
-        val files = samples.associate { sample ->
-            UUID.fromString(sample.id).also { require(it.toString() == sample.id) }
+        val metadata = BackupMetadataCodec.read(requireNotNull(entries.remove(METADATA)))
+        val files = metadata.samples.associate { sample ->
             val bytes = requireNotNull(entries.remove("samples/${sample.id}.wav"))
             SamplePcm.decodeCanonical(bytes)
             sample.id to bytes
         }
-        val sampleIds = samples.mapTo(hashSetOf()) { it.id }
-        val configs = buildList {
-            add(ConfigCodec.decode(settings))
-            presets.forEach { add(ConfigCodec.decode(it.config)) }
-        }
-        require(configs.all { it.sound.customSampleId == null || it.sound.customSampleId in sampleIds })
         require(entries.isEmpty())
-        return BackupSnapshot(settings, presets, sessions, days, samples, files, preferences, musicActivities, groupingCorrections, fitOrigins)
-    }
-
-    private fun DataInputStream.readGroupingCorrections(): List<GroupingCorrection> {
-        val corrections = readList(limit = MAX_GROUPING_CORRECTIONS) {
-            GroupingCorrection(readString(36), readLong(), GroupingCorrectionKind.valueOf(readString(12)), readString(36),
-                if (readBoolean()) readString(36) else null, if (readBoolean()) readLong() else null)
+        return with(metadata) {
+            BackupSnapshot(settings,
+                presets.map { Preset(it.id, it.name, it.config, it.createdAt, it.updatedAt) },
+                sessions.map { PracticeSession(it.id, it.startedAt, it.checkpointAt, it.durationMs,
+                    it.finished, it.interrupted, it.zoneId, it.config, it.timeline) },
+                days.map { PracticeDay(it.sessionId, it.date, it.durationMs) },
+                samples.map { CustomSampleRecord(it.id, it.name, it.createdAt) }, files, preferences,
+                musicActivities, groupingCorrections, fitOrigins.map { it.forRoom() })
         }
-        require(corrections.isNotEmpty())
-        require(corrections.mapTo(hashSetOf()) { it.id }.size == corrections.size)
-        require(corrections.mapTo(hashSetOf()) { it.sequenceNumber }.size == corrections.size)
-        return corrections
     }
 
+    // The streaming path consumes one activity at a time from the Room cursor or ZIP stream.
     internal fun DataOutputStream.writeMusicActivity(activity: MusicActivity) {
         val details = activity.details
         writeString(activity.id)
@@ -302,28 +209,6 @@ object BackupArchive {
         writeBoolean(activity.deletedAt != null)
         activity.deletedAt?.let { writeLong(it) }
         writeList(details.intervals) { writeLong(it.startAt); writeLong(it.endAt) }
-    }
-
-    private fun DataInputStream.readMusicActivities(): List<MusicActivity> {
-        var remaining = MAX_MUSIC_INTERVALS
-        val activities = readList(limit = MAX_MUSIC_ACTIVITIES) {
-            readMusicActivity(remaining).also { remaining -= it.details.intervals.size }
-        }
-        val ids = activities.mapTo(hashSetOf()) { it.id }
-        require(ids.size == activities.size)
-        if (available() == 0) return activities // The first test v3 archives had no note section.
-        val notes = mutableMapOf<String, String>()
-        val noteCount = readInt()
-        require(noteCount in 0..activities.size)
-        require(noteCount > 0 || available() > 0) // Zero is a delimiter before a grouping trailer.
-        repeat(noteCount) {
-            val id = readString(36)
-            require(id in ids && id !in notes)
-            notes[id] = readString(MusicActivityDetails.MAX_NOTE_LENGTH * 3)
-        }
-        return activities.map { activity ->
-            notes[activity.id]?.let { activity.copy(details = activity.details.copy(note = it)) } ?: activity
-        }
     }
 
     internal fun DataInputStream.readMusicActivity(remainingIntervals: Int): MusicActivity {

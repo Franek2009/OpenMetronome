@@ -9,29 +9,15 @@ data class AppPreferences(val display: PracticeDisplayPreferences = PracticeDisp
 
 object AppPreferencesCodec {
     fun encode(value: AppPreferences): String = with(value) {
-        buildString {
-            append("version=1\nawake=${display.keepFullscreenAwake}\nreduceMotion=${display.reduceMotion}\nminimumSessionSeconds=${statistics.minimumSessionSeconds}\nactiveDayMinutes=${statistics.activeDayMinutes}")
-            musicStatistics?.let {
-                append("\nmusicZone=${it.zone.id}\nmusicActiveDayMinutes=${it.activeDayMinutes}\nmusicWeeklyGoalDays=${it.weeklyGoalDays ?: 0}")
-            }
-            groupingGap?.let { append("\npracticeGroupingGap=${it.name}") }
-        }
+        BackupPreferencesCodec.encode(BackupPreferences(display, statistics, musicStatistics?.let {
+            BackupMusicPreferences(it.zone.id, it.activeDayMinutes, it.weeklyGoalDays)
+        }, groupingGap))
     }
-    fun decode(value: String): AppPreferences {
-        require(value.length <= 4096)
-        val fields = value.lineSequence().filter { it.isNotBlank() }.associate {
-            val parts = it.split('=', limit = 2); require(parts.size == 2); parts[0] to parts[1]
-        }
-        require(fields["version"] == "1")
-        val music = fields["musicZone"]?.let { zone ->
-            MusicStatisticsPreferences(ZoneId.of(zone), fields["musicActiveDayMinutes"]?.toInt() ?: 5,
-                fields["musicWeeklyGoalDays"]?.toInt()?.takeUnless { it == 0 })
-        }
-        require(music != null || ("musicActiveDayMinutes" !in fields && "musicWeeklyGoalDays" !in fields))
-        return AppPreferences(PracticeDisplayPreferences(fields["awake"]?.toBooleanStrict() ?: false,
-            fields["reduceMotion"]?.toBooleanStrict() ?: false), StatisticsPreferences(
-            fields["minimumSessionSeconds"]?.toInt() ?: 20, fields["activeDayMinutes"]?.toInt() ?: 5), music,
-            fields["practiceGroupingGap"]?.let(PracticeGroupingGap::valueOf))
+
+    fun decode(value: String): AppPreferences = with(BackupPreferencesCodec.decode(value)) {
+        AppPreferences(display, statistics, musicStatistics?.let {
+            MusicStatisticsPreferences(ZoneId.of(it.zone), it.activeDayMinutes, it.weeklyGoalDays)
+        }, groupingGap)
     }
 
     internal fun forRestore(incoming: String?, previous: String?): String? {
