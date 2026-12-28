@@ -4,7 +4,6 @@ import androidx.room.Entity
 import androidx.room.ForeignKey
 import androidx.room.Index
 import androidx.room.PrimaryKey
-import org.openmetronome.domain.fit.FitSessionProblem
 
 @Entity(
     tableName = "fit_activity_origins",
@@ -36,16 +35,6 @@ data class FitActivityOrigin(
     val summaryReasonCode: Int? = null,
 )
 
-internal fun FitSessionProblem.fitSummaryCode(): Int = when (this) {
-    FitSessionProblem.MISSING_TIMER_BOUNDARY -> 1
-    FitSessionProblem.AMBIGUOUS_TIMER -> 2
-    FitSessionProblem.OVERLAPPING_SESSIONS -> 3
-    FitSessionProblem.SUMMARY_END_MISMATCH -> 4
-    FitSessionProblem.TIMER_TOTAL_MISMATCH -> 5
-    FitSessionProblem.TOO_MANY_INTERVALS -> 6
-    FitSessionProblem.INVALID_SUMMARY, FitSessionProblem.MISSING_SUMMARY ->
-        error("Invalid FIT session has no importable summary")
-}
 internal fun FitActivityOrigin.forBackup() = BackupFitOrigin(activityId, importKey, fingerprintVersion, fingerprint,
     originalStartAt, originalEndAt, reportedEndAt, reportedElapsedMs, reportedTimerMs, originalResolutionMs,
     sport, subSport, summaryReasonCode)

@@ -7,18 +7,20 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.uikit.LocalUIViewController
-import org.openmetronome.data.AppleCsvExport
-import org.openmetronome.data.AppleSessionHistory
+import org.openmetronome.data.AppleExportFile
 import platform.UIKit.*
 import platform.darwin.NSObject
 
 /** Retain the picker's weak delegate until the user finishes or cancels the copy. */
-internal class AppleCsv(private val history: AppleSessionHistory) {
+internal class AppleFileExport(
+    val backup: Boolean,
+    private val prepare: ((AppleExportFile?) -> Unit) -> Unit,
+) {
     var busy by mutableStateOf(false)
         private set
     var notice by mutableStateOf<String?>(null)
         private set
-    private var outgoing: AppleCsvExport? = null
+    private var outgoing: AppleExportFile? = null
 
     private fun finish(message: String?) {
         outgoing?.discard()
@@ -30,8 +32,11 @@ internal class AppleCsv(private val history: AppleSessionHistory) {
     private val delegate = object : NSObject(), UIDocumentPickerDelegateProtocol {
         override fun documentPicker(controller: UIDocumentPickerViewController, didPickDocumentsAtURLs: List<*>) {
             val file = outgoing ?: return
-            finish(if (didPickDocumentsAtURLs.isNotEmpty()) "Zapisano CSV. Liczba sesji: ${file.count}."
-                else "Nie zapisano CSV.")
+            finish(when {
+                didPickDocumentsAtURLs.isEmpty() -> "Nie zapisano pliku."
+                backup -> "Zapisano kopię zapasową."
+                else -> "Zapisano CSV. Liczba sesji: ${file.count}."
+            })
         }
 
         override fun documentPickerWasCancelled(controller: UIDocumentPickerViewController) = finish(null)
@@ -41,12 +46,14 @@ internal class AppleCsv(private val history: AppleSessionHistory) {
         if (busy) return
         busy = true
         notice = null
-        history.exportCsv { result ->
+        prepare { result ->
             outgoing = result
             when {
                 !visible() -> finish(null)
-                result == null -> finish("Nie udało się przygotować CSV. Sprawdź zapis sesji i spróbuj ponownie.")
-                host.presentedViewController != null || host.view.window == null -> finish("Ponów eksport CSV.")
+                result == null -> finish(if (backup)
+                    "Nie utworzono kopii. Sprawdź zapis danych, dostępność sampli i wolne miejsce."
+                    else "Nie udało się przygotować CSV. Sprawdź zapis sesji i spróbuj ponownie.")
+                host.presentedViewController != null || host.view.window == null -> finish("Ponów eksport pliku.")
                 else -> {
                     val picker = UIDocumentPickerViewController(forExportingURLs = listOf(result.url), asCopy = true)
                     picker.delegate = delegate
@@ -58,9 +65,8 @@ internal class AppleCsv(private val history: AppleSessionHistory) {
 }
 
 @Composable
-internal fun rememberCsvAction(model: AppleJournal, enabled: Boolean): () -> Unit {
+internal fun rememberExportAction(export: AppleFileExport, enabled: Boolean): () -> Unit {
     val host = LocalUIViewController.current
-    val export = model.csv
     val ready by rememberUpdatedState(enabled)
     var visible by remember(host) { mutableStateOf(true) }
     DisposableEffect(host) {
@@ -71,10 +77,14 @@ internal fun rememberCsvAction(model: AppleJournal, enabled: Boolean): () -> Uni
 }
 
 @Composable
-internal fun AppleCsvButton(export: AppleCsv, enabled: Boolean, start: () -> Unit) {
-    OutlinedButton(start, Modifier.testTag("journal-csv"),
+internal fun AppleExportButton(export: AppleFileExport, enabled: Boolean, start: () -> Unit) {
+    OutlinedButton(start, Modifier.testTag(if (export.backup) "journal-backup" else "journal-csv"),
         enabled = enabled && !export.busy) {
-        Text(if (export.busy) "Zapisywanie…" else "Eksportuj CSV")
+        Text(when {
+            export.busy -> "Zapisywanie…"
+            export.backup -> "Kopia zapasowa"
+            else -> "Eksportuj CSV"
+        })
     }
     export.notice?.let { Text(it) }
 }

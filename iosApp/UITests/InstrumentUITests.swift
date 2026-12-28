@@ -63,6 +63,7 @@ final class InstrumentUITests: XCTestCase {
         find("journal-practice").tap()
         _ = find("journal-grouping")
         XCTAssertTrue(find("journal-csv").isEnabled)
+        _ = find("journal-backup")
         // The silent preview must never create a real playback record.
         _ = find("journal-empty")
         capture("Journal")

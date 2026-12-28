@@ -9,6 +9,8 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.uikit.LocalUIViewController
 import kotlinx.cinterop.*
 import kotlinx.coroutines.*
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import org.openmetronome.data.*
 import org.openmetronome.domain.fit.*
 import org.openmetronome.domain.model.*
@@ -37,7 +39,7 @@ private fun readFit(url: NSURL, budget: FitReadBudget, checkCancelled: () -> Uni
     } finally { if (access) url.stopAccessingSecurityScopedResource() }
 }
 
-internal class AppleFit(private val scope: CoroutineScope, private val storage: AppleStorage) {
+internal class AppleFit(private val scope: CoroutineScope, private val storage: AppleStorage, private val storageLock: Mutex) {
     var rows by mutableStateOf<List<MusicActivity>?>(null)
         private set
     var error by mutableStateOf<String?>(null)
@@ -64,7 +66,7 @@ internal class AppleFit(private val scope: CoroutineScope, private val storage: 
         if (edit) saveState = ActivitySaveState.SAVING
         scope.launch {
             try {
-                rows = withContext(Dispatchers.Default) { storage.fit().action() }
+                rows = storageLock.withLock { withContext(Dispatchers.Default) { storage.fit().action() } }
                 error = null
                 if (edit) saveState = ActivitySaveState.SAVED
             } catch (cancelled: CancellationException) {
@@ -166,7 +168,7 @@ internal class AppleFit(private val scope: CoroutineScope, private val storage: 
         screen = preview.copy(saving = true, message = null)
         scope.launch {
             try {
-                rows = withContext(Dispatchers.Default) { storage.fit().commit(candidates, selections) }
+                rows = storageLock.withLock { withContext(Dispatchers.Default) { storage.fit().commit(candidates, selections) } }
                 val restored = selections.count { it.restoreDeleted }
                 screen = FitImportScreen.Saved(selections.size - restored, restored)
                 candidates = emptyList()

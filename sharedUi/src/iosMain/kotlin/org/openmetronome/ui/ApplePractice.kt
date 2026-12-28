@@ -86,10 +86,12 @@ private fun PracticeContent(active: Boolean, reduceMotion: Boolean, nativeAudio:
     var audio by remember { mutableStateOf(AudioEngineState()) }
     var fullscreen by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
+    var saving by remember { mutableStateOf(false) }
     var saveFailed by remember { mutableStateOf(false) }
     val storageLock = remember(storage) { Mutex() }
     val writer = remember(storage, scope) {
         ConfigurationWriter(initial, write = { value, done ->
+            saving = true
             scope.launch {
                 val success = try {
                     storageLock.withLock { withContext(Dispatchers.Default) { storage.saveConfiguration(value) } }
@@ -99,6 +101,7 @@ private fun PracticeContent(active: Boolean, reduceMotion: Boolean, nativeAudio:
                 } catch (_: Exception) {
                     false
                 }
+                saving = false
                 done(success)
             }
         }, onFailure = { saveFailed = it })
@@ -111,7 +114,7 @@ private fun PracticeContent(active: Boolean, reduceMotion: Boolean, nativeAudio:
     val samples = remember(scope, storage) { AppleSamples(scope, storage, storageLock, ::stopped, { config }, ::change) }
     LaunchedEffect(samples) { samples.load() }
     val presets = remember(scope, storage) { ApplePresets(scope, storage, storageLock) }
-    val journal = remember(scope, storage) { AppleJournal(scope, storage) }
+    val journal = remember(scope, storage) { AppleJournal(scope, storage, storageLock) { config } }
     var page by remember { mutableStateOf("Metronom") }
     val tap = remember { TapTempoEstimator() }
     val clock = remember { TimeSource.Monotonic.markNow() }
@@ -121,7 +124,7 @@ private fun PracticeContent(active: Boolean, reduceMotion: Boolean, nativeAudio:
         if (nativeAudio) ApplePlayback(journal.history) { audio = it } else null
     }
     DisposableEffect(player) { onDispose { player?.stop() } }
-    fun canStart() = !journal.csv.busy && !samples.busy && (samples.library != null || samples.notice != null) && !samples.missing(config)
+    fun canStart() = !journal.csv.busy && !journal.backup.busy && !samples.busy && (samples.library != null || samples.notice != null) && !samples.missing(config)
     fun start() {
         if (!canStart()) return
         audio = AudioEngineState(PlaybackStatus.STARTING)
@@ -188,7 +191,7 @@ private fun PracticeContent(active: Boolean, reduceMotion: Boolean, nativeAudio:
                 if (page == "Motywy") {
                     themes { page = "Metronom" }
                 } else if (page == "Statystyki") {
-                    AppleJournalScreen(journal, active, state.keepsScreenOn || audio.status == PlaybackStatus.STOPPING)
+                    AppleJournalScreen(journal, active, !stopped(), backupReady = !saving && !saveFailed && !samples.busy)
                 } else if (page == "Presety") {
                     ApplePresetEditor(presets, config, samples) {
                         change(it)
