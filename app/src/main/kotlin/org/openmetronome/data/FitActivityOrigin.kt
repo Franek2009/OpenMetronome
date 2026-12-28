@@ -5,7 +5,6 @@ import androidx.room.ForeignKey
 import androidx.room.Index
 import androidx.room.PrimaryKey
 import org.openmetronome.domain.fit.FitSessionProblem
-import kotlin.math.abs
 
 @Entity(
     tableName = "fit_activity_origins",
@@ -37,10 +36,6 @@ data class FitActivityOrigin(
     val summaryReasonCode: Int? = null,
 )
 
-internal const val FIT_SECTION = 0x46495431
-// Legacy FIT1 started with a positive row count. -1 selects the layout with reason codes.
-internal const val FIT_REASON_LAYOUT = -1
-
 internal fun FitSessionProblem.fitSummaryCode(): Int = when (this) {
     FitSessionProblem.MISSING_TIMER_BOUNDARY -> 1
     FitSessionProblem.AMBIGUOUS_TIMER -> 2
@@ -51,28 +46,15 @@ internal fun FitSessionProblem.fitSummaryCode(): Int = when (this) {
     FitSessionProblem.INVALID_SUMMARY, FitSessionProblem.MISSING_SUMMARY ->
         error("Invalid FIT session has no importable summary")
 }
-private val fitKey = Regex("fit-sha256:v1:[0-9a-f]{64}:(0|[1-9][0-9]{0,9})")
-private val fingerprintHex = Regex("[0-9a-f]{64}")
+internal fun FitActivityOrigin.forBackup() = BackupFitOrigin(activityId, importKey, fingerprintVersion, fingerprint,
+    originalStartAt, originalEndAt, reportedEndAt, reportedElapsedMs, reportedTimerMs, originalResolutionMs,
+    sport, subSport, summaryReasonCode)
 
-internal fun FitActivityOrigin.validate() {
-    require(java.util.UUID.fromString(activityId).toString() == activityId)
-    require(fitKey.matches(importKey) && importKey.substringAfterLast(':').toIntOrNull() != null)
-    require(fingerprintVersion == 1 && fingerprintHex.matches(fingerprint))
-    require(originalStartAt >= 0 && originalEndAt > originalStartAt)
-    val window = originalEndAt - originalStartAt
-    require(reportedTimerMs in 1..reportedElapsedMs && reportedElapsedMs <= window)
-    require(reportedEndAt == null || reportedEndAt >= 0)
-    require(summaryReasonCode == null || summaryReasonCode in 1..6)
-    if (originalResolutionMs == null) {
-        require(window == reportedElapsedMs)
-    } else {
-        require(originalResolutionMs == 1_000L && summaryReasonCode == null)
-        require(window - reportedElapsedMs <= originalResolutionMs)
-        require(reportedEndAt == null || abs(reportedEndAt - (originalStartAt + reportedElapsedMs)) <= originalResolutionMs)
-    }
-    require(sport == null || sport in 0..254)
-    require(subSport == null || subSport in 0..254)
-}
+internal fun BackupFitOrigin.forRoom() = FitActivityOrigin(activityId, importKey, fingerprintVersion, fingerprint,
+    originalStartAt, originalEndAt, reportedEndAt, reportedElapsedMs, reportedTimerMs, originalResolutionMs,
+    sport, subSport, summaryReasonCode)
+
+internal fun FitActivityOrigin.validate() = forBackup().validate()
 
 internal fun java.io.DataOutputStream.writeFitOrigin(origin: FitActivityOrigin) = with(origin) {
     validate()
@@ -103,13 +85,8 @@ internal fun java.io.DataInputStream.readFitOrigin(withReason: Boolean): FitActi
         if (withReason) readInt().takeUnless { it == 0 } else null).also { it.validate() }
 }
 
-internal fun FitActivityOrigin.requireFits(start: Long, end: Long, timer: Long, resolution: Long?, lastStop: Long?) {
-    require(originalStartAt == start && originalEndAt == end && reportedTimerMs == timer)
-    if (originalResolutionMs != null) {
-        require(originalResolutionMs == resolution && lastStop != null)
-        require(originalEndAt == maxOf(originalStartAt + reportedElapsedMs, lastStop))
-    }
-}
+internal fun FitActivityOrigin.requireFits(start: Long, end: Long, timer: Long, resolution: Long?, lastStop: Long?) =
+    forBackup().requireFits(start, end, timer, resolution, lastStop)
 
 internal const val FIT_ORIGIN_PROJECTION = "activityId,importKey,fingerprintVersion,fingerprint,originalStartAt,originalEndAt,reportedEndAt,reportedElapsedMs,reportedTimerMs,originalResolutionMs,sport,subSport,summaryReasonCode"
 
