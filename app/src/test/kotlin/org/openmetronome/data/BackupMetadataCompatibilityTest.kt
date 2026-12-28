@@ -10,7 +10,7 @@ import org.openmetronome.domain.model.*
 class BackupMetadataCompatibilityTest {
     private val id = "00000000-0000-0000-0000-000000000001"
     private val config = "version=1\nbpm=99"
-    private fun metadata(version: Int): ByteArray {
+    private fun archive(version: Int): ByteArray {
         val wav = SamplePcm.encodeCanonical(ShortArray(48).apply { this[1] = -500; this[2] = 500 })
         val activity = MusicActivity(id, MusicActivityDetails(MusicActivityKind.LESSON, MusicActivitySource.FIT,
             1, 2001, "UTC", 1500, null, emptyList(), "Wiolonczela", "Łódź 🎵"), 3, 5, 5)
@@ -31,9 +31,26 @@ class BackupMetadataCompatibilityTest {
             2 -> BackupArchive.writeV2(snapshot, out)
             else -> BackupArchive.write(snapshot, out)
         }
-        return ZipInputStream(out.toByteArray().inputStream()).use {
-            assertEquals("openmetronome.dat", it.nextEntry.name)
-            it.readBytes()
+        return out.toByteArray()
+    }
+
+    private fun metadata(bytes: ByteArray) = ZipInputStream(bytes.inputStream()).use {
+        assertEquals("openmetronome.dat", it.nextEntry.name)
+        it.readBytes()
+    }
+
+    @Test fun completeArchivesTravelFromAndroidThroughSharedCodeAndBack() {
+        for (version in 1..3) {
+            val original = archive(version)
+            val portable = BackupZip.read(original)
+            assertEquals(version, portable.metadata.version)
+            val stored = BackupZip.write(portable)
+            assertArrayEquals(metadata(original), metadata(stored))
+            val before = BackupArchive.read(original.inputStream())
+            val after = BackupArchive.read(stored.inputStream())
+            assertEquals(before.copy(sampleFiles = emptyMap()), after.copy(sampleFiles = emptyMap()))
+            assertEquals(before.sampleFiles.keys, after.sampleFiles.keys)
+            assertArrayEquals(before.sampleFiles.getValue(id), after.sampleFiles.getValue(id))
         }
     }
 
@@ -45,7 +62,7 @@ class BackupMetadataCompatibilityTest {
             "1875c791950b8639429fc95d94826410fd9b96da42c4d744c3cd151b11a9cc26"
         )
         for (version in 1..3) {
-            val bytes = metadata(version)
+            val bytes = metadata(archive(version))
             val digest = java.security.MessageDigest.getInstance("SHA-256").digest(bytes).toHexString()
             assertEquals(expected[version - 1], digest)
         }
