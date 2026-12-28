@@ -12,7 +12,10 @@ internal interface PresetFile {
 }
 
 /** The caller serializes access. Publish the new list only after atomic replacement succeeds. */
-class PresetStore internal constructor(private val file: PresetFile) {
+class PresetStore internal constructor(
+    private val file: PresetFile,
+    private val hasSample: (String) -> Boolean = { false },
+) {
     fun read(): List<StoredPreset> = file.read().also { rows ->
         val ids = mutableSetOf<String>()
         for (row in rows) {
@@ -21,8 +24,7 @@ class PresetStore internal constructor(private val file: PresetFile) {
     }.sortedByDescending { it.updatedAt }
 
     fun save(name: String, config: MetronomeConfig, existing: StoredPreset?): List<StoredPreset> {
-        // The Apple sample library is not available yet. Never save a dangling reference.
-        require(config.sound.customSampleId == null)
+        config.sound.customSampleId?.let { require(hasSample(it)) }
         val title = PresetRules.nameForWrite(name)
         val now = Clock.System.now().toEpochMilliseconds()
         val row = StoredPreset(existing?.id ?: Uuid.random().toString(), title, ConfigCodec.encode(config),

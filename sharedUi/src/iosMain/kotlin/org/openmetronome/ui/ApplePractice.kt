@@ -6,6 +6,8 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.*
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import org.openmetronome.data.AppleStorage
 import org.openmetronome.data.loadAppearance
 import org.openmetronome.data.saveAppearance
@@ -85,11 +87,12 @@ private fun PracticeContent(active: Boolean, reduceMotion: Boolean, nativeAudio:
     var fullscreen by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     var saveFailed by remember { mutableStateOf(false) }
+    val storageLock = remember(storage) { Mutex() }
     val writer = remember(storage, scope) {
         ConfigurationWriter(initial, write = { value, done ->
             scope.launch {
                 val success = try {
-                    withContext(Dispatchers.Default) { storage.saveConfiguration(value) }
+                    storageLock.withLock { withContext(Dispatchers.Default) { storage.saveConfiguration(value) } }
                     true
                 } catch (cancelled: CancellationException) {
                     throw cancelled
@@ -104,7 +107,10 @@ private fun PracticeContent(active: Boolean, reduceMotion: Boolean, nativeAudio:
         config = value
         writer.submit(value)
     }
-    val presets = remember(scope, storage) { ApplePresets(scope, storage) }
+    fun stopped() = audio.status == PlaybackStatus.STOPPED || audio.status == PlaybackStatus.ERROR
+    val samples = remember(scope, storage) { AppleSamples(scope, storage, storageLock, ::stopped, { config }, ::change) }
+    LaunchedEffect(samples) { samples.load() }
+    val presets = remember(scope, storage) { ApplePresets(scope, storage, storageLock) }
     val journal = remember(scope, storage) { AppleJournal(scope, storage) }
     var page by remember { mutableStateOf("Metronom") }
     val tap = remember { TapTempoEstimator() }
@@ -115,9 +121,11 @@ private fun PracticeContent(active: Boolean, reduceMotion: Boolean, nativeAudio:
         if (nativeAudio) ApplePlayback(journal.history) { audio = it } else null
     }
     DisposableEffect(player) { onDispose { player?.stop() } }
+    fun canStart() = !samples.busy && (samples.library != null || samples.notice != null) && !samples.missing(config)
     fun start() {
+        if (!canStart()) return
         audio = AudioEngineState(PlaybackStatus.STARTING)
-        player?.start(config)
+        player?.start(config, samples.bank)
     }
     fun stop() {
         if (player == null) audio = AudioEngineState() else player.stop()
@@ -133,7 +141,8 @@ private fun PracticeContent(active: Boolean, reduceMotion: Boolean, nativeAudio:
         }
         if (!state.keepsScreenOn) return@LaunchedEffect
         val initial = config
-        val session = withContext(Dispatchers.Default) { SilentPractice(initial) }
+        val bank = samples.bank
+        val session = withContext(Dispatchers.Default) { SilentPractice(initial, bank) }
         var previous = withFrameNanos { it }
         while (true) {
             val now = withFrameNanos { it }
@@ -148,6 +157,8 @@ private fun PracticeContent(active: Boolean, reduceMotion: Boolean, nativeAudio:
     @Composable
     fun controls(locked: Boolean) {
         val message = when {
+            samples.busy -> "Przygotowywanie biblioteki…"
+            samples.missing(config) -> "Brak wybranego sampla. Wybierz inne brzmienie."
             player == null -> if (state.hasPendingChanges) "Symulacja bez dźwięku · oczekiwanie na zmianę"
                 else "Symulacja bez dźwięku"
             audio.failure == AudioFailure.DEVICE_LOST -> "Odtwarzanie przerwane. Sprawdź wyjście audio."
@@ -159,7 +170,7 @@ private fun PracticeContent(active: Boolean, reduceMotion: Boolean, nativeAudio:
         PlaybackBar(state, ::start, ::stop,
             buttonLabel = if (state.keepsScreenOn) "Stop" else "Start",
             message = message,
-            startEnabled = active && !locked,
+            startEnabled = active && !locked && canStart(),
             tap = if (fullscreen || page != "Metronom") null else ({ tap.tap(clock.elapsedNow().inWholeNanoseconds)?.let(::setTempo) }))
     }
 
@@ -179,7 +190,7 @@ private fun PracticeContent(active: Boolean, reduceMotion: Boolean, nativeAudio:
                 } else if (page == "Statystyki") {
                     AppleJournalScreen(journal, active, state.keepsScreenOn)
                 } else if (page == "Presety") {
-                    ApplePresetEditor(presets, config) {
+                    ApplePresetEditor(presets, config, samples) {
                         change(it)
                         page = "Metronom"
                     }
@@ -191,6 +202,7 @@ private fun PracticeContent(active: Boolean, reduceMotion: Boolean, nativeAudio:
                         onTimeSignatureChange = { change(config.withTimeSignature(it)) },
                         onConfigChange = ::change, onResetTapTempo = tap::reset,
                         onAdjustTempo = ::adjust, onBeatAccent = { change(config.cycleBeatAccent(it)) },
+                        sounds = { AppleSoundControls(samples, config, stopped(), ::change) },
                         onFullscreen = { fullscreen = true }, playback = {},
                     )
                 }

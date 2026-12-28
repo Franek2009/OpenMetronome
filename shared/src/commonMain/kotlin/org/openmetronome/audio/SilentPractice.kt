@@ -4,10 +4,10 @@ import org.openmetronome.domain.audio.PcmRenderer
 import org.openmetronome.domain.model.MetronomeConfig
 
 /** Simulation only. The renderer owns the musical clock and all samples are discarded. */
-class SilentPractice(config: MetronomeConfig) {
+class SilentPractice(config: MetronomeConfig, customSamples: Map<String, ShortArray> = emptyMap()) {
     private val scratch = ShortArray(960)
     private var pulse: PlaybackPulse? = null
-    private val renderer = PcmRenderer(48_000, config) { event, silent ->
+    private val renderer = PcmRenderer(48_000, config, customSamples = customSamples) { event, silent ->
         pulse = PlaybackPulse(event.frame, event.barIndex, event.beatInBar, silent)
     }
 

@@ -12,11 +12,10 @@ import org.openmetronome.data.*
 import org.openmetronome.domain.model.MetronomeConfig
 
 /** Keep pending writes alive when the user switches tabs. */
-internal class ApplePresets(private val scope: CoroutineScope, private val storage: AppleStorage) {
+internal class ApplePresets(private val scope: CoroutineScope, private val storage: AppleStorage, private val lock: Mutex) {
     var rows by mutableStateOf<List<StoredPreset>?>(null)
         private set
     var error by mutableStateOf<String?>(null)
-    private val lock = Mutex()
 
     fun runOperation(operation: PresetStore.() -> List<StoredPreset>) = scope.async(start = CoroutineStart.UNDISPATCHED) {
         lock.withLock {
@@ -35,7 +34,7 @@ internal class ApplePresets(private val scope: CoroutineScope, private val stora
 }
 
 @Composable
-internal fun ApplePresetEditor(model: ApplePresets, config: MetronomeConfig, load: (MetronomeConfig) -> Unit) {
+internal fun ApplePresetEditor(model: ApplePresets, config: MetronomeConfig, samples: AppleSamples, load: (MetronomeConfig) -> Unit) {
     LaunchedEffect(model) {
         if (model.rows == null) model.runOperation { read() }.await()
     }
@@ -58,7 +57,8 @@ internal fun ApplePresetEditor(model: ApplePresets, config: MetronomeConfig, loa
                 load = { _, value ->
                     when {
                         value == null -> model.error = "Nie można odczytać tego presetu. Nie został zmieniony."
-                        value.sound.customSampleId != null -> model.error = "Brak wybranego sampla."
+                        samples.busy -> model.error = "Poczekaj na zakończenie zmian w bibliotece."
+                        samples.missing(value) -> model.error = "Brak wybranego sampla."
                         else -> {
                             model.error = null
                             load(value)

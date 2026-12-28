@@ -12,8 +12,6 @@ import kotlinx.coroutines.withContext
 import org.openmetronome.audio.*
 import org.openmetronome.domain.audio.SamplePcm
 
-data class CustomSampleItem(val id: String, val name: String, val available: Boolean)
-
 /** All file operations run on IO. The audio thread receives memory-only, immutable snapshots. */
 class CustomSampleRepository(private val db: PracticeDatabase, private val directory: File) : SampleBankSource {
     private val gate = Any()

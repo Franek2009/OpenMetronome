@@ -44,7 +44,7 @@ internal class BufferedPlayback(
 
     private var current: Session? = null
 
-    fun start(config: MetronomeConfig) = dispatch {
+    fun start(config: MetronomeConfig, customSamples: Map<String, ShortArray> = emptyMap()) = dispatch {
         if (current != null) return@dispatch
         publish(AudioEngineState(PlaybackStatus.STARTING))
         val session = try {
@@ -60,7 +60,7 @@ internal class BufferedPlayback(
             session.rate = rate
             val blockFrames = rate / 50
             session.samples = ShortArray(blockFrames)
-            session.renderer = PcmRenderer(rate, config, onConfiguration = session.timeline::record) { beat, silent ->
+            session.renderer = PcmRenderer(rate, config, customSamples = customSamples, onConfiguration = session.timeline::record) { beat, silent ->
                 session.upcoming.addLast(PlaybackPulse(beat.frame, beat.barIndex, beat.beatInBar, silent,
                     session.renderer.activeConfig, session.renderer.appliedConfig))
             }

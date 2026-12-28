@@ -23,7 +23,7 @@ z przeniesionego kodu. Nie utrzymujemy dwóch produkcyjnych silników.
 3. **Silnik i reguły — w toku.** Wspólny moduł obejmuje konfigurację metronomu,
    metrum, akcenty, podziały, Tap Tempo, rampy, wyciszenia i plan odliczania.
    Wspólny harmonogram wyznacza ramki uderzeń, a renderer wytwarza bufory PCM.
-   Wyjście audio, odczyt plików WAV i rejestrator diagnostyczny pozostają zależne od platformy.
+   Odczyt WAV i przygotowywanie klików są wspólne. Wyjście audio i rejestrator diagnostyczny pozostają zależne od platformy.
    Moduł `:shared` obejmuje także format konfiguracji, reguły nazw presetów,
    grupowanie odtworzeń i korekty, analizę sesji, wykresy, serie i cele.
    Podział przedziałów na dni uwzględnia granice strefy czasowej podane przez
@@ -45,7 +45,7 @@ z przeniesionego kodu. Nie utrzymujemy dwóch produkcyjnych silników.
    Android zachowuje Room. Na iOS presety trafiają do prywatnego pliku JSON
    w Application Support. Zapis wymaga poprawnego odczytu poprzedniej listy.
    Test w `iosTest` otwiera ponownie izolowany plik po zmianach. Do sprawdzenia
-   pozostaje restart całej aplikacji. Własne sample wymagają biblioteki iOS.
+   pozostaje restart całej aplikacji.
    Dziennik na iOS obsługuje ręczne wpisy, szybki wybór 15/30/45/60 minut,
    historię, edycję i usuwanie. Przy zmianie czasu formularz odrzuca godziny
    nieistniejące i niejednoznaczne. Wariant na urządzenia Apple zapisuje
@@ -75,9 +75,13 @@ z przeniesionego kodu. Nie utrzymujemy dwóch produkcyjnych silników.
    umożliwia wybór ręczny lub zgodny z systemem, edycję własnych palet,
    import, eksport i udostępnianie pojedynczego motywu JSON w wersji 1.
    Sprawdzić selektor, anulowanie, udostępnianie na iPadzie i faktyczne
-   przełączanie dzień/noc. Pozostają biblioteka sampli, CSV i kopie.
-   Sprawdzić mały
-   ekran, zmianę rozmiaru okna iPada, obrót, duży tekst, TalkBack i VoiceOver.
+   przełączanie dzień/noc.
+   Oba systemy używają tego samego wyboru brzmienia, regulacji głośności
+   i edytora [biblioteki sampli](CUSTOM-SAMPLES.md). Na iOS biblioteka
+   przechowuje do 32 klików z własnymi identyfikatorami. Na urządzeniach
+   sprawdzić import z Plików, anulowanie, MP3 i OGG, zmianę brzmienia podczas
+   gry i ponowne otwarcie presetów po restarcie.
+   Pozostają CSV i kopie. Sprawdzić mały ekran, zmianę rozmiaru okna iPada, obrót, duży tekst, TalkBack i VoiceOver.
 6. **Widgety.** Dodać natywne rozszerzenie WidgetKit. Sprawdzić sześć
    przypadków użycia z tabeli, także po zamknięciu i wznowieniu aplikacji.
    Odnotować różnice wynikające z wersji systemu i ograniczeń odświeżania.
@@ -95,7 +99,7 @@ z przeniesionego kodu. Nie utrzymujemy dwóch produkcyjnych silników.
 | PCM | `PcmRenderer` przyjmuje źródło losowości oraz opcjonalny `PcmTraceSink`. Porównujemy próbki i zdarzenia dla różnych rozmiarów bufora, akcentów, ciszy, odliczania i ramp. Zachowujemy testy historycznych brzmień na JVM i analizę PCM offline. |
 | Wyjście i tło | Android zachowuje `AndroidPcmSink` i `MetronomeService`. Na iOS kolejka szeregowa wypełnia pięć buforów po 20 ms. Puls śledzi pozycję [AVAudioPlayerNode](https://developer.apple.com/documentation/avfaudio/avaudioplayernode). Projekt deklaruje tryb tła `audio` i używa [AVAudioSession z kategorią playback](https://developer.apple.com/documentation/avfaudio/avaudiosession/category-swift.struct/playback). Sprawdzić blokadę ekranu, przerwanie, zmianę wyjścia i bezpieczny Stop bez podwójnego zapisu. |
 | Trwałość danych | Zachować Android Room 7, DataStore, identyfikatory, historię, kolejkę zapisów i odzyskiwanie po błędzie. Nie zmieniać magazynu podczas wydzielania reguł. Na iOS wdrożyć magazyn lokalny za tymi samymi interfejsami. Przetestować zamknięcie procesu, brak miejsca i przerwany import na izolowanych danych. |
-| Pliki | Systemowe wybieranie plików i dekodowanie sampli pozostają natywne. Sprawdzić FIT i duplikaty, WAV/MP3/OGG, CSV, JSON motywu oraz kopie v1/v2/v3. Wykonać wymianę kopii v3 Android ↔ iOS. Własne motywy przenosić pojedynczo przez JSON, wybór dzień/noc testować osobno. |
+| Pliki | Systemowe wybieranie plików i dekodowanie skompresowanego audio pozostają natywne. Sprawdzić FIT i duplikaty, WAV/MP3/OGG, CSV, JSON motywu oraz kopie v1/v2/v3. Wykonać wymianę kopii v3 Android ↔ iOS. Własne motywy przenosić pojedynczo przez JSON, wybór dzień/noc testować osobno. |
 | Widgety | Zachować Mini Metronom, Sterowanie metronomem, Statystyki ćwiczeń, Dodaj aktywność, Szablon aktywności i Skróty aktywności. Na Apple użyć SwiftUI, współdzielonej migawki w App Group i [App Intents](https://developer.apple.com/documentation/widgetkit/adding-interactivity-to-widgets-and-live-activities). Sterowanie kierować do jednej sesji aplikacji. Sprawdzić Start/Stop i procenty na urządzeniu. Uwzględnić [budżet odświeżeń WidgetKit](https://developer.apple.com/documentation/widgetkit/keeping-a-widget-up-to-date). |
 
 ## Weryfikacja bez własnego sprzętu Apple
