@@ -57,8 +57,10 @@ final class InstrumentUITests: XCTestCase {
         XCTAssertTrue(save.waitForExistence(timeout: 20))
         capture("Presets")
         find("navigation-Statystyki").tap()
-        find("journal-practice").tap()
         find("journal-Historia").tap()
+        _ = find("journal-fit")
+        _ = find("journal-empty")
+        find("journal-practice").tap()
         _ = find("journal-grouping")
         // The silent preview must never create a real playback record.
         _ = find("journal-empty")

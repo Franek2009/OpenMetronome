@@ -57,15 +57,16 @@ class ManualJournal internal constructor(private val file: ManualJournalFile) {
 }
 
 fun manualJournalTotals(rows: List<MusicActivity>, now: Long, zoneId: String,
-    sliceAt: (Long) -> MusicDaySlice): MusicTotals = journalTotals(rows, emptyList(), now, zoneId, sliceAt)
+    sliceAt: (Long) -> MusicDaySlice): MusicTotals = journalTotals(rows, emptyList(), now, zoneId, sliceAt = sliceAt)
 
 fun journalTotals(rows: List<MusicActivity>, sessions: List<PlaybackSummary>, now: Long, zoneId: String,
+    preferences: JournalPreferences = JournalPreferences(),
     sliceAt: (Long) -> MusicDaySlice): MusicTotals {
     val ranges = (rows.filter { it.deletedAt == null }.flatMap { row ->
         row.details.intervals.map { MusicStatisticsRange(it.startAt, it.endAt, false) }
     } + sessions.map { MusicStatisticsRange(it.startedAt, it.durationMs, true) }).sortedBy { it.startAt }
     val today = sliceAt(now).epochDay
     val monthStart = today + 1 - journalTime(now, zoneId).date.takeLast(2).toInt()
-    return MusicStatisticsCore.calculate(ranges, now, today, monthStart, StatisticsPreferences().activeDayMinutes,
-        weeklyGoalDays = null, sliceAt = sliceAt)
+    return MusicStatisticsCore.calculate(ranges, now, today, monthStart, preferences.musicDayMinutes,
+        weeklyGoalDays = preferences.weeklyGoalDays, sliceAt = sliceAt)
 }

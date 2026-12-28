@@ -1,13 +1,11 @@
 package org.openmetronome.data
 
-import java.io.ByteArrayOutputStream
-import java.io.DataOutputStream
-import java.security.MessageDigest
+import org.openmetronome.domain.fit.withFitHash
 import org.openmetronome.domain.fit.FitSession
 import org.openmetronome.domain.fit.FitSessionSummary
 import org.openmetronome.domain.model.MusicActivityInterval
 
-internal data class FitImportIdentity(
+data class FitImportIdentity(
     val fileSha256: String,
     val ordinal: Int,
     val fingerprint: String,
@@ -43,27 +41,31 @@ internal data class FitImportIdentity(
                 }
                 is FitSession.Invalid -> error("Invalid FIT session")
             }
-            val bytes = ByteArrayOutputStream()
-            DataOutputStream(bytes).use { out ->
-                out.write("OpenMetronome/FIT/fingerprint/v1\u0000".toByteArray(Charsets.US_ASCII))
-                out.writeLong(summary.startAt)
-                out.writeLong(summary.endAt)
-                out.writeLong(summary.reportedElapsedMs)
-                out.writeLong(summary.reportedTimerMs)
-                out.writeBoolean(summary.reportedEndAt != null)
-                summary.reportedEndAt?.let(out::writeLong)
-                out.writeInt(summary.sport ?: -1)
-                out.writeInt(summary.subSport ?: -1)
-                out.writeLong(resolution ?: 0)
-                out.writeInt(intervals.size)
-                for (interval in intervals) {
-                    out.writeLong(interval.startAt)
-                    out.writeLong(interval.endAt)
-                }
+            // The v1 identity uses the exact big-endian layout of Android DataOutputStream.
+            val prefix = "OpenMetronome/FIT/fingerprint/v1\u0000".encodeToByteArray()
+            val bytes = ByteArray(prefix.size + 53 + (if (summary.reportedEndAt != null) 8 else 0) + intervals.size * 16)
+            prefix.copyInto(bytes)
+            var cursor = prefix.size
+            fun number(value: Long, width: Int = 8) {
+                for (i in width - 1 downTo 0) bytes[cursor++] = (value ushr (8 * i)).toByte()
             }
-            val digest = MessageDigest.getInstance("SHA-256").digest(bytes.toByteArray())
-            return FitImportIdentity(fileSha256, session.ordinal,
-                digest.joinToString("") { "%02x".format(it.toInt() and 255) }, summary, resolution)
+            number(summary.startAt)
+            number(summary.endAt)
+            number(summary.reportedElapsedMs)
+            number(summary.reportedTimerMs)
+            bytes[cursor++] = if (summary.reportedEndAt == null) 0 else 1
+            summary.reportedEndAt?.let { number(it) }
+            number((summary.sport ?: -1).toLong(), 4)
+            number((summary.subSport ?: -1).toLong(), 4)
+            number(resolution ?: 0)
+            number(intervals.size.toLong(), 4)
+            for (interval in intervals) {
+                number(interval.startAt)
+                number(interval.endAt)
+            }
+            check(cursor == bytes.size)
+            val fingerprint = withFitHash { it.update(bytes, bytes.size); it.digest().toHexString() }
+            return FitImportIdentity(fileSha256, session.ordinal, fingerprint, summary, resolution)
         }
 
         private fun withinOneSecond(first: Long, second: Long): Boolean {

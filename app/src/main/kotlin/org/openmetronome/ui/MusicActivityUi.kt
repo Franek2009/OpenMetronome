@@ -143,21 +143,10 @@ internal fun GroupingSettings(data: AppData) {
 
 @Composable
 private fun MusicSettingsDialog(value: MusicStatisticsPreferences, close: () -> Unit, save: (MusicStatisticsPreferences) -> Unit) {
-    var zone by rememberSaveable { mutableStateOf(value.zone.id) }
-    var day by rememberSaveable { mutableStateOf(value.activeDayMinutes.toString()) }
-    var goal by rememberSaveable { mutableStateOf((value.weeklyGoalDays ?: 5).toString()) }
-    var enabled by rememberSaveable { mutableStateOf(value.weeklyGoalDays != null) }
-    val result = runCatching { MusicStatisticsPreferences(ZoneId.of(zone), day.toInt(), if (enabled) goal.toInt() else null) }.getOrNull()
-    AlertDialog(onDismissRequest = close, title = { Text("Statystyki muzyczne") }, text = {
-        Column(Modifier.verticalScroll(rememberScrollState())) {
-            OutlinedTextField(day, { day = it }, label = { Text("Aktywny dzień, minuty") })
-            OutlinedTextField(zone, { zone = it }, label = { Text("Strefa czasowa, np. Europe/Warsaw") })
-            Row { Text("Cel tygodniowy"); Switch(enabled, { enabled = it }) }
-            if (enabled) OutlinedTextField(goal, { goal = it }, label = { Text("Aktywne dni (1–7)") })
-            if (result == null) Text("Sprawdź ustawienia.", color = MaterialTheme.colorScheme.error)
-        }
-    }, confirmButton = { TextButton({ result?.let(save) }, enabled = result != null) { Text("Zapisz") } },
-        dismissButton = { TextButton(close) { Text("Anuluj") } })
+    JournalMusicSettings(JournalPreferences(musicZone = value.zone.id, musicDayMinutes = value.activeDayMinutes,
+        weeklyGoalDays = value.weeklyGoalDays), close) {
+        save(MusicStatisticsPreferences(ZoneId.of(it.musicZone), it.musicDayMinutes, it.weeklyGoalDays))
+    }
 }
 
 @Composable
@@ -244,31 +233,9 @@ internal fun GroupedHistory(data: AppData, sessions: List<PracticeHistoryPlaybac
 
 @Composable
 private fun FitActivityEditDialog(activity: MusicActivity, data: AppData, close: () -> Unit) {
-    var kind by rememberSaveable(activity.id) { mutableStateOf(activity.details.kind.name) }
-    var instrument by rememberSaveable(activity.id) { mutableStateOf(activity.details.instrument.orEmpty()) }
-    var note by rememberSaveable(activity.id) { mutableStateOf(activity.details.note.orEmpty()) }
     val editor: MusicActivitySaveViewModel = viewModel()
     val state by editor.state.collectAsStateWithLifecycle()
-    LaunchedEffect(state) { if (state == ActivitySaveState.SAVED) { editor.reset(); close() } }
-    val saving = state == ActivitySaveState.SAVING
-    AlertDialog(onDismissRequest = { if (!saving) { editor.reset(); close() } }, title = { Text("Edytuj aktywność FIT") },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState())) {
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    MusicActivityKind.entries.forEach { item ->
-                        FilterChip(kind == item.name, { kind = item.name }, label = { Text(item.label()) }, enabled = !saving)
-                    }
-                }
-                OutlinedTextField(instrument, { instrument = it.take(120) }, label = { Text("Instrument") }, enabled = !saving)
-                OutlinedTextField(note, { note = it.take(2000) }, label = { Text("Notatka") }, enabled = !saving)
-                if (state == ActivitySaveState.FAILED) Text("Nie udało się zapisać zmian.")
-            }
-        },
-        confirmButton = { TextButton({
-            editor.save(data, activity.details.copy(kind = MusicActivityKind.valueOf(kind),
-                instrument = instrument.trim().ifEmpty { null }, note = note.trim().ifEmpty { null }), activity.id)
-        }, enabled = !saving) { Text("Zapisz") } },
-        dismissButton = { TextButton({ editor.reset(); close() }, enabled = !saving) { Text("Anuluj") } })
+    FitDescriptionDialog(activity, state, { editor.reset(); close() }) { editor.save(data, it, activity.id) }
 }
 
 @Composable
@@ -278,46 +245,13 @@ private fun FitIntervalDialog(
     editor: FitIntervalSaveViewModel,
     close: () -> Unit,
 ) {
-    var text by rememberSaveable(activity.id) { mutableStateOf("") }
-    var message by rememberSaveable(activity.id) { mutableStateOf<String?>(null) }
     val state by editor.state.collectAsStateWithLifecycle()
-    val saving = state == ActivitySaveState.SAVING
-    LaunchedEffect(state) { if (state == ActivitySaveState.SAVED) close() }
     val origin by produceState<FitActivityOrigin?>(null, activity.id) {
         value = runCatching { data.fitOrigin(activity.id) }.getOrNull()
     }
-    AlertDialog(onDismissRequest = { if (!saving) close() }, title = { Text("Uzupełnij przedziały") },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState())) {
-                Text("Podaj każdy przedział w osobnym wierszu jako początek i koniec w sekundach od początku aktywności, np. 0-60.")
-                Text("Raportowany czas aktywny: ${dailyPracticeDuration(activity.details.timerDurationMs)}")
-                origin?.let {
-                    Text("Raportowany czas całkowity: ${dailyPracticeDuration(it.reportedElapsedMs)}")
-                    Text("Przyczyna: ${fitReason(it.summaryReasonCode)}")
-                }
-                OutlinedTextField(text, { text = it }, label = { Text("Przedziały w sekundach") }, enabled = !saving)
-                message?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-                if (state == ActivitySaveState.FAILED) Text("Przedziały muszą mieścić się w czasie aktywności i odpowiadać raportowanemu czasowi.", color = MaterialTheme.colorScheme.error)
-            }
-        },
-        confirmButton = { TextButton({
-            val intervals = runCatching {
-                text.lineSequence().filter { it.isNotBlank() }.map { line ->
-                    val values = line.split("-")
-                    require(values.size == 2)
-                    val start = Math.addExact(activity.details.startAt, Math.multiplyExact(values[0].trim().toLong(), 1000))
-                    val end = Math.addExact(activity.details.startAt, Math.multiplyExact(values[1].trim().toLong(), 1000))
-                    MusicActivityInterval(start, end)
-                }.toList().also { require(it.isNotEmpty()) }
-            }.getOrNull()
-            if (intervals == null) message = "Sprawdź zapis przedziałów."
-            else {
-                editor.save(data, activity, intervals)
-            }
-        }, enabled = !saving) { Text("Zapisz") } },
-        dismissButton = { TextButton(close, enabled = !saving) { Text("Anuluj") } })
+    FitIntervalsDialog(activity, state, origin?.reportedElapsedMs, origin?.let { fitReason(it.summaryReasonCode) },
+        close) { editor.save(data, activity, it) }
 }
-
 
 private fun fitReason(code: Int?) = when (code) {
     1 -> "Brak granic timera"

@@ -62,9 +62,13 @@ z przeniesionego kodu. Nie utrzymujemy dwóch produkcyjnych silników.
    Korekty pozostają w oddzielnym pliku. Zmiana zapisanej historii po
    podglądzie wymaga ponownego potwierdzenia. Oba zakresy pokazują aktywne
    dni, serie i wykresy. Analiza metronomu odczytuje przebieg na żądanie.
-   Pozostaje sprawdzić restart oraz przerwania na urządzeniu, przenieść
-   import FIT, konfigurowalne progi statystyk, cele, kalendarz, motywy, import
-   i kopie wraz z testami restartu. Sprawdzić mały
+   Dziennik umożliwia ustawienie progów, strefy i celu tygodniowego.
+   Import Garmin FIT korzysta ze wspólnego czytnika, podglądu i reguł
+   wykrywania duplikatów. Na iOS historię FIT przechowuje osobny plik.
+   Sprawdzić na urządzeniu wybór wielu dokumentów, anulowanie, odczyt
+   z zewnętrznego źródła, restart aplikacji oraz przerwania odtwarzania.
+   Pozostają kalendarz, motywy, biblioteka sampli, CSV i kopie.
+   Sprawdzić mały
    ekran, zmianę rozmiaru okna iPada, obrót, duży tekst, TalkBack i VoiceOver.
 6. **Widgety.** Dodać natywne rozszerzenie WidgetKit. Sprawdzić sześć
    przypadków użycia z tabeli, także po zamknięciu i wznowieniu aplikacji.

@@ -28,9 +28,11 @@ class AppleStorage(testId: String? = null) {
         return checkNotNull(directory.path) + "/" + name
     }
 
-    fun analyze(rows: List<PlaybackSummary>) = AppleSessionFiles(this).analyze(rows)
+    fun analyze(rows: List<PlaybackSummary>, preferences: StatisticsPreferences = StatisticsPreferences()) =
+        AppleSessionFiles(this).analyze(rows, preferences)
     fun presets() = PresetStore(ApplePresetFile(path("presets.json")))
     fun journal() = ManualJournal(AppleJournalFile(path("manual-activities.json")))
+    fun fit() = FitJournal(AppleFitFile(path("fit-activities.json")))
 
     fun loadConfiguration(): MetronomeConfig {
         val data = readAppleFile(path("configuration.json")) ?: return MetronomeConfig()
@@ -47,4 +49,22 @@ class AppleStorage(testId: String? = null) {
         val data = checkNotNull(NSJSONSerialization.dataWithJSONObject(document, options = 0u, error = null))
         check(data.writeToFile(path("configuration.json"), atomically = true))
     }
+}
+
+fun AppleStorage.loadJournalPreferences(): JournalPreferences {
+    val data = readAppleFile(path("statistics.json")) ?: return JournalPreferences()
+    val doc = NSJSONSerialization.JSONObjectWithData(data, options = 0u, error = null) as Map<*, *>
+    fun field(key: String) = doc[key] as String
+    require(doc.size == 6 && field("version") == "1")
+    return JournalPreferences(StatisticsPreferences(field("minimum").toInt(), field("practiceDay").toInt()),
+        field("zone").ifEmpty { null }, field("musicDay").toInt(), field("goal").ifEmpty { null }?.toInt())
+}
+
+fun AppleStorage.saveJournalPreferences(previous: JournalPreferences, value: JournalPreferences) {
+    check(loadJournalPreferences() == previous)
+    val doc = mapOf("version" to "1", "minimum" to value.practice.minimumSessionSeconds.toString(),
+        "practiceDay" to value.practice.activeDayMinutes.toString(), "zone" to value.musicZone.orEmpty(),
+        "musicDay" to value.musicDayMinutes.toString(), "goal" to value.weeklyGoalDays?.toString().orEmpty())
+    val data = checkNotNull(NSJSONSerialization.dataWithJSONObject(doc, options = 0u, error = null))
+    check(data.writeToFile(path("statistics.json"), atomically = true))
 }
