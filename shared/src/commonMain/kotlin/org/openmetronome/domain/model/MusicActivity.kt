@@ -1,7 +1,8 @@
 package org.openmetronome.domain.model
 
-import java.time.ZoneId
-import java.util.UUID
+import kotlin.uuid.Uuid
+import org.openmetronome.data.subtractExact
+import org.openmetronome.data.requireJournalZone
 import kotlin.math.abs
 
 enum class MusicActivityKind { LESSON, INDIVIDUAL_PRACTICE, ENSEMBLE_REHEARSAL, CONCERT, OTHER }
@@ -10,7 +11,7 @@ enum class MusicActivitySource { MANUAL, FIT }
 
 /** Half-open interval on the UTC timeline. */
 data class MusicActivityInterval(val startAt: Long, val endAt: Long) {
-    init { require(endAt > startAt); Math.subtractExact(endAt, startAt) }
+    init { require(endAt > startAt); subtractExact(endAt, startAt) }
 }
 
 data class MusicActivityDetails(
@@ -26,8 +27,8 @@ data class MusicActivityDetails(
     val note: String? = null,
 ) {
     init {
-        val elapsed = Math.subtractExact(endAt, startAt)
-        ZoneId.of(zoneId)
+        val elapsed = subtractExact(endAt, startAt)
+        requireJournalZone(zoneId)
         require(timerDurationMs in 1..elapsed)
         require(instrument == null || (instrument.isNotBlank() && instrument.length <= 120))
         require(note == null || (note.isNotBlank() && note.length <= MAX_NOTE_LENGTH))
@@ -58,7 +59,7 @@ data class MusicActivityDetails(
         fun manual(kind: MusicActivityKind, startAt: Long, endAt: Long, zoneId: String,
             instrument: String? = null, note: String? = null) =
             MusicActivityDetails(kind, MusicActivitySource.MANUAL, startAt, endAt, zoneId,
-                Math.subtractExact(endAt, startAt), 1, listOf(MusicActivityInterval(startAt, endAt)),
+                subtractExact(endAt, startAt), 1, listOf(MusicActivityInterval(startAt, endAt)),
                 instrument?.trim()?.takeIf { it.isNotEmpty() }, note?.trim()?.takeIf { it.isNotEmpty() })
     }
 }
@@ -71,7 +72,7 @@ data class MusicActivity(
     val deletedAt: Long? = null,
 ) {
     init {
-        require(UUID.fromString(id).toString() == id)
+        require(Uuid.parse(id).toString() == id)
         require(updatedAt >= createdAt)
         require(deletedAt == null || deletedAt in createdAt..updatedAt)
     }

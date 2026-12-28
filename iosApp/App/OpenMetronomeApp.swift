@@ -17,9 +17,11 @@ private struct InstrumentView: UIViewControllerRepresentable {
 
     func makeCoordinator() -> AppleInstrument {
         #if targetEnvironment(simulator)
-        return AppleInstrument(nativeAudio: false)
+        let testId = CommandLine.arguments.first { $0.hasPrefix("--ui-test-id=") }
+            .map { String($0.dropFirst("--ui-test-id=".count)) }
+        return AppleInstrument(nativeAudio: false, testId: testId)
         #else
-        return AppleInstrument(nativeAudio: true)
+        return AppleInstrument(nativeAudio: true, testId: nil)
         #endif
     }
 

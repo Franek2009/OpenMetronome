@@ -276,13 +276,7 @@ private fun StatisticsScreen(data: AppData, model: MetronomeViewModel) {
             }
         }
         if (statisticsPage == 0) {
-            Text("Szybki wpis · ćwiczenia", style = MaterialTheme.typography.titleSmall)
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                listOf(15, 30, 45, 60).forEach { amount ->
-                    FilledTonalButton({ quickMinutes = amount }, shape = MaterialTheme.shapes.medium,
-                        contentPadding = PaddingValues(horizontal = 8.dp)) { Text("$amount min") }
-                }
-            }
+            QuickActivities { quickMinutes = it }
         }
         if (!musicScope && statisticsPage == 0) DailyPracticeCard(data, today)
         if (!musicScope) TextButton({ thresholdsOpen = true }, enabled = preferences != null) {
@@ -433,30 +427,6 @@ private fun StatisticsScreen(data: AppData, model: MetronomeViewModel) {
                 data.importBackup({ checkNotNull(resolver.openInputStream(uri)) }, model::setConfig)
             }, enabled = backupEnabled) { Text("Przywróć") } }, dismissButton = { TextButton({ pendingImportPath = null }) { Text("Anuluj") } })
     }
-}
-
-private fun statisticsDuration(ms: Long, unitSpace: String = " "): String {
-    fun quantity(value: Long, unit: String) = "$value$unitSpace$unit"
-    return when {
-        ms >= 3_600_000 -> "${quantity(ms / 3_600_000, "h")} ${quantity((ms / 60_000) % 60, "min")}"
-        ms >= 60_000 -> "${quantity(ms / 60_000, "min")} ${quantity((ms / 1000) % 60, "s")}"
-        else -> quantity(ms / 1000, "s")
-    }
-}
-
-@Composable
-internal fun DurationSummaryCard(label: String, durationMs: Long?, modifier: Modifier = Modifier, detail: String? = null) {
-    val value = durationMs?.let { statisticsDuration(it, unitSpace = "\u00A0") } ?: "—"
-    SummaryCard(label, value, modifier, detail)
-}
-
-@Composable
-private fun SummaryCard(label: String, value: String, modifier: Modifier = Modifier, detail: String? = null) {
-    Card(modifier) { Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text(label, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelLarge)
-        Text(value, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-        detail?.let { Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall) }
-    } }
 }
 
 @Composable

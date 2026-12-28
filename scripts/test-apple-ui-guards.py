@@ -9,6 +9,17 @@ ui = runpy.run_path(str(Path(__file__).with_name("test-apple-ui.py")))
 
 
 class AppleUIGuards(unittest.TestCase):
+    @patch("subprocess.check_output")
+    @patch("subprocess.run")
+    def test_xcode_failure_reports_assertion_without_masking_exit_code(self, invoke, output):
+        invoke.side_effect = [None, subprocess.CalledProcessError(65, "xcodebuild")]
+        output.return_value = b'{"testFailures":[{"failureText":"Missing tempo-121"}]}'
+        with patch("sys.stderr") as stderr, self.assertRaises(subprocess.CalledProcessError) as failure:
+            ui["run_on_simulator"](".", ["xcodebuild"], "pad", "pad.xcresult")
+        self.assertIn("Missing tempo-121", str(stderr.write.call_args_list))
+        self.assertEqual(failure.exception.returncode, 65)
+        self.assertEqual(invoke.call_count, 2)
+
     def test_matrix_runs_exactly_the_requested_family_or_fails(self):
         phones = [{"name": "iPhone 17", "isAvailable": True, "udid": "phone"}]
         tablets = [{"name": "iPad Air", "isAvailable": True, "udid": "pad"}]

@@ -27,15 +27,16 @@ z przeniesionego kodu. Nie utrzymujemy dwóch produkcyjnych silników.
    Moduł `:shared` obejmuje także format konfiguracji, reguły nazw presetów,
    grupowanie odtworzeń i korekty, analizę sesji, wykresy, serie i cele.
    Podział przedziałów na dni uwzględnia granice strefy czasowej podane przez
-   platformę. Android korzysta z `java.time`. Dla iOS pozostaje przygotowanie
-   i sprawdzenie odpowiednika oraz podłączenie trwałego zapisu danych.
+   platformę. Android korzysta z `java.time`, a iOS z Foundation. Wspólny
+   model aktywności waliduje wpisy ręczne i przedziały z plików FIT.
 4. **Wspólny ekran — w weryfikacji.** Android i podgląd Apple korzystają
    z Compose Multiplatform w `:sharedUi`. Obejmują regulację tempa, Tap Tempo,
    metrum, podziały, akcenty, trening, pełny ekran i blokadę dotyku.
    Android zachowuje dotychczasową usługę, brzmienia, ustawienia i zapis.
    Na symulatorze Start uruchamia cichą symulację PCM w pamięci. Wyjście z aktywnego
-   okna zatrzymuje symulację. Bieżące ustawienia metronomu na iOS nadal
-   resetują się przy ponownym uruchomieniu aplikacji.
+   okna zatrzymuje symulację. iOS wczytuje ostatnią zapisaną konfigurację
+   metronomu przed udostępnieniem edycji. Błąd odczytu wstrzymuje zapis.
+   Po błędzie zapisu użytkownik może ponowić próbę.
    [Testy uruchomienia](CI.md) obejmują symulatory telefonu i tabletu.
    W wariancie dla urządzeń Start aktywuje sesję audio i uruchamia AVAudioEngine.
    Przerwanie lub zmiana urządzenia kończy odtwarzanie. Wznowienie wymaga Start.
@@ -45,8 +46,12 @@ z przeniesionego kodu. Nie utrzymujemy dwóch produkcyjnych silników.
    w Application Support. Zapis wymaga poprawnego odczytu poprzedniej listy.
    Test w `iosTest` otwiera ponownie izolowany plik po zmianach. Do sprawdzenia
    pozostaje restart całej aplikacji. Własne sample wymagają biblioteki iOS.
-   Dalej przenosić po jednym obszarze wraz z zapisem i testem restartu.
-   Kolejność to Dziennik, statystyki, ustawienia, motywy, import i kopie. Sprawdzić mały
+   Dziennik na iOS obsługuje ręczne wpisy, szybki wybór 15/30/45/60 minut,
+   historię, edycję i usuwanie. Podsumowanie liczy wspólny czas nakładających
+   się wpisów tylko raz. Przy zmianie czasu formularz odrzuca godziny
+   nieistniejące i niejednoznaczne. Na iOS trzeba jeszcze podłączyć zapis
+   sesji metronomu i import FIT. Dalej przenosić statystyki, pozostałe ustawienia, motywy, import
+   i kopie wraz z testami restartu. Sprawdzić mały
    ekran, zmianę rozmiaru okna iPada, obrót, duży tekst, TalkBack i VoiceOver.
 6. **Widgety.** Dodać natywne rozszerzenie WidgetKit. Sprawdzić sześć
    przypadków użycia z tabeli, także po zamknięciu i wznowieniu aplikacji.

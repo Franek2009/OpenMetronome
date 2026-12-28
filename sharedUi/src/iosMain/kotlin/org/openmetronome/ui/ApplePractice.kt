@@ -1,11 +1,13 @@
 package org.openmetronome.ui
 
 import androidx.compose.foundation.layout.*
-import androidx.compose.material3.Surface
+import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.*
+import org.openmetronome.data.AppleStorage
+import org.openmetronome.data.ConfigurationWriter
 import kotlin.time.TimeSource
 import org.openmetronome.audio.*
 import org.openmetronome.domain.model.*
@@ -14,16 +16,69 @@ import org.openmetronome.ui.theme.PaletteTheme
 
 /** Both playback paths share the instrument. Only the simulator advances via display frames. */
 @Composable
-internal fun ApplePractice(active: Boolean, reduceMotion: Boolean, nativeAudio: Boolean) {
-    var config by remember { mutableStateOf(MetronomeConfig()) }
+internal fun ApplePractice(active: Boolean, reduceMotion: Boolean, nativeAudio: Boolean, storage: AppleStorage) {
+    var initial by remember(storage) { mutableStateOf<MetronomeConfig?>(null) }
+    var loadFailed by remember(storage) { mutableStateOf(false) }
+    LaunchedEffect(storage, loadFailed) {
+        if (loadFailed || initial != null) return@LaunchedEffect
+        try {
+            initial = withContext(Dispatchers.Default) { storage.loadConfiguration() }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            loadFailed = true
+        }
+    }
+
+    val appearance = remember { Appearance(automatic = true) }
+    PaletteTheme(appearance.current(androidx.compose.foundation.isSystemInDarkTheme())) {
+        Surface {
+            val loaded = initial
+            when {
+                loaded != null -> PracticeContent(active, reduceMotion, nativeAudio, storage, loaded)
+                loadFailed -> Column(Modifier.safeDrawingPadding().padding(16.dp)) {
+                    Text("Nie udało się odczytać ustawień. Zapis jest wstrzymany.")
+                    TextButton({ loadFailed = false }) { Text("Spróbuj ponownie") }
+                }
+                else -> Text("Wczytywanie ustawień…", Modifier.safeDrawingPadding().padding(16.dp))
+            }
+        }
+    }
+}
+
+@Composable
+private fun PracticeContent(active: Boolean, reduceMotion: Boolean, nativeAudio: Boolean,
+    storage: AppleStorage, initial: MetronomeConfig) {
+    var config by remember { mutableStateOf(initial) }
     var audio by remember { mutableStateOf(AudioEngineState()) }
     var fullscreen by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
-    val presets = remember(scope) { ApplePresets(scope) }
+    var saveFailed by remember { mutableStateOf(false) }
+    val writer = remember(storage, scope) {
+        ConfigurationWriter(initial, write = { value, done ->
+            scope.launch {
+                val success = try {
+                    withContext(Dispatchers.Default) { storage.saveConfiguration(value) }
+                    true
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    false
+                }
+                done(success)
+            }
+        }, onFailure = { saveFailed = it })
+    }
+    fun change(value: MetronomeConfig) {
+        config = value
+        writer.submit(value)
+    }
+    val presets = remember(scope, storage) { ApplePresets(scope, storage) }
+    val journal = remember(scope, storage) { AppleJournal(scope, storage) }
     var page by remember { mutableStateOf("Metronom") }
     val tap = remember { TapTempoEstimator() }
     val clock = remember { TimeSource.Monotonic.markNow() }
-    fun setTempo(bpm: Int) { config = config.copy(tempo = Tempo(bpm)) }
+    fun setTempo(bpm: Int) = change(config.copy(tempo = Tempo(bpm)))
     fun adjust(delta: Int) = setTempo((config.tempo.bpm + delta).coerceIn(Tempo.MIN_BPM, Tempo.MAX_BPM))
     val player = remember {
         if (nativeAudio) ApplePlayback { audio = it } else null
@@ -77,35 +132,35 @@ internal fun ApplePractice(active: Boolean, reduceMotion: Boolean, nativeAudio: 
             tap = if (fullscreen || page != "Metronom") null else ({ tap.tap(clock.elapsedNow().inWholeNanoseconds)?.let(::setTempo) }))
     }
 
-    val appearance = remember { Appearance(automatic = true) }
-    PaletteTheme(appearance.current(androidx.compose.foundation.isSystemInDarkTheme())) {
-        Surface {
-            if (fullscreen) {
-                PracticeDisplay(state, { fullscreen = false }, reduceMotion) { controls(it) }
-            } else {
-                Column(Modifier.fillMaxSize().safeDrawingPadding().consumeWindowInsets(WindowInsets.safeDrawing).imePadding()) {
-                    BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
-                        if (page == "Presety") {
-                            ApplePresetEditor(presets, config) {
-                                config = it
-                                page = "Metronom"
-                            }
-                        } else {
-                            InstrumentScreen(
-                                state = state, windowHeightDp = maxHeight.value, reduceMotion = reduceMotion,
-                                labels = InstrumentLabels("OpenMetronome", "${state.displayedConfig.tempo.bpm} BPM"),
-                                onTempoChange = ::setTempo, onIncreaseTempo = { adjust(1) }, onDecreaseTempo = { adjust(-1) },
-                                onTimeSignatureChange = { config = config.withTimeSignature(it) },
-                                onConfigChange = { config = it }, onResetTapTempo = tap::reset,
-                                onAdjustTempo = ::adjust, onBeatAccent = { config = config.cycleBeatAccent(it) },
-                                onFullscreen = { fullscreen = true }, playback = {},
-                            )
-                        }
+    if (fullscreen) {
+        PracticeDisplay(state, { fullscreen = false }, reduceMotion) { controls(it) }
+    } else {
+        Column(Modifier.fillMaxSize().safeDrawingPadding().consumeWindowInsets(WindowInsets.safeDrawing).imePadding()) {
+            if (saveFailed) {
+                TextButton({ writer.submit(config) }) { Text("Nie zapisano ustawień. Spróbuj ponownie") }
+            }
+            BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+                if (page == "Statystyki") {
+                    AppleJournalScreen(journal, active)
+                } else if (page == "Presety") {
+                    ApplePresetEditor(presets, config) {
+                        change(it)
+                        page = "Metronom"
                     }
-                    controls(false)
-                    AppNavigation(page, listOf("Metronom" to "Metronom", "Presety" to "Presety")) { page = it }
+                } else {
+                    InstrumentScreen(
+                        state = state, windowHeightDp = maxHeight.value, reduceMotion = reduceMotion,
+                        labels = InstrumentLabels("OpenMetronome", "${state.displayedConfig.tempo.bpm} BPM"),
+                        onTempoChange = ::setTempo, onIncreaseTempo = { adjust(1) }, onDecreaseTempo = { adjust(-1) },
+                        onTimeSignatureChange = { change(config.withTimeSignature(it)) },
+                        onConfigChange = ::change, onResetTapTempo = tap::reset,
+                        onAdjustTempo = ::adjust, onBeatAccent = { change(config.cycleBeatAccent(it)) },
+                        onFullscreen = { fullscreen = true }, playback = {},
+                    )
                 }
             }
+            controls(false)
+            AppNavigation(page, listOf("Metronom" to "Metronom", "Presety" to "Presety", "Statystyki" to "Dziennik")) { page = it }
         }
     }
 }

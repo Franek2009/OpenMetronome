@@ -12,7 +12,7 @@ import org.openmetronome.data.*
 import org.openmetronome.domain.model.MetronomeConfig
 
 /** Keep pending writes alive when the user switches tabs. */
-internal class ApplePresets(private val scope: CoroutineScope) {
+internal class ApplePresets(private val scope: CoroutineScope, private val storage: AppleStorage) {
     var rows by mutableStateOf<List<StoredPreset>?>(null)
         private set
     var error by mutableStateOf<String?>(null)
@@ -21,7 +21,7 @@ internal class ApplePresets(private val scope: CoroutineScope) {
     fun runOperation(operation: PresetStore.() -> List<StoredPreset>) = scope.async(start = CoroutineStart.UNDISPATCHED) {
         lock.withLock {
             try {
-                rows = withContext(Dispatchers.Default) { applePresetStore().operation() }
+                rows = withContext(Dispatchers.Default) { storage.presets().operation() }
                 error = null
                 true
             } catch (cancelled: CancellationException) {
