@@ -16,7 +16,7 @@ class SampleInPreset : IllegalStateException()
 class AppleSamplesFile internal constructor(private val storage: AppleStorage) {
     private val path get() = storage.path("samples.json")
 
-    private data class Row(val id: String, val name: String, val wav: String) {
+    private data class Row(val id: String, val name: String, val wav: String, val createdAt: Long = 0L) {
         fun pcm(): ShortArray? = try {
             require(wav.length <= 5200)
             SamplePcm.decodeCanonical(Base64.decode(wav))
@@ -34,9 +34,9 @@ class AppleSamplesFile internal constructor(private val storage: AppleStorage) {
             val row = it as Map<*, *>
             val id = row["id"] as String
             val name = row["name"] as String
-            require(row.size == 3 && Uuid.parse(id).toString() == id && ids.add(id))
+            require((row.size == 3 || (row.size == 4 && "createdAt" in row)) && Uuid.parse(id).toString() == id && ids.add(id))
             require(name.isNotBlank() && name.length <= 80)
-            Row(id, name, row["wav"] as String)
+            Row(id, name, row["wav"] as String, if ("createdAt" in row) (row["createdAt"] as String).toLong() else 0L)
         }
     }
 
@@ -49,13 +49,26 @@ class AppleSamplesFile internal constructor(private val storage: AppleStorage) {
         return SampleLibrarySnapshot(items, bank)
     }
 
+    internal fun backupSamples(): Pair<List<BackupSample>, Map<String, ByteArray>> {
+        val rows = rows()
+        val samples = rows.map { BackupSample(it.id, it.name, it.createdAt) }
+        return samples to rows.associate { it.id to SamplePcm.encodeCanonical(checkNotNull(it.pcm())) }
+    }
+
+    internal fun restore(backup: PortableBackup) {
+        replace(backup.metadata.samples.map {
+            Row(it.id, it.name, Base64.encode(backup.sampleFiles.getValue(it.id)), it.createdAt)
+        })
+    }
+
     fun read() = snapshot(rows())
     internal fun available(id: String) = rows().find { it.id == id }?.pcm() != null
 
     private fun replace(rows: List<Row>): SampleLibrarySnapshot {
         val next = snapshot(rows)
         val document = mapOf("version" to "1", "samples" to rows.map {
-            mapOf("id" to it.id, "name" to it.name, "wav" to it.wav)
+            val fields = mapOf("id" to it.id, "name" to it.name, "wav" to it.wav)
+            if (it.createdAt == 0L) fields else fields + ("createdAt" to it.createdAt.toString())
         })
         val data = checkNotNull(NSJSONSerialization.dataWithJSONObject(document, options = 0u, error = null))
         check(data.writeToFile(path, atomically = true))

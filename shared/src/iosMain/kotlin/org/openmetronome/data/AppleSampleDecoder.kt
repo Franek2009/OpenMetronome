@@ -9,7 +9,7 @@ import platform.AVFAudio.*
 import platform.Foundation.*
 
 internal fun decodeAppleSample(url: NSURL): SamplePcm.Audio {
-    val bytes = readSampleBytes(url)
+    val bytes = readAppleDocument(url, SamplePcm.MAX_BYTES)
     require(bytes.size >= 4)
     val suffix = when {
         bytes.decodeToString(0, 4) == "RIFF" -> return SamplePcm.decodeWav(bytes)
@@ -30,11 +30,11 @@ internal fun decodeAppleSample(url: NSURL): SamplePcm.Audio {
     } finally { NSFileManager.defaultManager.removeItemAtPath(path, error = null) }
 }
 
-private fun readSampleBytes(url: NSURL): ByteArray {
+internal fun readAppleDocument(url: NSURL, limit: Int): ByteArray {
     val access = url.startAccessingSecurityScopedResource()
     try {
         val stream = checkNotNull(NSInputStream.inputStreamWithURL(url))
-        val buffer = ByteArray(SamplePcm.MAX_BYTES + 1)
+        val buffer = ByteArray(limit + 1)
         var size = 0
         stream.open()
         try {
@@ -47,7 +47,7 @@ private fun readSampleBytes(url: NSURL): ByteArray {
                 }
             }
         } finally { stream.close() }
-        require(size <= SamplePcm.MAX_BYTES)
+        require(size <= limit)
         return buffer.copyOf(size)
     } finally { if (access) url.stopAccessingSecurityScopedResource() }
 }

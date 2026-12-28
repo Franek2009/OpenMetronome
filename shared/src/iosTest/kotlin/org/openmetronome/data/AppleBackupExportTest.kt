@@ -70,6 +70,24 @@ class AppleBackupExportTest {
                 assertEquals(4, prefs.musicStatistics?.weeklyGoalDays)
                 assertEquals(sample.id, samples.single().id)
             }
+            val testId = Uuid.random().toString()
+            val targetStore = AppleStorage(testId)
+            val plan = AppleRestorePlan.read(export.url)
+            val next = targetStore.restoreBackup(plan)
+            try {
+                val reopened = AppleStorage(testId)
+                val again = reopened.exportBackup(config, AppleSessionFiles(reopened).read())
+                try {
+                    val copy = AppleRestorePlan.read(again.url).data.backup
+                    assertEquals(restored.metadata, copy.metadata)
+                    assertContentEquals(restored.sampleFiles.getValue(sample.id), copy.sampleFiles.getValue(sample.id))
+                } finally { again.discard() }
+            } finally {
+                val folder = next.path("configuration.json").substringBeforeLast('/')
+                check(folder.startsWith(targetStore.path("store-")))
+                manager.removeItemAtPath(folder, error = null)
+                manager.removeItemAtPath(targetStore.path("active-store.json"), error = null)
+            }
             assertContentEquals(sample.library.bank.getValue(sample.id),
                 SamplePcm.decodeCanonical(restored.sampleFiles.getValue(sample.id)))
         } finally { export.discard() }

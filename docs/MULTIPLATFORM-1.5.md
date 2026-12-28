@@ -95,11 +95,18 @@ z przeniesionego kodu. Nie utrzymujemy dwóch produkcyjnych silników.
    v1–v3 i odczyt przez kod Androida.
    Na iOS ekran historii metronomu udostępnia eksport kopii v3 do Plików.
    Eksport zachowuje także usunięte wpisy i identyfikatory importu FIT.
-   Biblioteka sampli iOS nie przechowuje dat dodania, więc kopia zapisuje
-   w tym polu 0. Dla automatycznej strefy statystyk zapisuje bieżącą strefę
-   urządzenia, a dla ustawień ekranu dostępnych tylko na Androidzie wartości
-   domyślne. Pozostają bezpieczne przywracanie na iOS i sprawdzenie wymiany
-   plików między aplikacjami, w tym anulowania wyboru i błędów zapisu.
+   Przywracanie v1–v3 na iOS sprawdza jedną migawkę pliku i wymaga
+   potwierdzenia. Po zapisie i odczycie kontrolnym nowego katalogu aplikacja
+   atomowo zmienia wskaźnik i ponownie ładuje stan. Stare katalogi pozostają
+   na dysku. Brak osi zmian oznacza nieznaną historię tempa. Sesje niezakończone
+   są oznaczane jako przerwane. iOS odrzuca m.in. sesje bez kanonicznego UUID
+   lub o zerowym czasie, wpisy ręczne o wielu przedziałach i dane FIT bez
+   pochodzenia lub z brakującym powodem niepełnego zapisu.
+   Import zachowuje daty dodania sampli i flagi ekranu Androida do kolejnego
+   eksportu. Dla lokalnych sampli data wynosi 0. Automatyczna strefa statystyk
+   jest eksportowana jako bieżąca strefa urządzenia.
+   Pozostaje sprawdzić wymianę plików między aplikacjami, anulowanie wyboru
+   oraz błędy zapisu u rzeczywistych dostawców plików.
    Sprawdzić mały ekran, zmianę rozmiaru okna iPada, obrót, duży tekst, TalkBack i VoiceOver.
 6. **Widgety.** Dodać natywne rozszerzenie WidgetKit. Sprawdzić sześć
    przypadków użycia z tabeli, także po zamknięciu i wznowieniu aplikacji.

@@ -5,9 +5,8 @@ import kotlin.test.*
 import org.openmetronome.domain.audio.SamplePcm
 import org.openmetronome.domain.model.*
 
-class BackupZipTest {
-    // Java ZipOutputStream, synthetic v3 metadata from BackupMetadataCompatibilityTest and a 48-frame WAV.
-    private val deflated = Base64.decode(
+// Java ZipOutputStream, synthetic v3 metadata from BackupMetadataCompatibilityTest and a 48-frame WAV.
+internal fun androidBackupV3() = Base64.decode(
         "UEsDBBQACAgIAKq5blcAAAAAAAAAAAAAAAARAAAAb3Blbm1ldHJvbm9tZS5kYXRjYGBgZmBgEChLLSrOzM+zNeRKKsi1tbQEijGC" +
             "cAGQYAsoOrw5KRGHMgaoUhBggrJVDKBAFwsBBYb/oQCilfk5lH7BCDKBOTTEGZuFILkIRxAIdAWRzo6oIDAlN6wy2SinLCnLoMI5" +
             "16s8KcTA1D8QJu0P1uQaEZWTnOdXkGRkYukbWJCZ7G5g6RviWA71AVGuB6rjMrQ0s9Q1NNI1NkQKBxJ0mwMFDXUNDJFCgBQTWLxz" +
@@ -20,6 +19,9 @@ class BackupZipTest {
             "7jEAAACMAAAAMAAAAAAAAAAAAAAAAADCAQAAc2FtcGxlcy8wMDAwMDAwMC0wMDAwLTAwMDAtMDAwMC0wMDAwMDAwMDAwMDEud2F2" +
             "UEsFBgAAAAACAAIAnQAAAFECAAAAAA=="
     )
+
+class BackupZipTest {
+    private val deflated = androidBackupV3()
     private val id = "00000000-0000-0000-0000-000000000001"
     private val wav = SamplePcm.encodeCanonical(ShortArray(48).apply { this[1] = -500; this[2] = 500 })
 
@@ -30,6 +32,16 @@ class BackupZipTest {
         for (i in 0..3) this[at + i] = (value ushr (8 * i)).toByte()
     }
     private fun ByteArray.directory() = intAt(size - 6)
+
+    @Test fun fileJournalAcceptsTheAndroidArchiveWithDeletedFitAndGroupingHistory() {
+        val source = BackupZip.read(deflated)
+        val restore = JournalRestore(source)
+        assertEquals(source.metadata.sessions, restore.sessions)
+        assertEquals(source.metadata.fitOrigins.single(), restore.fit.single().backupOrigin())
+        assertEquals(source.metadata.musicActivities.single(), restore.fit.single().activity)
+        assertEquals(source.metadata.groupingCorrections, restore.grouping(JournalGrouping()).corrections)
+        assertTrue(checkNotNull(restore.preferences).display.keepFullscreenAwake)
+    }
 
     @Test fun javaDeflateAndStoredArchivesPreserveMetadataAndWav() {
         val decoded = BackupZip.read(deflated)
