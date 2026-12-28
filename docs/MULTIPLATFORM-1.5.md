@@ -81,7 +81,11 @@ z przeniesionego kodu. Nie utrzymujemy dwóch produkcyjnych silników.
    przechowuje do 32 klików z własnymi identyfikatorami. Na urządzeniach
    sprawdzić import z Plików, anulowanie, MP3 i OGG, zmianę brzmienia podczas
    gry i ponowne otwarcie presetów po restarcie.
-   Pozostają CSV i kopie. Sprawdzić mały ekran, zmianę rozmiaru okna iPada, obrót, duży tekst, TalkBack i VoiceOver.
+   Android i iOS korzystają ze wspólnego formatu CSV dla sesji metronomu.
+   Na iOS eksport w zakładce Historia czeka na zapis sesji i przekazuje
+   plik do systemowego selektora. Na urządzeniach sprawdzić zapis w Plikach,
+   anulowanie i błąd dostawcy. Pozostaje obsługa kopii na iOS.
+   Sprawdzić mały ekran, zmianę rozmiaru okna iPada, obrót, duży tekst, TalkBack i VoiceOver.
 6. **Widgety.** Dodać natywne rozszerzenie WidgetKit. Sprawdzić sześć
    przypadków użycia z tabeli, także po zamknięciu i wznowieniu aplikacji.
    Odnotować różnice wynikające z wersji systemu i ograniczeń odświeżania.

@@ -2,6 +2,7 @@
 
 package org.openmetronome.data
 
+import kotlinx.cinterop.autoreleasepool
 import org.openmetronome.audio.PlaybackCheckpoint
 import platform.Foundation.*
 import platform.darwin.*
@@ -28,6 +29,15 @@ class AppleSessionHistory(
         publish(read = true)
         val rules = try { grouping.read() } catch (_: Exception) { null }
         dispatch_async(dispatch_get_main_queue()) { groupingLoaded(rules) }
+    }
+
+    /** Run after all preceding checkpoints. Never export a partial or still changing history. */
+    fun exportCsv(done: (AppleCsvExport?) -> Unit) = dispatch_async(queue) {
+        val export = try {
+            check(!history.failed && history.activeId == null)
+            files.exportCsv(checkNotNull(sessions))
+        } catch (_: Exception) { null }
+        dispatch_async(dispatch_get_main_queue()) { done(export) }
     }
 
     fun saveGrouping(expected: JournalGrouping, next: JournalGrouping, rows: List<PlaybackSummary>,
@@ -100,6 +110,34 @@ internal class AppleSessionFiles(private val storage: AppleStorage) {
         }.sortedByDescending { it.startedAt }
     }
 
+    private fun timeline(doc: Map<*, *>): SessionTimeline {
+        val changes = (doc["changes"] as List<*>).map { raw ->
+            val change = raw as Map<*, *>
+            SessionConfiguration((change["offsetMs"] as String).toLong(), change["config"] as String)
+        }
+        return SessionTimeline((doc["complete"] as String).toBooleanStrict(), changes)
+    }
+
+    @OptIn(kotlinx.cinterop.BetaInteropApi::class)
+    fun writeCsv(rows: List<PlaybackSummary>, write: (String) -> Unit) {
+        val path = directory()
+        write(SessionCsvFormat.header)
+        for (row in rows.sortedWith(compareBy({ it.startedAt }, { it.id }))) autoreleasepool {
+            val doc = document(path, row.id + ".json")
+            check(doc["durationMs"] == row.durationMs.toString() && doc["startedAt"] == row.startedAt.toString()
+                && doc["zoneId"] == row.zoneId)
+            val first = (doc["changes"] as? List<*>)?.firstOrNull() as? Map<*, *>
+            val initial = first?.takeIf { it["offsetMs"] == "0" }?.get("config") as? String
+            write(SessionCsvFormat.row(row.id, row.startedAt, addExact(row.startedAt, row.durationMs),
+                row.zoneId, row.durationMs, row.finished, row.interrupted, initial) {
+                timeline(doc).also { value ->
+                    value.validateOffsets(row.durationMs)
+                    value.changes.forEach { ConfigCodec.decode(it.config) }
+                }
+            })
+        }
+    }
+
     fun analyze(rows: List<PlaybackSummary>, preferences: StatisticsPreferences): PracticeAnalysis {
         val path = directory()
         val accumulator = PracticeAnalysisAccumulator()
@@ -112,11 +150,7 @@ internal class AppleSessionFiles(private val storage: AppleStorage) {
             if (doc["durationMs"] != row.durationMs.toString() || doc["complete"] != "true") continue
             // Invalid or incomplete timelines count as unknown time, just as on Android.
             try {
-                val changes = (doc["changes"] as List<*>).map { raw ->
-                    val change = raw as Map<*, *>
-                    SessionConfiguration((change["offsetMs"] as String).toLong(), change["config"] as String)
-                }
-                accumulator.add(row.durationMs, SessionTimeline(true, changes))
+                accumulator.add(row.durationMs, timeline(doc))
             } catch (_: Exception) { continue }
         }
         return accumulator.result(total, rows.isNotEmpty())
