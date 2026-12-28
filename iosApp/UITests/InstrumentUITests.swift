@@ -72,6 +72,9 @@ final class InstrumentUITests: XCTestCase {
         capture("Themes")
         find("navigation-Metronom").tap()
         _ = find("tempo-121")
+        find("sounds").tap()
+        XCTAssertTrue(find("sample-import").isEnabled)
+        capture("Sounds")
         #endif
     }
 }

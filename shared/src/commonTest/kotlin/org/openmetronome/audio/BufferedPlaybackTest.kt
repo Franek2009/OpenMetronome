@@ -76,6 +76,29 @@ class BufferedPlaybackTest {
     }
 
     @Test
+    fun customBankFeedsBothPreviewAndQueuedBlocksAcrossSoundChange() = with(Fixture()) {
+        val id = "16e6ff0f-f1c8-464d-bc50-806ebfedff90"
+        val bank = mapOf(id to ShortArray(96).apply { this[1] = 5000; this[2] = -5000 })
+        val config = MetronomeConfig(tempo = Tempo(300), sound = SoundConfig(customSampleId = id))
+        val next = config.copy(sound = SoundConfig())
+        val preview = SilentPractice(config, bank)
+        assertEquals(PlaybackStatus.PLAYING, preview.advance(20_000_000L, config).status)
+        engine.start(config, bank)
+        drain()
+        val firstBlocks = node.rendered.size
+        assertTrue(firstBlocks > 0)
+        engine.update(next)
+        advance(60)
+        val renderer = PcmRenderer(node.rate, config, customSamples = bank)
+        node.rendered.forEachIndexed { index, pcm ->
+            val expected = ShortArray(pcm.size)
+            renderer.render(expected, requested = if (index < firstBlocks) config else next)
+            assertContentEquals(expected, pcm)
+        }
+        assertEquals(next.sound, renderer.activeConfig.sound)
+    }
+
+    @Test
     fun queuedBlocksMatchOneContinuousRenderAtBothRates() {
         for (rate in listOf(44100, 48000)) with(Fixture()) {
             node = FakeNode(rate)

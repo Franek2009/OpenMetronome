@@ -19,7 +19,7 @@ class ApplePlayback(history: AppleSessionHistory, onState: (AudioEngineState) ->
         checkpoint = history::record,
     )
 
-    fun start(config: MetronomeConfig) = playback.start(config)
+    fun start(config: MetronomeConfig, customSamples: Map<String, ShortArray> = emptyMap()) = playback.start(config, customSamples)
     fun update(config: MetronomeConfig) = playback.update(config)
     fun stop() = playback.stop()
 }

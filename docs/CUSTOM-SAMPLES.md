@@ -1,6 +1,10 @@
-# Brzmienia i własne sample — 0.12
+# Brzmienia i własne sample
 
-Ustawienia → Dźwięk → **Brzmienie**. Lista zawiera sześć wybranych klików:
+Na Androidzie otwórz Ustawienia → Dźwięk → **Brzmienie**.
+W eksperymentalnej wersji na iPhone’a i iPada otwórz **Brzmienie** na ekranie
+metronomu. W tym samym oknie znajdziesz suwak głośności i **Moje sample**.
+
+Oprócz brzmień Naturalny, Suchy i Naturalny niski możesz wybrać jeden z sześciu klików syntetycznych.
 
 | Nazwa | Dawny numer | Charakter |
 | --- | --- | --- |
@@ -23,7 +27,11 @@ Nowa instalacja zaczyna od Pełnego. Sam wybór nie rozpoczyna odtwarzania.
 3. Poczekaj na przygotowanie; nowy sample zostanie wybrany, ale nie odtworzony.
 4. Zacznij odsłuch od niższej głośności i sam naciśnij Start.
 
-Limit pliku: 10 MiB, długość do 10 sekund, mono lub stereo, 8–192 kHz.
+Na obu platformach najpewniejszym formatem jest WAV. Import MP3 i OGG zależy
+od dekodera systemowego. Obsługa tych formatów na iOS wymaga jeszcze
+sprawdzenia na urządzeniu. W razie błędu wybierz WAV.
+
+Plik może mieć do 10 MiB i trwać do 10 sekund. Obsługujemy mono i stereo, 8–192 kHz.
 WAV obsługuje zwykły RIFF/WAVE z liniowym PCM 8/16/24/32-bit albo float32;
 nie obsługuje ADPCM, RF64 ani WAVE_FORMAT_EXTENSIBLE. Inne pliki o rozszerzeniu
 WAV mogą zostać odrzucone z komunikatem. Format sprawdzamy według zawartości,

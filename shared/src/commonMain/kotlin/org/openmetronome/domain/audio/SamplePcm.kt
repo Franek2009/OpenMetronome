@@ -1,10 +1,8 @@
 package org.openmetronome.domain.audio
 
-import java.nio.ByteBuffer
-import java.nio.ByteOrder
 import kotlin.math.*
 
-/** Pure JVM preparation. No decoder, filesystem, Android types, or playback. */
+/** Shared PCM preparation. No decoder, filesystem, Android types, or playback. */
 object SamplePcm {
     /** Exact private-library WAV invariants, shared by loading and backup validation. */
     fun decodeCanonical(bytes: ByteArray): ShortArray {
@@ -49,27 +47,28 @@ object SamplePcm {
     /** Bounded RIFF/WAVE reader: PCM 8/16/24/32-bit and IEEE float32, mono or stereo. */
     fun decodeWav(bytes: ByteArray): Audio {
         require(bytes.size in 44..MAX_BYTES) { "Nieprawidłowy lub za duży WAV." }
-        val b = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
-        fun tag(offset: Int) = String(bytes, offset, 4, Charsets.US_ASCII)
+        fun tag(offset: Int) = bytes.decodeToString(offset, offset + 4)
+        fun u16(pos: Int) = (bytes[pos].toInt() and 255) or ((bytes[pos + 1].toInt() and 255) shl 8)
+        fun i32(pos: Int) = u16(pos) or (u16(pos + 2) shl 16)
         require(tag(0) == "RIFF" && tag(8) == "WAVE") { "Nieobsługiwany format WAV." }
-        val end = 8L + (b.getInt(4).toLong() and 0xffffffffL)
+        val end = 8L + (i32(4).toLong() and 0xffffffffL)
         require(end in 44..bytes.size.toLong()) { "Uszkodzony nagłówek WAV." }
         var format = 0; var channels = 0; var rate = 0; var bits = 0; var align = 0
         var dataOffset = -1; var dataLength = 0
         var cursor = 12L
         while (cursor + 8 <= end) {
             val pos = cursor.toInt()
-            val length = b.getInt(pos + 4).toLong() and 0xffffffffL
+            val length = i32(pos + 4).toLong() and 0xffffffffL
             val next = cursor + 8 + length
             require(next <= end) { "Uszkodzony fragment WAV." }
             when (tag(pos)) {
                 "fmt " -> {
                     require(length >= 16)
-                    format = b.getShort(pos + 8).toInt() and 65535
-                    channels = b.getShort(pos + 10).toInt() and 65535
-                    rate = b.getInt(pos + 12)
-                    align = b.getShort(pos + 20).toInt() and 65535
-                    bits = b.getShort(pos + 22).toInt() and 65535
+                    format = u16(pos + 8)
+                    channels = u16(pos + 10)
+                    rate = i32(pos + 12)
+                    align = u16(pos + 20)
+                    bits = u16(pos + 22)
                 }
                 "data" -> { require(dataOffset == -1); dataOffset = pos + 8; dataLength = length.toInt() }
             }
@@ -80,22 +79,19 @@ object SamplePcm {
         require((format == 1 && bits in listOf(8, 16, 24, 32)) || (format == 3 && bits == 32)) { "Nieobsługiwana rozdzielczość WAV." }
         require(align == channels * bits / 8 && dataOffset >= 0 && dataLength % align == 0)
         require(dataLength / align in 1..rate * MAX_SECONDS) { "Sample może mieć najwyżej 10 sekund." }
-        b.position(dataOffset)
+        var offset = dataOffset
         val frames = dataLength / align
         val mono = DoubleArray(frames) {
             var sum = 0.0
             repeat(channels) {
+                val pos = offset
+                offset += bits / 8
                 sum += when {
-                    format == 3 -> b.float.toDouble()
-                    bits == 8 -> ((b.get().toInt() and 255) - 128) / 128.0
-                    bits == 16 -> b.short / 32768.0
-                    bits == 24 -> {
-                        val low = b.get().toInt() and 255
-                        val mid = b.get().toInt() and 255
-                        val high = b.get().toInt()
-                        (low or (mid shl 8) or (high shl 16)) / 8388608.0
-                    }
-                    else -> b.int / 2147483648.0
+                    format == 3 -> Float.fromBits(i32(pos)).toDouble()
+                    bits == 8 -> ((bytes[pos].toInt() and 255) - 128) / 128.0
+                    bits == 16 -> u16(pos).toShort() / 32768.0
+                    bits == 24 -> (u16(pos) or (bytes[pos + 2].toInt() shl 16)) / 8388608.0
+                    else -> i32(pos) / 2147483648.0
                 }
             }
             sum / channels
@@ -106,10 +102,23 @@ object SamplePcm {
 
     fun encodeCanonical(pcm: ShortArray): ByteArray {
         require(pcm.size in 1..MAX_FRAMES)
-        return ByteBuffer.allocate(44 + pcm.size * 2).order(ByteOrder.LITTLE_ENDIAN).apply {
-            put("RIFF".toByteArray()); putInt(36 + pcm.size * 2); put("WAVEfmt ".toByteArray())
-            putInt(16); putShort(1); putShort(1); putInt(RATE); putInt(RATE * 2); putShort(2); putShort(16)
-            put("data".toByteArray()); putInt(pcm.size * 2); pcm.forEach { putShort(it) }
-        }.array()
+        val bytes = ByteArray(44 + pcm.size * 2)
+        var offset = 0
+        fun putShort(value: Int) {
+            bytes[offset++] = value.toByte()
+            bytes[offset++] = (value ushr 8).toByte()
+        }
+        fun putInt(value: Int) {
+            putShort(value)
+            putShort(value ushr 16)
+        }
+        fun tag(name: String) {
+            for (char in name) bytes[offset++] = char.code.toByte()
+        }
+        tag("RIFF"); putInt(36 + pcm.size * 2); tag("WAVEfmt ")
+        putInt(16); putShort(1); putShort(1); putInt(RATE); putInt(RATE * 2); putShort(2); putShort(16)
+        tag("data"); putInt(pcm.size * 2)
+        pcm.forEach { putShort(it.toInt()) }
+        return bytes
     }
 }

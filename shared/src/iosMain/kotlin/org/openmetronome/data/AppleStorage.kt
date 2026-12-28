@@ -30,7 +30,8 @@ class AppleStorage(testId: String? = null) {
 
     fun analyze(rows: List<PlaybackSummary>, preferences: StatisticsPreferences = StatisticsPreferences()) =
         AppleSessionFiles(this).analyze(rows, preferences)
-    fun presets() = PresetStore(ApplePresetFile(path("presets.json")))
+    fun presets() = PresetStore(ApplePresetFile(path("presets.json"))) { samples().available(it) }
+    fun samples() = AppleSamplesFile(this)
     fun journal() = ManualJournal(AppleJournalFile(path("manual-activities.json")))
     fun fit() = FitJournal(AppleFitFile(path("fit-activities.json")))
 
@@ -38,13 +39,11 @@ class AppleStorage(testId: String? = null) {
         val data = readAppleFile(path("configuration.json")) ?: return MetronomeConfig()
         val document = NSJSONSerialization.JSONObjectWithData(data, options = 0u, error = null) as Map<*, *>
         require(document.keys == setOf("configuration_v1"))
-        return ConfigCodec.decode(document["configuration_v1"] as String).also {
-            require(it.sound.customSampleId == null)
-        }
+        return ConfigCodec.decode(document["configuration_v1"] as String)
     }
 
     fun saveConfiguration(value: MetronomeConfig) {
-        require(value.sound.customSampleId == null)
+        value.sound.customSampleId?.let { require(samples().available(it)) }
         val document = mapOf("configuration_v1" to ConfigCodec.encode(value))
         val data = checkNotNull(NSJSONSerialization.dataWithJSONObject(document, options = 0u, error = null))
         check(data.writeToFile(path("configuration.json"), atomically = true))

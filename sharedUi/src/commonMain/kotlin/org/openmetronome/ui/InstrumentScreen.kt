@@ -87,7 +87,7 @@ fun InstrumentScreen(
                         Text(labels.name, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                     }
-                    if (sounds != null) IconButton({ soundsOpen = true }, Modifier.semantics { contentDescription = "Brzmienie" }) {
+                    if (sounds != null) IconButton({ soundsOpen = true }, Modifier.testTag("sounds").semantics { contentDescription = "Brzmienie" }) {
                         val ink = LocalContentColor.current
                         Canvas(Modifier.size(24.dp)) {
                             val u = size.width / 24
