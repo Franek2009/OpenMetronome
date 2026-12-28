@@ -32,7 +32,7 @@ targets:
         CURRENT_PROJECT_VERSION: 1
         "FRAMEWORK_SEARCH_PATHS[sdk=iphoneos*]": '$(inherited) "$(SRCROOT)/../sharedUi/build/bin/iosArm64/debugFramework"'
         "FRAMEWORK_SEARCH_PATHS[sdk=iphonesimulator*]": '$(inherited) "$(SRCROOT)/../sharedUi/build/bin/iosSimulatorArm64/debugFramework"'
-        OTHER_LDFLAGS: $(inherited) -framework MetronomeUI -lsqlite3 -lc++
+        OTHER_LDFLAGS: $(inherited) -framework MetronomeUI -lsqlite3 -lc++ -lz
   InstrumentUITests:
     type: bundle.ui-testing
     platform: iOS

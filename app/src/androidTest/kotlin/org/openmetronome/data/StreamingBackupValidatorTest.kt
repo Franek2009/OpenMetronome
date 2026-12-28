@@ -41,6 +41,21 @@ class StreamingBackupValidatorTest {
         }
     }
 
+    @Test fun acceptsSharedArchivesWithSelectedSampleOnEveryVersion(): Unit = temp { root ->
+        val id = "ebecb414-79b3-445c-b632-db35f0e60e72"
+        val settings = ConfigCodec.encode(MetronomeConfig(sound = SoundConfig(customSampleId = id)))
+        val wav = SamplePcm.encodeCanonical(ShortArray(48).apply { this[1] = -500; this[2] = 500 })
+        for (version in 1..3) {
+            val metadata = BackupMetadata(version, settings, emptyList(), emptyList(), emptyList(),
+                listOf(BackupSample(id, "Klik", 17)))
+            val bytes = BackupZip.write(PortableBackup(metadata, mapOf(id to wav)))
+            validate(root, bytes)
+            val restored = BackupArchive.read(bytes.inputStream())
+            assertEquals(id, ConfigCodec.decode(restored.settings).sound.customSampleId)
+            assertArrayEquals(wav, restored.sampleFiles.getValue(id))
+        }
+    }
+
     @Test fun rejectsDuplicateKeysMissingReferencesAndInvalidWavs(): Unit = temp { root ->
         val archive = metadata(presets = listOf("same", "same"))
         val orphanDay = metadata(dayOf = "missing")

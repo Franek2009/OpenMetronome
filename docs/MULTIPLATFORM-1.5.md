@@ -88,9 +88,13 @@ z przeniesionego kodu. Nie utrzymujemy dwóch produkcyjnych silników.
    Wspólny kod czyta i zapisuje metadane `openmetronome.dat` v1–v3, w tym
    historię konfiguracji, ustawienia, korekty grup i pochodzenie FIT.
    Testy porównują bajty z trzema wzorcami utworzonymi na Androidzie przed
-   migracją. Na iOS pozostają obsługa kontenera ZIP i plików WAV, mapowanie
-   lokalnych danych, eksport, bezpieczne przywracanie oraz testy wymiany
-   całych archiwów w obie strony.
+   migracją. Wspólny moduł czyta ZIP z kompresją DEFLATE i bez kompresji,
+   sprawdza CRC, długości, nazwy oraz zgodność sampli WAV z metadanymi.
+   Zapis STORED może dać większy plik. Nadal obowiązują limity 16 MiB
+   danych i 17 MiB archiwum. Testy wymiany obejmują syntetyczne archiwa
+   v1–v3 i odczyt przez kod Androida.
+   Na iOS pozostają mapowanie lokalnych danych, eksport z aplikacji,
+   bezpieczne przywracanie oraz sprawdzenie wymiany plików między aplikacjami.
    Sprawdzić mały ekran, zmianę rozmiaru okna iPada, obrót, duży tekst, TalkBack i VoiceOver.
 6. **Widgety.** Dodać natywne rozszerzenie WidgetKit. Sprawdzić sześć
    przypadków użycia z tabeli, także po zamknięciu i wznowieniu aplikacji.
