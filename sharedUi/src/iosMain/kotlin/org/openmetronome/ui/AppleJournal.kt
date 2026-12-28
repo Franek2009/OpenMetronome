@@ -41,6 +41,8 @@ internal class AppleJournal(private val scope: CoroutineScope, val storage: Appl
         groupingFailed = it == null
     })
 
+    val csv = AppleCsv(history)
+
     fun preview(change: PracticeGroupingChange) {
         val current = grouping ?: return
         val rows = sessions ?: return
@@ -179,6 +181,8 @@ internal fun AppleJournalScreen(model: AppleJournal, active: Boolean, playing: B
     var calendar by remember(practiceOnly, page) { mutableStateOf(false) }
     var day by remember(practiceOnly, page, calendar) { mutableStateOf<Long?>(null) }
     var status by remember(practiceOnly, page, calendar) { mutableIntStateOf(0) }
+    val csvEnabled = active && !playing && !model.sessionWriteFailed && sessions != null
+    val exportCsv = rememberCsvAction(model, csvEnabled && practiceOnly && page == "Historia")
     val filtering = calendar && (day != null || status != 0)
     val filtered = remember(sessions, day, status) {
         if (!filtering) emptyList() else {
@@ -314,12 +318,17 @@ internal fun AppleJournalScreen(model: AppleJournal, active: Boolean, playing: B
             if (activities.isEmpty() && sessions?.isEmpty() == true && (practiceOnly || rows != null)) {
                 item { Text("Brak aktywności muzycznych.", Modifier.testTag("journal-empty")) }
             }
-            if (practiceOnly && sessions != null && settings != null) {
-                item {
-                    TextButton({ calendar = !calendar }, Modifier.testTag("journal-calendar")) {
-                        Text(if (calendar) "Zamknij kalendarz i wyczyść filtry" else "Kalendarz i filtry")
+            if (practiceOnly && sessions != null) item {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (settings != null) {
+                        TextButton({ calendar = !calendar }, Modifier.testTag("journal-calendar")) {
+                            Text(if (calendar) "Zamknij kalendarz i wyczyść filtry" else "Kalendarz i filtry")
+                        }
                     }
+                    AppleCsvButton(model.csv, csvEnabled, exportCsv)
                 }
+            }
+            if (practiceOnly && sessions != null && settings != null) {
                 if (calendar) {
                     if (calculationFailed) item {
                         TextButton({ retry++ }) { Text("Ponów odczyt kalendarza") }

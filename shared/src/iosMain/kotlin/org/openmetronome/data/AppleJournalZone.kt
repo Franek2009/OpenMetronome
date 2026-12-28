@@ -52,3 +52,14 @@ internal actual fun journalStart(date: String, time: String, zoneId: String): Lo
     require(instant.toString() == wall && time.length in listOf(5, 8))
     return resolveJournalTime(instant.toEpochMilliseconds(), journalZone(zoneId)::offsetAt)
 }
+
+internal actual fun sessionTimestamp(ms: Long, zoneId: String): String {
+    val offset = runCatching { journalZone(zoneId).offsetAt(ms) }.getOrDefault(0)
+    val local = kotlin.time.Instant.fromEpochMilliseconds(addExact(ms, offset * 1000L)).toString().removeSuffix("Z")
+    val stamp = if ('.' in local) local.trimEnd('0') else local
+    if (offset == 0) return stamp + "Z"
+    fun two(value: Int) = value.toString().padStart(2, '0')
+    val seconds = kotlin.math.abs(offset)
+    return stamp + (if (offset < 0) "-" else "+") + two(seconds / 3600) + ":" + two(seconds / 60 % 60) +
+        (if (seconds % 60 == 0) "" else ":" + two(seconds % 60))
+}

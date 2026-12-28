@@ -19,3 +19,8 @@ internal actual fun journalStart(date: String, time: String, zoneId: String): Lo
     require(offsets.size == 1)
     return local.toInstant(offsets.single()).toEpochMilli()
 }
+
+internal actual fun sessionTimestamp(ms: Long, zoneId: String): String {
+    val zone = runCatching { ZoneId.of(zoneId) }.getOrDefault(java.time.ZoneOffset.UTC)
+    return java.time.Instant.ofEpochMilli(ms).atZone(zone).format(java.time.format.DateTimeFormatter.ISO_OFFSET_DATE_TIME)
+}

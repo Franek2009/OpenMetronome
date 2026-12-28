@@ -121,7 +121,7 @@ private fun PracticeContent(active: Boolean, reduceMotion: Boolean, nativeAudio:
         if (nativeAudio) ApplePlayback(journal.history) { audio = it } else null
     }
     DisposableEffect(player) { onDispose { player?.stop() } }
-    fun canStart() = !samples.busy && (samples.library != null || samples.notice != null) && !samples.missing(config)
+    fun canStart() = !journal.csv.busy && !samples.busy && (samples.library != null || samples.notice != null) && !samples.missing(config)
     fun start() {
         if (!canStart()) return
         audio = AudioEngineState(PlaybackStatus.STARTING)
@@ -188,7 +188,7 @@ private fun PracticeContent(active: Boolean, reduceMotion: Boolean, nativeAudio:
                 if (page == "Motywy") {
                     themes { page = "Metronom" }
                 } else if (page == "Statystyki") {
-                    AppleJournalScreen(journal, active, state.keepsScreenOn)
+                    AppleJournalScreen(journal, active, state.keepsScreenOn || audio.status == PlaybackStatus.STOPPING)
                 } else if (page == "Presety") {
                     ApplePresetEditor(presets, config, samples) {
                         change(it)

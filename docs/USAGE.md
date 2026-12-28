@@ -30,16 +30,21 @@ Stare presety i ustawienia bez wzoru zachowują wcześniejsze zachowanie.
 Suwak wyciszeń zaokrągla, zamiast obcinać ułamki; przyciski ±1% pozwalają
 wybrać dokładnie każdą wartość, w tym zgłoszone 40%.
 
-Dziennik → Eksportuj CSV zapisuje całą historię przez systemowy wybór pliku,
-bez nowych uprawnień. UTF-8 z BOM, separator średnik, jeden wiersz na sesję:
-ID, początek, checkpoint, strefa, czas w ms, status, początkowe BPM i metrum.
-Trwająca sesja pochodzi z ostatniego checkpointu (zwykle co 5 s).
-CSV nie jest kopią do importu ani pełnym zapisem zmian tempa podczas sesji.
-Nieczytelna historyczna konfiguracja daje puste BPM/metrum; pozostała historia
-nadal jest eksportowana. Błąd zapisu może pozostawić niepełny plik wyjściowy,
-ale nie zmienia danych aplikacji. Bez PDF na tym etapie.
+Zatrzymaj metronom i poczekaj na zapis sesji. Na Androidzie wybierz
+**Dziennik → Eksportuj CSV**. Na iPhonie i iPadzie w wersji eksperymentalnej
+wybierz **Dziennik → Metronom → Historia → Eksportuj CSV**.
+Wskaż miejsce zapisu w systemowym oknie. Eksport obejmuje wszystkie
+sesje metronomu niezależnie od filtrów. Pomija wpisy ręczne i aktywności FIT.
 
-Dziennik → Kopia zapasowa zapisuje wersjonowany plik `.ombak` z ustawieniami,
+Plik ma kodowanie UTF-8 z BOM i separator średnik. Każdy wiersz zawiera ID,
+czas rozpoczęcia i ostatniego zapisu, strefę czasową, czas trwania w ms, status,
+początkowe BPM, metrum, procent tempa, wynikowe BPM i stan historii konfiguracji.
+Jeśli początkowa konfiguracja jest nieczytelna, pola tempa i metrum pozostają
+puste. CSV służy do analizy i nie zawiera pełnej historii zmian tempa.
+Po błędzie zapisu sprawdź kompletność pliku wyjściowego. Dane aplikacji
+pozostają bez zmian.
+
+Na Androidzie **Dziennik → Kopia zapasowa** zapisuje plik `.ombak` z ustawieniami,
 presetami, całą historią i własnymi samplami. Eksport i przywracanie wymagają
 ręcznego Stop oraz zakończenia zapisu sesji i innych operacji. Podczas backupu
 Start i zmiany danych są blokowane. Kopie v1 z 0.13.0-beta.1 pozostają obsługiwane.
