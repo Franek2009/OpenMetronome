@@ -93,8 +93,13 @@ z przeniesionego kodu. Nie utrzymujemy dwóch produkcyjnych silników.
    Zapis STORED może dać większy plik. Nadal obowiązują limity 16 MiB
    danych i 17 MiB archiwum. Testy wymiany obejmują syntetyczne archiwa
    v1–v3 i odczyt przez kod Androida.
-   Na iOS pozostają mapowanie lokalnych danych, eksport z aplikacji,
-   bezpieczne przywracanie oraz sprawdzenie wymiany plików między aplikacjami.
+   Na iOS ekran historii metronomu udostępnia eksport kopii v3 do Plików.
+   Eksport zachowuje także usunięte wpisy i identyfikatory importu FIT.
+   Biblioteka sampli iOS nie przechowuje dat dodania, więc kopia zapisuje
+   w tym polu 0. Dla automatycznej strefy statystyk zapisuje bieżącą strefę
+   urządzenia, a dla ustawień ekranu dostępnych tylko na Androidzie wartości
+   domyślne. Pozostają bezpieczne przywracanie na iOS i sprawdzenie wymiany
+   plików między aplikacjami, w tym anulowania wyboru i błędów zapisu.
    Sprawdzić mały ekran, zmianę rozmiaru okna iPada, obrót, duży tekst, TalkBack i VoiceOver.
 6. **Widgety.** Dodać natywne rozszerzenie WidgetKit. Sprawdzić sześć
    przypadków użycia z tabeli, także po zamknięciu i wznowieniu aplikacji.

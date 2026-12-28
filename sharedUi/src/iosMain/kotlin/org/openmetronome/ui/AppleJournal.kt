@@ -12,12 +12,19 @@ import androidx.compose.ui.unit.dp
 import kotlin.time.Clock
 import kotlin.time.Instant
 import kotlinx.coroutines.*
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import org.openmetronome.data.*
 import org.openmetronome.domain.model.*
 
 /** The coordinator outlives tab changes. A successful disk write precedes every list update. */
-internal class AppleJournal(private val scope: CoroutineScope, val storage: AppleStorage) {
-    val fit = AppleFit(scope, storage)
+internal class AppleJournal(
+    private val scope: CoroutineScope,
+    val storage: AppleStorage,
+    private val storageLock: Mutex,
+    currentConfig: () -> MetronomeConfig,
+) {
+    val fit = AppleFit(scope, storage, storageLock)
     var rows by mutableStateOf<List<MusicActivity>?>(null)
         private set
     var sessions by mutableStateOf<List<PlaybackSummary>?>(null)
@@ -41,7 +48,15 @@ internal class AppleJournal(private val scope: CoroutineScope, val storage: Appl
         groupingFailed = it == null
     })
 
-    val csv = AppleCsv(history)
+    val csv = AppleFileExport(false, history::exportCsv)
+    val backup = AppleFileExport(true) { done ->
+        // The history queue serializes grouping and playback. Other writers use storageLock.
+        if (!storageLock.tryLock()) done(null)
+        else history.exportBackup(currentConfig()) { result ->
+            storageLock.unlock()
+            done(result)
+        }
+    }
 
     fun preview(change: PracticeGroupingChange) {
         val current = grouping ?: return
@@ -99,7 +114,7 @@ internal class AppleJournal(private val scope: CoroutineScope, val storage: Appl
                 preferences = withContext(Dispatchers.Default) {
                     if (next == null) storage.loadJournalPreferences()
                     else {
-                        storage.saveJournalPreferences(checkNotNull(previous), next)
+                        storageLock.withLock { storage.saveJournalPreferences(checkNotNull(previous), next) }
                         next
                     }
                 }
@@ -149,7 +164,7 @@ internal class AppleJournal(private val scope: CoroutineScope, val storage: Appl
         if (saving) saveState = ActivitySaveState.SAVING
         scope.launch {
             try {
-                rows = withContext(Dispatchers.Default) { storage.journal().action() }
+                rows = storageLock.withLock { withContext(Dispatchers.Default) { storage.journal().action() } }
                 error = null
                 if (saving) saveState = ActivitySaveState.SAVED
             } catch (cancelled: CancellationException) {
@@ -165,7 +180,7 @@ internal class AppleJournal(private val scope: CoroutineScope, val storage: Appl
 }
 
 @Composable
-internal fun AppleJournalScreen(model: AppleJournal, active: Boolean, playing: Boolean) {
+internal fun AppleJournalScreen(model: AppleJournal, active: Boolean, playing: Boolean, backupReady: Boolean) {
     val fit = model.fit
     val manualRows = model.rows
     val fitRows = fit.rows
@@ -181,8 +196,13 @@ internal fun AppleJournalScreen(model: AppleJournal, active: Boolean, playing: B
     var calendar by remember(practiceOnly, page) { mutableStateOf(false) }
     var day by remember(practiceOnly, page, calendar) { mutableStateOf<Long?>(null) }
     var status by remember(practiceOnly, page, calendar) { mutableIntStateOf(0) }
-    val csvEnabled = active && !playing && !model.sessionWriteFailed && sessions != null
-    val exportCsv = rememberCsvAction(model, csvEnabled && practiceOnly && page == "Historia")
+    val ready = active && !playing && !model.sessionWriteFailed && sessions != null
+    val csvEnabled = ready && !model.backup.busy
+    val backupEnabled = ready && backupReady && !model.csv.busy && !model.busy && !fit.busy &&
+        !model.preferencesBusy && !model.groupingBusy
+    val historyVisible = practiceOnly && page == "Historia"
+    val exportCsv = rememberExportAction(model.csv, csvEnabled && historyVisible)
+    val exportBackup = rememberExportAction(model.backup, backupEnabled && historyVisible)
     val filtering = calendar && (day != null || status != 0)
     val filtered = remember(sessions, day, status) {
         if (!filtering) emptyList() else {
@@ -325,7 +345,8 @@ internal fun AppleJournalScreen(model: AppleJournal, active: Boolean, playing: B
                             Text(if (calendar) "Zamknij kalendarz i wyczyść filtry" else "Kalendarz i filtry")
                         }
                     }
-                    AppleCsvButton(model.csv, csvEnabled, exportCsv)
+                    AppleExportButton(model.csv, csvEnabled, exportCsv)
+                    AppleExportButton(model.backup, backupEnabled, exportBackup)
                 }
             }
             if (practiceOnly && sessions != null && settings != null) {

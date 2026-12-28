@@ -2,6 +2,18 @@ package org.openmetronome.data
 
 import kotlin.math.abs
 import kotlin.uuid.Uuid
+import org.openmetronome.domain.fit.FitSessionProblem
+
+fun FitSessionProblem.fitSummaryCode(): Int = when (this) {
+    FitSessionProblem.MISSING_TIMER_BOUNDARY -> 1
+    FitSessionProblem.AMBIGUOUS_TIMER -> 2
+    FitSessionProblem.OVERLAPPING_SESSIONS -> 3
+    FitSessionProblem.SUMMARY_END_MISMATCH -> 4
+    FitSessionProblem.TIMER_TOTAL_MISMATCH -> 5
+    FitSessionProblem.TOO_MANY_INTERVALS -> 6
+    FitSessionProblem.INVALID_SUMMARY, FitSessionProblem.MISSING_SUMMARY ->
+        error("Invalid FIT session has no importable summary")
+}
 
 data class BackupFitOrigin(
     val activityId: String,

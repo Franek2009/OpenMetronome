@@ -4,12 +4,13 @@ package org.openmetronome.data
 
 import kotlinx.cinterop.autoreleasepool
 import org.openmetronome.audio.PlaybackCheckpoint
+import org.openmetronome.domain.model.MetronomeConfig
 import platform.Foundation.*
 import platform.darwin.*
 
 /** Loads and incremental updates arrive on main in the same order as the file operations. */
 class AppleSessionHistory(
-    storage: AppleStorage,
+    private val storage: AppleStorage,
     private val loaded: (List<PlaybackSummary>?, Boolean, Boolean) -> Unit,
     private val groupingLoaded: (JournalGrouping?) -> Unit,
 ) {
@@ -32,13 +33,20 @@ class AppleSessionHistory(
     }
 
     /** Run after all preceding checkpoints. Never export a partial or still changing history. */
-    fun exportCsv(done: (AppleCsvExport?) -> Unit) = dispatch_async(queue) {
-        val export = try {
-            check(!history.failed && history.activeId == null)
-            files.exportCsv(checkNotNull(sessions))
-        } catch (_: Exception) { null }
-        dispatch_async(dispatch_get_main_queue()) { done(export) }
+    fun exportCsv(done: (AppleExportFile?) -> Unit) = export(done, files::exportCsv)
+
+    fun exportBackup(expected: MetronomeConfig, done: (AppleExportFile?) -> Unit) = export(done) { rows ->
+        storage.exportBackup(expected, rows)
     }
+
+    private fun export(done: (AppleExportFile?) -> Unit, prepare: (List<PlaybackSummary>) -> AppleExportFile) =
+        dispatch_async(queue) {
+            val export = try {
+                check(!history.failed && history.activeId == null)
+                prepare(checkNotNull(sessions))
+            } catch (_: Exception) { null }
+            dispatch_async(dispatch_get_main_queue()) { done(export) }
+        }
 
     fun saveGrouping(expected: JournalGrouping, next: JournalGrouping, rows: List<PlaybackSummary>,
         done: (Boolean) -> Unit) = dispatch_async(queue) {
@@ -103,11 +111,14 @@ internal class AppleSessionFiles(private val storage: AppleStorage) {
         val path = directory()
         val names = checkNotNull(NSFileManager.defaultManager.contentsOfDirectoryAtPath(path, error = null))
         return names.filterIsInstance<String>().filter { it.endsWith(".json") }.map { name ->
-            val doc = document(path, name)
-            fun field(key: String) = doc[key] as String
-            PlaybackSummary(field("id"), field("startedAt").toLong(), field("durationMs").toLong(),
-                field("zoneId"), field("finished").toBooleanStrict(), field("interrupted").toBooleanStrict())
+            summary(document(path, name))
         }.sortedByDescending { it.startedAt }
+    }
+
+    private fun summary(doc: Map<*, *>): PlaybackSummary {
+        fun field(key: String) = doc[key] as String
+        return PlaybackSummary(field("id"), field("startedAt").toLong(), field("durationMs").toLong(),
+            field("zoneId"), field("finished").toBooleanStrict(), field("interrupted").toBooleanStrict())
     }
 
     private fun timeline(doc: Map<*, *>): SessionTimeline {
@@ -116,6 +127,28 @@ internal class AppleSessionFiles(private val storage: AppleStorage) {
             SessionConfiguration((change["offsetMs"] as String).toLong(), change["config"] as String)
         }
         return SessionTimeline((doc["complete"] as String).toBooleanStrict(), changes)
+    }
+
+    @OptIn(kotlinx.cinterop.BetaInteropApi::class)
+    fun backupSessions(rows: List<PlaybackSummary>): List<BackupSession> {
+        require(rows.size <= BackupMetadataCodec.MAX_ITEMS)
+        val path = directory()
+        val names = checkNotNull(NSFileManager.defaultManager.contentsOfDirectoryAtPath(path, error = null))
+        val expected = rows.mapTo(mutableSetOf()) { it.id + ".json" }
+        check(expected.size == rows.size && names.filterIsInstance<String>().filter { it.endsWith(".json") }.toSet() == expected)
+        var remaining = BackupMetadataCodec.MAX_ARCHIVE_BYTES
+        return rows.map { row ->
+            autoreleasepool {
+                val doc = document(path, row.id + ".json")
+                val stored = summary(doc)
+                // A checkpoint recovered on restart is marked interrupted only in memory.
+                check(row == stored || (!stored.finished && row == stored.copy(finished = true, interrupted = true)))
+                val session = row.forBackup(timeline(doc))
+                remaining -= session.config.length + checkNotNull(session.timeline).length
+                require(remaining >= 0)
+                session
+            }
+        }
     }
 
     @OptIn(kotlinx.cinterop.BetaInteropApi::class)

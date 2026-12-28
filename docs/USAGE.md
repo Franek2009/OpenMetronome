@@ -44,6 +44,14 @@ puste. CSV służy do analizy i nie zawiera pełnej historii zmian tempa.
 Po błędzie zapisu sprawdź kompletność pliku wyjściowego. Dane aplikacji
 pozostają bez zmian.
 
+Na iPhonie i iPadzie w wersji eksperymentalnej zatrzymaj metronom i wybierz
+**Dziennik → Metronom → Historia → Kopia zapasowa**. Wskaż miejsce w Plikach.
+Kopia `.ombak` v3 obejmuje ustawienia metronomu i dziennika, presety, wszystkie
+sesje, korekty grup, wpisy ręczne, dane zaimportowane z FIT i własne sample.
+Filtry historii nie ograniczają kopii. Jeśli plik sampla jest uszkodzony lub
+brakuje danych sesji, aplikacja przerwie eksport. Przywracanie kopii na iOS
+pozostaje w przygotowaniu. Kopia zawiera prywatne dane i nie jest szyfrowana.
+
 Na Androidzie **Dziennik → Kopia zapasowa** zapisuje plik `.ombak` z ustawieniami,
 presetami, całą historią i własnymi samplami. Eksport i przywracanie wymagają
 ręcznego Stop oraz zakończenia zapisu sesji i innych operacji. Podczas backupu
