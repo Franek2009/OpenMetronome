@@ -18,45 +18,11 @@ import org.openmetronome.data.FitDescription
 import org.openmetronome.data.FitImportCandidate
 import org.openmetronome.data.FitImportConflict
 import org.openmetronome.data.FitImportPreview
-import org.openmetronome.data.FitImportSelection
 import org.openmetronome.domain.fit.*
 import org.openmetronome.domain.model.MusicActivityKind
 
 internal data class FitInput(val name: String, val displayName: () -> String? = { null },
     val cancel: () -> Unit = {}, val open: () -> InputStream?)
-internal data class FitFileIssue(val name: String, val message: String)
-
-internal data class FitImportRow(
-    val fileName: String,
-    val session: FitSession,
-    val match: FitImportPreview,
-    val description: FitDescription,
-    val selected: Boolean = match.selectedByDefault,
-    val confirmPossible: Boolean = false,
-    val confirmSummary: Boolean = false,
-) {
-    val restorable get() = match.exact?.deletedAt != null
-    val selectable get() = match.key != null && !match.exactInBatch && (match.exact == null || restorable)
-    val possibleDuplicate get() = match.possible.isNotEmpty() || match.possibleInBatch.isNotEmpty()
-    val confirmed get() = !selected || restorable ||
-        ((!possibleDuplicate || confirmPossible) && (!match.summaryOnly || confirmSummary))
-}
-
-internal sealed interface FitImportScreen {
-    data object Closed : FitImportScreen
-    data object Loading : FitImportScreen
-    data class Failed(val message: String) : FitImportScreen
-    data class Saved(val imported: Int, val restored: Int) : FitImportScreen
-    data class Preview(
-        val revision: Long,
-        val rows: List<FitImportRow>,
-        val issues: List<FitFileIssue>,
-        val saving: Boolean = false,
-        val message: String? = null,
-    ) : FitImportScreen {
-        val canSave get() = !saving && rows.any { it.selected } && rows.all { it.confirmed }
-    }
-}
 
 internal class FitImportViewModel : ViewModel() {
     private data class Parsed(val candidates: List<FitImportCandidate>, val names: List<String>, val issues: List<FitFileIssue>)
@@ -193,11 +159,7 @@ internal class FitImportViewModel : ViewModel() {
         val preview = screen.value as? FitImportScreen.Preview ?: return
         val parsed = batch ?: return
         if (preview.revision != revision || !preview.canSave) return
-        val selections = preview.rows.mapIndexedNotNull { index, row ->
-            if (row.selected && row.selectable) FitImportSelection(index, row.match,
-                row.description.copy(instrument = row.description.instrument?.trim()?.ifEmpty { null }),
-                row.confirmPossible, row.confirmSummary, row.restorable) else null
-        }
+        val selections = preview.selections()
         if (selections.isEmpty()) return
         mutableScreen.value = preview.copy(saving = true, message = null)
         work = viewModelScope.launch {
@@ -241,11 +203,4 @@ internal class FitImportViewModel : ViewModel() {
         super.onCleared()
     }
 
-}
-
-private fun FitFailureKind.label() = when (this) {
-    FitFailureKind.CORRUPT -> "Plik FIT jest uszkodzony."
-    FitFailureKind.UNSUPPORTED -> "Nieobsługiwany format aktywności FIT."
-    FitFailureKind.INCONSISTENT -> "Dane w pliku FIT są niespójne."
-    FitFailureKind.LIMIT -> "Przekroczono limit importu FIT."
 }

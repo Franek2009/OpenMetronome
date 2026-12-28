@@ -100,10 +100,10 @@ internal class AppleSessionFiles(private val storage: AppleStorage) {
         }.sortedByDescending { it.startedAt }
     }
 
-    fun analyze(rows: List<PlaybackSummary>): PracticeAnalysis {
+    fun analyze(rows: List<PlaybackSummary>, preferences: StatisticsPreferences): PracticeAnalysis {
         val path = directory()
         val accumulator = PracticeAnalysisAccumulator()
-        val threshold = StatisticsPreferences().minimumSessionSeconds * 1000L
+        val threshold = preferences.minimumSessionSeconds * 1000L
         var total = 0L
         for (row in rows) {
             if (row.durationMs < threshold) continue

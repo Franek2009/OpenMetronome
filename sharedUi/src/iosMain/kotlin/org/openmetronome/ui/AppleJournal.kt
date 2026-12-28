@@ -16,7 +16,8 @@ import org.openmetronome.data.*
 import org.openmetronome.domain.model.*
 
 /** The coordinator outlives tab changes. A successful disk write precedes every list update. */
-internal class AppleJournal(private val scope: CoroutineScope, private val storage: AppleStorage) {
+internal class AppleJournal(private val scope: CoroutineScope, val storage: AppleStorage) {
+    val fit = AppleFit(scope, storage)
     var rows by mutableStateOf<List<MusicActivity>?>(null)
         private set
     var sessions by mutableStateOf<List<PlaybackSummary>?>(null)
@@ -82,7 +83,33 @@ internal class AppleJournal(private val scope: CoroutineScope, private val stora
         }
     }
 
-    fun analyze(rows: List<PlaybackSummary>) = storage.analyze(rows)
+    var preferences by mutableStateOf<JournalPreferences?>(null)
+        private set
+    var preferencesBusy by mutableStateOf(false)
+        private set
+    var preferencesError by mutableStateOf<String?>(null)
+    fun settings(next: JournalPreferences? = null) {
+        if (preferencesBusy) return
+        val previous = preferences
+        preferencesBusy = true
+        scope.launch {
+            try {
+                preferences = withContext(Dispatchers.Default) {
+                    if (next == null) storage.loadJournalPreferences()
+                    else {
+                        storage.saveJournalPreferences(checkNotNull(previous), next)
+                        next
+                    }
+                }
+                preferencesError = null
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                preferencesError = if (next == null) "Nie udało się odczytać ustawień Dziennika."
+                    else "Nie zapisano ustawień Dziennika."
+            } finally { preferencesBusy = false }
+        }
+    }
 
     var busy by mutableStateOf(false)
         private set
@@ -137,7 +164,15 @@ internal class AppleJournal(private val scope: CoroutineScope, private val stora
 
 @Composable
 internal fun AppleJournalScreen(model: AppleJournal, active: Boolean, playing: Boolean) {
-    val rows = model.rows
+    val fit = model.fit
+    val manualRows = model.rows
+    val fitRows = fit.rows
+    val rows = remember(manualRows, fitRows) {
+        if (manualRows == null || fitRows == null) null
+        else (manualRows + fitRows).sortedByDescending { it.details.startAt }
+    }
+    val settings = model.preferences
+    var showSettings by remember { mutableStateOf(false) }
     val sessions = model.sessions
     var practiceOnly by remember { mutableStateOf(false) }
     var page by remember { mutableStateOf("Podsumowanie") }
@@ -145,22 +180,26 @@ internal fun AppleJournalScreen(model: AppleJournal, active: Boolean, playing: B
     val groups = rememberGroups(sessions, grouping, active && page != "Podsumowanie") { model.groupingFailed = true }
     val byId = remember(sessions) { sessions.orEmpty().associateBy { it.id } }
     var deleting by remember { mutableStateOf<MusicActivity?>(null) }
-    var totals by remember(rows, sessions, practiceOnly) { mutableStateOf<JournalDurations?>(null) }
-    var practice by remember(sessions) { mutableStateOf<PracticeOverview?>(null) }
-    var music by remember(rows, sessions) { mutableStateOf<MusicTotals?>(null) }
-    var analysis by remember(sessions, page, practiceOnly) { mutableStateOf<PracticeAnalysis?>(null) }
-    var calculationFailed by remember(rows, sessions, practiceOnly) { mutableStateOf(false) }
+    var totals by remember(rows, sessions, practiceOnly, settings) { mutableStateOf<JournalDurations?>(null) }
+    var practice by remember(sessions, settings) { mutableStateOf<PracticeOverview?>(null) }
+    var music by remember(rows, sessions, settings) { mutableStateOf<MusicTotals?>(null) }
+    var analysis by remember(sessions, page, practiceOnly, settings) { mutableStateOf<PracticeAnalysis?>(null) }
+    var calculationFailed by remember(rows, sessions, practiceOnly, settings) { mutableStateOf(false) }
     var retry by remember { mutableIntStateOf(0) }
+    LaunchedEffect(fitRows, fit.screen == FitImportScreen.Closed) {
+        if (fit.rows == null && fit.screen == FitImportScreen.Closed && fit.error == null) fit.load()
+    }
     LaunchedEffect(model) {
+        if (model.preferences == null) model.settings()
         if (model.rows == null) model.load()
         if (model.sessions == null) model.history.load()
     }
-    LaunchedEffect(rows, sessions, practiceOnly, active, retry, page) {
-        if (sessions == null || !active || page == "Historia" || (!practiceOnly && rows == null)) return@LaunchedEffect
+    LaunchedEffect(rows, sessions, practiceOnly, active, retry, page, settings) {
+        if (settings == null || sessions == null || !active || page == "Historia" || (!practiceOnly && rows == null)) return@LaunchedEffect
         if (practiceOnly && page == "Analiza") {
             calculationFailed = false
             try {
-                analysis = withContext(Dispatchers.Default) { model.analyze(sessions) }
+                analysis = withContext(Dispatchers.Default) { model.storage.analyze(sessions, settings.practice) }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
@@ -172,14 +211,14 @@ internal fun AppleJournalScreen(model: AppleJournal, active: Boolean, playing: B
             calculationFailed = false
             val until = try {
                 val now = Clock.System.now().toEpochMilliseconds()
-                val id = journalZoneId()
+                val id = if (practiceOnly) journalZoneId() else settings.musicZone ?: journalZoneId()
                 val zone = AppleJournalZone(id)
                 if (practiceOnly) {
                     val overview = withContext(Dispatchers.Default) {
                         val today = zone.sliceAt(now).epochDay
                         val month = today + 1 - journalTime(now, id).date.takeLast(2).toInt()
                         val zones = mutableMapOf<String, AppleJournalZone>()
-                        playbackOverview(sessions, today, month) { name, at ->
+                        playbackOverview(sessions, today, month, settings.practice) { name, at ->
                             zones.getOrPut(name) { AppleJournalZone(name) }.sliceAt(at)
                         }
                     }
@@ -187,7 +226,7 @@ internal fun AppleJournalScreen(model: AppleJournal, active: Boolean, playing: B
                     totals = overview.durations
                 } else {
                     val all = withContext(Dispatchers.Default) {
-                        journalTotals(checkNotNull(rows), sessions, now, id, zone::sliceAt)
+                        journalTotals(checkNotNull(rows), sessions, now, id, settings, zone::sliceAt)
                     }
                     music = all
                     totals = JournalDurations(all.todayMs, all.weekMs, all.monthMs, all.totalMs)
@@ -207,16 +246,24 @@ internal fun AppleJournalScreen(model: AppleJournal, active: Boolean, playing: B
         item {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("Dziennik", Modifier.weight(1f), style = MaterialTheme.typography.headlineMedium)
-                Button({ model.edit(null) }, enabled = rows != null && !model.busy) { Text("+ Dodaj") }
+                Button({ model.edit(null) }, enabled = manualRows != null && !model.busy) { Text("+ Dodaj") }
             }
         }
         model.error?.let { message ->
             item {
                 Text(message, color = MaterialTheme.colorScheme.error)
-                if (rows == null) TextButton(model::load, enabled = !model.busy) { Text("Ponów odczyt aktywności") }
+                if (manualRows == null) TextButton(model::load, enabled = !model.busy) { Text("Ponów odczyt aktywności") }
                 else TextButton({ model.error = null }) { Text("Zamknij komunikat") }
             }
         }
+        fit.error?.let { message -> item {
+            Text(message, color = MaterialTheme.colorScheme.error)
+            TextButton(fit::load, enabled = !fit.busy) { Text("Ponów odczyt FIT") }
+        } }
+        model.preferencesError?.let { message -> item {
+            Text(message, color = MaterialTheme.colorScheme.error)
+            TextButton({ model.settings() }, enabled = !model.preferencesBusy) { Text("Wczytaj ustawienia ponownie") }
+        } }
         if (model.sessionReadFailed) item {
             Text("Nie udało się odczytać sesji metronomu.", color = MaterialTheme.colorScheme.error)
             TextButton(model.history::load) { Text("Ponów odczyt sesji") }
@@ -234,7 +281,7 @@ internal fun AppleJournalScreen(model: AppleJournal, active: Boolean, playing: B
                 }
             }
         }
-        if ((rows == null && model.busy) || (sessions == null && !model.sessionReadFailed)) {
+        if ((rows == null && (model.busy || fit.busy)) || (sessions == null && !model.sessionReadFailed)) {
             item { Text("Wczytywanie aktywności…") }
         }
         if (model.groupingFailed) item {
@@ -242,20 +289,24 @@ internal fun AppleJournalScreen(model: AppleJournal, active: Boolean, playing: B
             TextButton(model.history::load) { Text("Ponów odczyt grupowania") }
         }
         if (page == "Historia") {
-            val manual = if (practiceOnly) emptyList() else rows.orEmpty()
-            if (manual.isEmpty() && sessions?.isEmpty() == true && (practiceOnly || rows != null)) {
+            if (!practiceOnly) item { AppleFitButton(fit) }
+            val activities = if (practiceOnly) emptyList() else rows ?:
+                (manualRows.orEmpty() + fitRows.orEmpty()).sortedByDescending { it.details.startAt }
+            if (activities.isEmpty() && sessions?.isEmpty() == true && (practiceOnly || rows != null)) {
                 item { Text("Brak aktywności muzycznych.", Modifier.testTag("journal-empty")) }
             }
             if (practiceOnly && grouping != null && groups != null) {
                 groupedSessions(model, byId, grouping, groups.groups, playing)
             } else if (!practiceOnly || model.groupingFailed) {
-                journalHistory(model, manual, sessions.orEmpty()) { if (!model.busy) deleting = it }
+                journalHistory(model, activities, sessions.orEmpty()) { if (!model.busy && !fit.busy) deleting = it }
             }
         } else {
             if (page == "Podsumowanie" && rows != null) item { QuickActivities { model.edit(null, it) } }
-            if (practiceOnly && page == "Podsumowanie") item {
-                Text("Podsumowanie obejmuje sesje od ${StatisticsPreferences().minimumSessionSeconds} s.",
-                    style = MaterialTheme.typography.labelLarge)
+            if (page == "Podsumowanie" && settings != null) item {
+                TextButton({ showSettings = true }, enabled = !model.preferencesBusy) {
+                    Text(if (practiceOnly) "Progi · sesja ${settings.practice.minimumSessionSeconds} s · dzień ${settings.practice.activeDayMinutes} min"
+                        else "Ustawienia aktywności muzycznej")
+                }
             }
             if (calculationFailed) item {
                 Text("Nie udało się przeliczyć statystyk.", color = MaterialTheme.colorScheme.error)
@@ -286,12 +337,26 @@ internal fun AppleJournalScreen(model: AppleJournal, active: Boolean, playing: B
                     item { ActivityStats(overview.activeDays, overview.stats.currentStreak, overview.stats.longestStreak,
                         overview.days, overview.today) }
                 } else music?.let { summary ->
+                    summary.currentWeek.goalDays?.let { goal ->
+                        item { SummaryCard("Cel tygodniowy", "${summary.currentWeek.activeDays}/$goal dni",
+                            Modifier.fillMaxWidth(), "Seria tygodni · ${summary.weekStreak.current}") }
+                    }
                     item { ActivityStats(summary.activeDays, summary.dayStreak.current, summary.dayStreak.longest,
                         summary.days.associate { it.date to it.durationMs }, summary.today) }
                 }
             }
         }
     }
+    if (showSettings && settings != null) {
+        if (practiceOnly) StatisticsThresholdDialog(settings.practice, { showSettings = false }) {
+            model.settings(settings.copy(practice = it))
+        } else JournalMusicSettings(settings, { showSettings = false }) {
+            model.settings(it)
+            showSettings = false
+        }
+    }
+    AppleFitDialog(fit)
+    AppleFitEditors(fit, model.storage)
     model.groupingEdit?.let { edit ->
         if (playing && edit.plan.addition?.kind == GroupingCorrectionKind.FINISH_AFTER) {
             LaunchedEffect(edit) { model.groupingEdit = null }
@@ -303,7 +368,10 @@ internal fun AppleJournalScreen(model: AppleJournal, active: Boolean, playing: B
         pickers = { current, start, setDate, setTime -> AppleActivityPickers(current, start, setDate, setTime) })
     deleting?.let { row ->
         AlertDialog(onDismissRequest = { deleting = null }, title = { Text("Usunąć aktywność?") },
-            confirmButton = { TextButton({ model.delete(row); deleting = null }) { Text("Usuń") } },
+            confirmButton = { TextButton({
+                if (row.details.source == MusicActivitySource.FIT) fit.delete(row) else model.delete(row)
+                deleting = null
+            }) { Text("Usuń") } },
             dismissButton = { TextButton({ deleting = null }) { Text("Anuluj") } })
     }
 }
@@ -340,19 +408,21 @@ internal fun journalDate(at: Long, zone: String): String {
 
 // Both sources are newest first. Merge them without making playback entries editable.
 private fun androidx.compose.foundation.lazy.LazyListScope.journalHistory(
-    model: AppleJournal, manual: List<MusicActivity>, sessions: List<PlaybackSummary>, delete: (MusicActivity) -> Unit,
+    model: AppleJournal, activities: List<MusicActivity>, sessions: List<PlaybackSummary>, delete: (MusicActivity) -> Unit,
 ) {
     var index = 0
-    fun manualUntil(time: Long) {
+    fun activitiesUntil(time: Long) {
         val start = index
-        while (index < manual.size && manual[index].details.startAt >= time) index++
-        if (index > start) items(manual.subList(start, index), key = { it.id }) { row ->
+        while (index < activities.size && activities[index].details.startAt >= time) index++
+        if (index > start) items(activities.subList(start, index), key = { it.id }) { row ->
             val date = remember(row) { journalDate(row.details.startAt, row.details.zoneId) }
-            JournalActivityCard(row, date, edit = { model.edit(row) }, delete = { delete(row) })
+            JournalActivityCard(row, date, edit = {
+                if (row.details.source == MusicActivitySource.FIT) model.fit.editing = row else model.edit(row)
+            }, delete = { delete(row) }, complete = { model.fit.completing = row })
         }
     }
     for (row in sessions) {
-        manualUntil(row.startedAt)
+        activitiesUntil(row.startedAt)
         item(key = "playback-" + row.id) {
             val date = remember(row) { journalDate(row.startedAt, row.zoneId) }
             val status = when {
@@ -363,7 +433,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.journalHistory(
             DurationSummaryCard("Metronom · $date$status", row.durationMs, Modifier.fillMaxWidth())
         }
     }
-    manualUntil(Long.MIN_VALUE)
+    activitiesUntil(Long.MIN_VALUE)
 }
 
 @OptIn(ExperimentalMaterial3Api::class)

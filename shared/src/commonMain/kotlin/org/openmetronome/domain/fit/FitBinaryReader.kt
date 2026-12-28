@@ -1,13 +1,22 @@
 package org.openmetronome.domain.fit
 
-import java.io.InputStream
-import java.security.MessageDigest
+fun interface FitSource {
+    /** Fill up to length bytes, returning -1 at EOF. The caller owns the stream. */
+    fun read(buffer: ByteArray, length: Int): Int
+}
 
-internal enum class FitFailureKind { CORRUPT, UNSUPPORTED, INCONSISTENT, LIMIT }
+internal interface FitHash {
+    fun update(buffer: ByteArray, length: Int)
+    fun digest(): ByteArray
+}
 
-internal class FitReadException(val kind: FitFailureKind, reason: String) : Exception(reason)
+internal expect fun withFitHash(block: (FitHash) -> String): String
 
-internal data class FitReadLimits(
+enum class FitFailureKind { CORRUPT, UNSUPPORTED, INCONSISTENT, LIMIT }
+
+class FitReadException(val kind: FitFailureKind, reason: String) : Exception(reason)
+
+data class FitReadLimits(
     val files: Int = 20,
     val fileBytes: Int = 8 * 1024 * 1024,
     val batchBytes: Int = 32 * 1024 * 1024,
@@ -22,7 +31,7 @@ internal data class FitReadLimits(
 }
 
 /** A batch belongs to one sequential import. Invalid files still consume the bytes read. */
-internal class FitReadBudget(val limits: FitReadLimits = FitReadLimits()) {
+class FitReadBudget(val limits: FitReadLimits = FitReadLimits()) {
     private var files = 0
     private var bytes = 0L
     private var sessions = 0
@@ -75,11 +84,11 @@ internal object FitBinaryReader {
         0x8E to 8, 0x8F to 8, 0x90 to 8)
 
     /** The caller owns the stream. No decoded result is valid until this returns the digest. */
-    fun read(input: InputStream, budget: FitReadBudget, checkCancelled: () -> Unit,
-        onMessage: (FitMessage) -> Unit, onRecordTimestamp: (Long) -> Unit): String {
+    fun read(input: FitSource, budget: FitReadBudget, checkCancelled: () -> Unit,
+        onMessage: (FitMessage) -> Unit, onRecordTimestamp: (Long) -> Unit): String = withFitHash { sha ->
         checkCancelled()
         budget.startFile()
-        val wire = Wire(input, budget, checkCancelled)
+        val wire = Wire(input, budget, checkCancelled, sha)
         val header = IntArray(12) { wire.byte() }
         if (!hasMagic(header)) corrupt("Missing FIT signature")
         val headerSize = header[0]
@@ -110,7 +119,7 @@ internal object FitBinaryReader {
         wire.verifyEnd()
         checkCancelled()
         if (unsupported != null) throw unsupported
-        return wire.digest()
+        wire.digest()
     }
 
     private fun readRecords(wire: Wire, protocol: Int, maxRecords: Int, checkCancelled: () -> Unit,
@@ -220,9 +229,8 @@ internal object FitBinaryReader {
     private fun corrupt(reason: String): Nothing = fitFailure(FitFailureKind.CORRUPT, reason)
     private fun unsupported(reason: String): Nothing = fitFailure(FitFailureKind.UNSUPPORTED, reason)
 
-    private class Wire(private val input: InputStream, private val budget: FitReadBudget,
-        private val checkCancelled: () -> Unit) {
-        private val sha = MessageDigest.getInstance("SHA-256")
+    private class Wire(private val input: FitSource, private val budget: FitReadBudget,
+        private val checkCancelled: () -> Unit, private val sha: FitHash) {
         private val buffer = ByteArray(8192)
         private var offset = 0
         private var available = 0
@@ -239,14 +247,15 @@ internal object FitBinaryReader {
                 // At the limit read at most one more byte to distinguish exact EOF from excess.
                 val remaining = minOf(budget.remainingBytes, budget.limits.fileBytes - bytes)
                 val length = if (remaining >= buffer.size) buffer.size else remaining + 1
-                val read = input.read(buffer, 0, length)
+                val read = input.read(buffer, length)
                 if (read < 0) {
                     ended = true
                     return -1
                 }
-                if (read == 0) throw java.io.IOException("FIT source made no progress")
+                check(read in 1..length) { "Invalid FIT source length" }
                 budget.consumeBytes(read)
                 if (read > budget.limits.fileBytes - bytes) fitFailure(FitFailureKind.LIMIT, "FIT file byte limit exceeded")
+                sha.update(buffer, read)
                 available = read
                 offset = 0
             }
@@ -258,7 +267,6 @@ internal object FitBinaryReader {
         fun byte(): Int {
             val value = read()
             if (value < 0) corrupt("Truncated FIT file")
-            sha.update(value.toByte())
             crc = (crc ushr 8) xor crcTable[(crc xor value) and 255]
             return value
         }
