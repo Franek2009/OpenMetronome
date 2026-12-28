@@ -7,6 +7,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.*
 import org.openmetronome.data.AppleStorage
+import org.openmetronome.data.loadAppearance
+import org.openmetronome.data.saveAppearance
+import org.openmetronome.ui.theme.ThemeEditor
 import org.openmetronome.data.ConfigurationWriter
 import kotlin.time.TimeSource
 import org.openmetronome.audio.*
@@ -30,12 +33,40 @@ internal fun ApplePractice(active: Boolean, reduceMotion: Boolean, nativeAudio: 
         }
     }
 
-    val appearance = remember { Appearance(automatic = true) }
+    val scope = rememberCoroutineScope()
+    var appearance by remember(storage) { mutableStateOf(Appearance(automatic = true)) }
+    var ready by remember(storage) { mutableStateOf(false) }
+    var failed by remember(storage) { mutableStateOf(false) }
+    LaunchedEffect(storage, failed) {
+        if (failed || ready) return@LaunchedEffect
+        try {
+            appearance = withContext(Dispatchers.Default) { storage.loadAppearance() }
+            ready = true
+        } catch (cancelled: CancellationException) { throw cancelled }
+        catch (_: Exception) { failed = true }
+    }
+    fun save(value: Appearance) = scope.async {
+        val previous = appearance
+        try {
+            withContext(Dispatchers.Default) { storage.saveAppearance(previous, value) }
+            appearance = value
+            true
+        } catch (cancelled: CancellationException) { throw cancelled }
+        catch (_: Exception) { false }
+    }
     PaletteTheme(appearance.current(androidx.compose.foundation.isSystemInDarkTheme())) {
         Surface {
             val loaded = initial
             when {
-                loaded != null -> PracticeContent(active, reduceMotion, nativeAudio, storage, loaded)
+                loaded != null -> PracticeContent(active, reduceMotion, nativeAudio, storage, loaded) { close ->
+                    when {
+                        failed -> TextButton({ failed = false }) { Text("Nie odczytano motywów. Ponów odczyt") }
+                        ready -> ThemeEditor(appearance, ::save, close) { _, imported, error ->
+                            AppleThemeFiles(imported, error)
+                        }
+                        else -> Text("Wczytywanie motywów…")
+                    }
+                }
                 loadFailed -> Column(Modifier.safeDrawingPadding().padding(16.dp)) {
                     Text("Nie udało się odczytać ustawień. Zapis jest wstrzymany.")
                     TextButton({ loadFailed = false }) { Text("Spróbuj ponownie") }
@@ -48,7 +79,7 @@ internal fun ApplePractice(active: Boolean, reduceMotion: Boolean, nativeAudio: 
 
 @Composable
 private fun PracticeContent(active: Boolean, reduceMotion: Boolean, nativeAudio: Boolean,
-    storage: AppleStorage, initial: MetronomeConfig) {
+    storage: AppleStorage, initial: MetronomeConfig, themes: @Composable (() -> Unit) -> Unit) {
     var config by remember { mutableStateOf(initial) }
     var audio by remember { mutableStateOf(AudioEngineState()) }
     var fullscreen by remember { mutableStateOf(false) }
@@ -143,7 +174,9 @@ private fun PracticeContent(active: Boolean, reduceMotion: Boolean, nativeAudio:
                 TextButton({ writer.submit(config) }) { Text("Nie zapisano ustawień. Spróbuj ponownie") }
             }
             BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
-                if (page == "Statystyki") {
+                if (page == "Motywy") {
+                    themes { page = "Metronom" }
+                } else if (page == "Statystyki") {
                     AppleJournalScreen(journal, active, state.keepsScreenOn)
                 } else if (page == "Presety") {
                     ApplePresetEditor(presets, config) {
@@ -163,7 +196,8 @@ private fun PracticeContent(active: Boolean, reduceMotion: Boolean, nativeAudio:
                 }
             }
             controls(false)
-            AppNavigation(page, listOf("Metronom" to "Metronom", "Presety" to "Presety", "Statystyki" to "Dziennik")) { page = it }
+            AppNavigation(page, listOf("Metronom" to "Metronom", "Presety" to "Presety", "Statystyki" to "Dziennik",
+                "Motywy" to "Motywy")) { page = it }
         }
     }
 }

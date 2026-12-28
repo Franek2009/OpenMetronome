@@ -8,8 +8,6 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import java.time.*
 import org.openmetronome.data.*
@@ -17,8 +15,6 @@ import org.openmetronome.data.*
 @Composable
 internal fun StatisticsHistoryPanel(sessions: List<PracticeSession>, activeDates: Set<LocalDate>, today: LocalDate,
     loadTimeline: suspend (PracticeSession) -> String? = { it.timeline }) {
-    var monthText by rememberSaveable { mutableStateOf(YearMonth.from(today).toString()) }
-    val month = YearMonth.parse(monthText)
     var dateText by rememberSaveable { mutableStateOf<String?>(null) }
     var status by rememberSaveable { mutableStateOf(0) }
     var selected by remember { mutableStateOf<PracticeSession?>(null) }
@@ -32,40 +28,9 @@ internal fun StatisticsHistoryPanel(sessions: List<PracticeSession>, activeDates
         dateMatches && when (status) { 1 -> session.finished && !session.interrupted; 2 -> session.interrupted; else -> true }
     } }
     var shown by remember(dateText, status, sessions) { mutableIntStateOf(50) }
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-        TextButton({ monthText = month.minusMonths(1).toString() }) { Text("←") }
-        Text(monthText, style = MaterialTheme.typography.titleLarge)
-        TextButton({ monthText = month.plusMonths(1).toString() }) { Text("→") }
-    }
-    Text("• aktywny dzień", style = MaterialTheme.typography.bodySmall)
-    val leading = month.atDay(1).dayOfWeek.value - 1
-    Row(Modifier.fillMaxWidth()) {
-        listOf("Pn", "Wt", "Śr", "Cz", "Pt", "So", "Nd").forEach { Text(it, Modifier.weight(1f)) }
-    }
-    val cells = ((leading + month.lengthOfMonth() + 6) / 7) * 7
-    repeat(cells / 7) { week ->
-        Row(Modifier.fillMaxWidth()) {
-            repeat(7) { column ->
-                val number = week * 7 + column - leading + 1
-                if (number !in 1..month.lengthOfMonth()) Spacer(Modifier.weight(1f))
-                else {
-                    val date = month.atDay(number)
-                    TextButton({ dateText = if (dateText == date.toString()) null else date.toString() },
-                        Modifier.weight(1f).sizeIn(minHeight = 48.dp).semantics { contentDescription = "Historia $date" },
-                        contentPadding = PaddingValues(0.dp)) {
-                        Text("$number${if (date in activeDates) "•" else ""}",
-                            color = if (dateText == date.toString()) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
-                    }
-                }
-            }
-        }
-    }
-    dateText?.let { TextButton({ dateText = null }) { Text("$it · pokaż wszystkie daty") } }
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        listOf("Wszystkie sesje", "Zakończone", "Przerwane").forEachIndexed { index, label ->
-            FilterChip(status == index, { status = index }, label = { Text(label) })
-        }
-    }
+    JournalCalendar(today.toEpochDay(), remember(activeDates) { activeDates.mapTo(mutableSetOf()) { it.toEpochDay() } },
+        dateText?.let { LocalDate.parse(it).toEpochDay() }, { dateText = it?.let { day -> JournalMonth.date(day) } },
+        status, { status = it })
     Text("${filtered.size} sesji")
     filtered.take(shown).forEach { session ->
         Card(Modifier.fillMaxWidth().clickable { selected = session }) {

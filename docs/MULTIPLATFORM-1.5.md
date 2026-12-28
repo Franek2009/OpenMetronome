@@ -67,7 +67,15 @@ z przeniesionego kodu. Nie utrzymujemy dwóch produkcyjnych silników.
    wykrywania duplikatów. Na iOS historię FIT przechowuje osobny plik.
    Sprawdzić na urządzeniu wybór wielu dokumentów, anulowanie, odczyt
    z zewnętrznego źródła, restart aplikacji oraz przerwania odtwarzania.
-   Pozostają kalendarz, motywy, biblioteka sampli, CSV i kopie.
+   Historia metronomu na iOS ma kalendarz z oznaczeniem aktywnych dni
+   i filtrem stanu odtworzenia. Wybrany dzień odnosi się do strefy zapisu.
+   Granica końcowa jest wyłączna. Podczas filtrowania widać pojedyncze
+   odtworzenia. Wyczyszczenie filtrów przywraca pełny widok grup.
+   Oba systemy używają wspólnego edytora palet. Na iOS ekran Motywy
+   umożliwia wybór ręczny lub zgodny z systemem, edycję własnych palet,
+   import, eksport i udostępnianie pojedynczego motywu JSON w wersji 1.
+   Sprawdzić selektor, anulowanie, udostępnianie na iPadzie i faktyczne
+   przełączanie dzień/noc. Pozostają biblioteka sampli, CSV i kopie.
    Sprawdzić mały
    ekran, zmianę rozmiaru okna iPada, obrót, duży tekst, TalkBack i VoiceOver.
 6. **Widgety.** Dodać natywne rozszerzenie WidgetKit. Sprawdzić sześć

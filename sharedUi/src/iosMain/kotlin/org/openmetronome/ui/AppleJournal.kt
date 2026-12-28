@@ -176,6 +176,25 @@ internal fun AppleJournalScreen(model: AppleJournal, active: Boolean, playing: B
     val sessions = model.sessions
     var practiceOnly by remember { mutableStateOf(false) }
     var page by remember { mutableStateOf("Podsumowanie") }
+    var calendar by remember(practiceOnly, page) { mutableStateOf(false) }
+    var day by remember(practiceOnly, page, calendar) { mutableStateOf<Long?>(null) }
+    var status by remember(practiceOnly, page, calendar) { mutableIntStateOf(0) }
+    val filtering = calendar && (day != null || status != 0)
+    val filtered = remember(sessions, day, status) {
+        if (!filtering) emptyList() else {
+            val zones = mutableMapOf<String, AppleJournalZone>()
+            sessions.orEmpty().filter { row ->
+                val matches = when (status) {
+                    1 -> row.finished && !row.interrupted
+                    2 -> row.interrupted
+                    else -> true
+                }
+                matches && (day?.let { selected ->
+                    row.includesDay(selected, zones.getOrPut(row.zoneId) { AppleJournalZone(row.zoneId) }::sliceAt)
+                } ?: true)
+            }
+        }
+    }
     val grouping = model.grouping
     val groups = rememberGroups(sessions, grouping, active && page != "Podsumowanie") { model.groupingFailed = true }
     val byId = remember(sessions) { sessions.orEmpty().associateBy { it.id } }
@@ -194,8 +213,8 @@ internal fun AppleJournalScreen(model: AppleJournal, active: Boolean, playing: B
         if (model.rows == null) model.load()
         if (model.sessions == null) model.history.load()
     }
-    LaunchedEffect(rows, sessions, practiceOnly, active, retry, page, settings) {
-        if (settings == null || sessions == null || !active || page == "Historia" || (!practiceOnly && rows == null)) return@LaunchedEffect
+    LaunchedEffect(rows, sessions, practiceOnly, active, retry, page, settings, calendar) {
+        if (settings == null || sessions == null || !active || (page == "Historia" && !calendar) || (!practiceOnly && rows == null)) return@LaunchedEffect
         if (practiceOnly && page == "Analiza") {
             calculationFailed = false
             try {
@@ -295,7 +314,29 @@ internal fun AppleJournalScreen(model: AppleJournal, active: Boolean, playing: B
             if (activities.isEmpty() && sessions?.isEmpty() == true && (practiceOnly || rows != null)) {
                 item { Text("Brak aktywności muzycznych.", Modifier.testTag("journal-empty")) }
             }
-            if (practiceOnly && grouping != null && groups != null) {
+            if (practiceOnly && sessions != null && settings != null) {
+                item {
+                    TextButton({ calendar = !calendar }, Modifier.testTag("journal-calendar")) {
+                        Text(if (calendar) "Zamknij kalendarz i wyczyść filtry" else "Kalendarz i filtry")
+                    }
+                }
+                if (calendar) {
+                    if (calculationFailed) item {
+                        TextButton({ retry++ }) { Text("Ponów odczyt kalendarza") }
+                    } else practice?.let { overview ->
+                        item {
+                            val activeDays = remember(overview, settings) {
+                                overview.days.filterValues { it >= settings.practice.activeDayMinutes * 60_000L }.keys
+                            }
+                            JournalCalendar(overview.today, activeDays, day, { day = it }, status, { status = it })
+                        }
+                    }
+                }
+            }
+            if (filtering) {
+                if (filtered.isEmpty()) item { Text("Brak sesji dla tych filtrów.") }
+                journalHistory(model, emptyList(), filtered) {}
+            } else if (practiceOnly && grouping != null && groups != null) {
                 groupedSessions(model, byId, grouping, groups.groups, playing)
             } else if (!practiceOnly || model.groupingFailed) {
                 journalHistory(model, activities, sessions.orEmpty()) { if (!model.busy && !fit.busy) deleting = it }
