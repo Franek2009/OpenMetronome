@@ -41,7 +41,26 @@ class BackupProjectionTest {
             musicActivities = listOf(item), fitOrigins = listOf(record.backupOrigin()))
         val restored = BackupZip.read(BackupZip.write(PortableBackup(metadata, emptyMap()))).metadata
         assertEquals(metadata, restored)
+        fun plan(value: BackupMetadata) = JournalRestore(PortableBackup(value, emptyMap()))
+        assertEquals(record, plan(restored).fit.single())
+        assertFails { plan(restored.copy(fitOrigins = emptyList())) }
+        assertFails { plan(restored.copy(fitOrigins = listOf(record.backupOrigin().copy(summaryReasonCode = null)))) }
         assertEquals(3, restored.fitOrigins.single().summaryReasonCode)
         assertEquals(origin.key, restored.fitOrigins.single().importKey)
+    }
+
+    @Test fun restoreOldCheckpointWithoutInventingTimelineOrResettingOptionalSettings() {
+        val row = playback.forBackup(timeline).copy(finished = false, interrupted = false, timeline = null, checkpointAt = 0)
+        val old = BackupMetadata(1, "version=1", emptyList(), listOf(row), emptyList(), emptyList())
+        fun restore(value: BackupMetadata) = JournalRestore(BackupZip.read(BackupZip.write(PortableBackup(value, emptyMap()))))
+        val plan = restore(old)
+        assertEquals(row.copy(finished = true, interrupted = true, checkpointAt = 2000), plan.sessions.single())
+        val previous = JournalPreferences(StatisticsPreferences(30, 10), "UTC", 20, 4)
+        assertEquals(previous, plan.settings(previous))
+        val prefs = BackupPreferences(musicStatistics = BackupMusicPreferences("UTC", 15, null))
+        assertEquals(JournalPreferences(musicZone = "UTC", musicDayMinutes = 15),
+            restore(old.copy(version = 3, preferences = BackupPreferencesCodec.encode(prefs))).settings(previous))
+        assertFails { restore(old.copy(sessions = listOf(row.copy(id = "../other")))) }
+        assertFails { restore(old.copy(sessions = listOf(row.copy(durationMs = 0)))) }
     }
 }

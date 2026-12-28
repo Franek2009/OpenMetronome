@@ -39,6 +39,14 @@ class AppleSessionHistory(
         storage.exportBackup(expected, rows)
     }
 
+    fun restore(plan: AppleRestorePlan, done: (AppleStorage?) -> Unit) = dispatch_async(queue) {
+        val result = try {
+            check(!history.failed && history.activeId == null && sessions != null)
+            storage.restoreBackup(plan)
+        } catch (_: Exception) { null }
+        dispatch_async(dispatch_get_main_queue()) { done(result) }
+    }
+
     private fun export(done: (AppleExportFile?) -> Unit, prepare: (List<PlaybackSummary>) -> AppleExportFile) =
         dispatch_async(queue) {
             val export = try {
@@ -87,7 +95,16 @@ internal class AppleSessionFiles(private val storage: AppleStorage) {
         return path
     }
 
-    fun write(row: RecordedPlayback) {
+    fun write(row: RecordedPlayback) = store(row, null)
+
+    fun restore(session: BackupSession) {
+        val summary = PlaybackSummary(session.id, session.startedAt, session.durationMs, session.zoneId,
+            session.finished, session.interrupted)
+        val timeline = session.timeline?.let { SessionTimelineCodec.decode(it, session.durationMs) }
+        store(RecordedPlayback(summary, timeline ?: SessionTimeline(false, emptyList())), session)
+    }
+
+    private fun store(row: RecordedPlayback, imported: BackupSession?) {
         val session = row.summary
         row.timeline.validateOffsets(session.durationMs)
         val document = mapOf("version" to "1", "id" to session.id, "startedAt" to session.startedAt.toString(),
@@ -95,7 +112,8 @@ internal class AppleSessionFiles(private val storage: AppleStorage) {
             "finished" to session.finished.toString(), "interrupted" to session.interrupted.toString(),
             "complete" to row.timeline.complete.toString(), "changes" to row.timeline.changes.map {
                 mapOf("offsetMs" to it.offsetMs.toString(), "config" to it.config)
-            })
+            }) + if (imported == null) emptyMap() else mapOf("initial" to imported.config,
+                "missingTimeline" to (imported.timeline == null).toString())
         val data = checkNotNull(NSJSONSerialization.dataWithJSONObject(document, options = 0u, error = null))
         check(data.writeToFile(directory() + "/" + session.id + ".json", atomically = true))
     }
@@ -143,8 +161,16 @@ internal class AppleSessionFiles(private val storage: AppleStorage) {
                 val stored = summary(doc)
                 // A checkpoint recovered on restart is marked interrupted only in memory.
                 check(row == stored || (!stored.finished && row == stored.copy(finished = true, interrupted = true)))
-                val session = row.forBackup(timeline(doc))
-                remaining -= session.config.length + checkNotNull(session.timeline).length
+                val timeline = timeline(doc)
+                val session = if ("initial" !in doc) row.forBackup(timeline) else {
+                    timeline.validateOffsets(row.durationMs)
+                    val missing = (doc["missingTimeline"] as String).toBooleanStrict()
+                    if (missing) check(!timeline.complete && timeline.changes.isEmpty())
+                    BackupSession(row.id, row.startedAt, addExact(row.startedAt, row.durationMs), row.durationMs,
+                        row.finished, row.interrupted, row.zoneId, doc["initial"] as String,
+                        if (missing) null else SessionTimelineCodec.encode(timeline))
+                }
+                remaining -= session.config.length + session.timeline.orEmpty().length
                 require(remaining >= 0)
                 session
             }
@@ -160,10 +186,10 @@ internal class AppleSessionFiles(private val storage: AppleStorage) {
             check(doc["durationMs"] == row.durationMs.toString() && doc["startedAt"] == row.startedAt.toString()
                 && doc["zoneId"] == row.zoneId)
             val first = (doc["changes"] as? List<*>)?.firstOrNull() as? Map<*, *>
-            val initial = first?.takeIf { it["offsetMs"] == "0" }?.get("config") as? String
+            val initial = doc["initial"] as? String ?: first?.takeIf { it["offsetMs"] == "0" }?.get("config") as? String
             write(SessionCsvFormat.row(row.id, row.startedAt, addExact(row.startedAt, row.durationMs),
                 row.zoneId, row.durationMs, row.finished, row.interrupted, initial) {
-                timeline(doc).also { value ->
+                if (doc["missingTimeline"] == "true") null else timeline(doc).also { value ->
                     value.validateOffsets(row.durationMs)
                     value.changes.forEach { ConfigCodec.decode(it.config) }
                 }

@@ -22,6 +22,7 @@ internal class AppleJournal(
     private val scope: CoroutineScope,
     val storage: AppleStorage,
     private val storageLock: Mutex,
+    private val restored: (AppleStorage) -> Unit,
     currentConfig: () -> MetronomeConfig,
 ) {
     val fit = AppleFit(scope, storage, storageLock)
@@ -55,6 +56,24 @@ internal class AppleJournal(
         else history.exportBackup(currentConfig()) { result ->
             storageLock.unlock()
             done(result)
+        }
+    }
+
+    var restoring by mutableStateOf(false)
+        private set
+
+    fun restore(plan: AppleRestorePlan, failed: () -> Unit) {
+        if (restoring || backup.busy || csv.busy || groupingBusy || sessionWriteFailed || !storageLock.tryLock()) {
+            failed()
+            return
+        }
+        restoring = true
+        history.restore(plan) { next ->
+            storageLock.unlock()
+            if (next != null) restored(next) else {
+                restoring = false
+                failed()
+            }
         }
     }
 
@@ -196,13 +215,17 @@ internal fun AppleJournalScreen(model: AppleJournal, active: Boolean, playing: B
     var calendar by remember(practiceOnly, page) { mutableStateOf(false) }
     var day by remember(practiceOnly, page, calendar) { mutableStateOf<Long?>(null) }
     var status by remember(practiceOnly, page, calendar) { mutableIntStateOf(0) }
-    val ready = active && !playing && !model.sessionWriteFailed && sessions != null
+    val ready = active && !playing && !model.restoring && !model.sessionWriteFailed && sessions != null
     val csvEnabled = ready && !model.backup.busy
     val backupEnabled = ready && backupReady && !model.csv.busy && !model.busy && !fit.busy &&
         !model.preferencesBusy && !model.groupingBusy
     val historyVisible = practiceOnly && page == "Historia"
     val exportCsv = rememberExportAction(model.csv, csvEnabled && historyVisible)
     val exportBackup = rememberExportAction(model.backup, backupEnabled && historyVisible)
+    var showBackup by remember { mutableStateOf(false) }
+    if (showBackup) AppleBackupDialog(model, backupEnabled && historyVisible && !model.backup.busy, exportBackup) {
+        showBackup = false
+    }
     val filtering = calendar && (day != null || status != 0)
     val filtered = remember(sessions, day, status) {
         if (!filtering) emptyList() else {
@@ -346,7 +369,7 @@ internal fun AppleJournalScreen(model: AppleJournal, active: Boolean, playing: B
                         }
                     }
                     AppleExportButton(model.csv, csvEnabled, exportCsv)
-                    AppleExportButton(model.backup, backupEnabled, exportBackup)
+                    AppleExportButton(model.backup, backupEnabled) { showBackup = true }
                 }
             }
             if (practiceOnly && sessions != null && settings != null) {

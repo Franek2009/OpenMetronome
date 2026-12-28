@@ -18,10 +18,46 @@ internal fun readAppleFile(path: String): NSData? = memScoped {
     data
 }
 
-class AppleStorage(testId: String? = null) {
-    private val testPrefix = testId?.let { "uitest-" + Uuid.parse(it) + "-" }
+class AppleStorage private constructor(private val testPrefix: String?, fixed: String?) {
+    constructor(testId: String? = null) : this(testId?.let { "uitest-" + Uuid.parse(it) + "-" }, null)
+
+    // Each coordinator stays pinned to its own files, including callbacks arriving after a restore.
+    private val generation by lazy { fixed ?: activeGeneration() }
+
+    private fun activeGeneration(): String? {
+        val data = readAppleFile(basePath("active-store.json")) ?: return null
+        val doc = NSJSONSerialization.JSONObjectWithData(data, options = 0u, error = null) as Map<*, *>
+        val id = Uuid.parse(doc["store"] as String).toString()
+        check(NSFileManager.defaultManager.fileExistsAtPath(basePath("store-$id/configuration.json")))
+        return id
+    }
+
+    internal fun replaceStore(populate: (AppleStorage) -> Unit): AppleStorage {
+        val previous = generation
+        val id = Uuid.random().toString()
+        val path = basePath("store-$id")
+        val manager = NSFileManager.defaultManager
+        check(manager.createDirectoryAtPath(path, withIntermediateDirectories = false, attributes = null, error = null))
+        val next = AppleStorage(testPrefix, id)
+        try {
+            populate(next)
+            check(readAppleFile(next.path("configuration.json")) != null)
+            val marker = checkNotNull(NSJSONSerialization.dataWithJSONObject(mapOf("store" to id), options = 0u, error = null))
+            check(activeGeneration() == previous)
+            check(marker.writeToFile(basePath("active-store.json"), atomically = true))
+        } catch (failure: Exception) {
+            manager.removeItemAtPath(path, error = null)
+            throw failure
+        }
+        return next
+    }
 
     internal fun path(name: String): String {
+        if (name == "appearance.json") return basePath(name)
+        return basePath(generation?.let { "store-$it/$name" } ?: name)
+    }
+
+    private fun basePath(name: String): String {
         if (testPrefix != null) return NSTemporaryDirectory() + "/" + testPrefix + name
         val directory = checkNotNull(NSFileManager.defaultManager.URLForDirectory(NSApplicationSupportDirectory,
             NSUserDomainMask, appropriateForURL = null, create = true, error = null))
