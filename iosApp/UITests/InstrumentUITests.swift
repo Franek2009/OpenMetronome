@@ -56,6 +56,13 @@ final class InstrumentUITests: XCTestCase {
         let save = elements.matching(NSPredicate(format: "label == %@", "Zapisz jako nowy")).firstMatch
         XCTAssertTrue(save.waitForExistence(timeout: 20))
         capture("Presets")
+        find("navigation-Statystyki").tap()
+        find("journal-practice").tap()
+        find("journal-Historia").tap()
+        _ = find("journal-grouping")
+        // The silent preview must never create a real playback record.
+        _ = find("journal-empty")
+        capture("Journal")
         find("navigation-Metronom").tap()
         _ = find("tempo-121")
         #endif

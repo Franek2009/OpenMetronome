@@ -23,10 +23,8 @@ import androidx.compose.ui.res.stringResource
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.BackHandler
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.Canvas
 import org.openmetronome.ui.theme.ThemePicker
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.text.font.FontWeight
 import androidx.core.net.toUri
 import androidx.compose.ui.semantics.contentDescription
@@ -426,32 +424,6 @@ private fun StatisticsScreen(data: AppData, model: MetronomeViewModel) {
                 pendingImportPath = null
                 data.importBackup({ checkNotNull(resolver.openInputStream(uri)) }, model::setConfig)
             }, enabled = backupEnabled) { Text("Przywróć") } }, dismissButton = { TextButton({ pendingImportPath = null }) { Text("Anuluj") } })
-    }
-}
-
-@Composable
-private fun PracticeBarChart(bars: List<PracticeChartBar>, unit: String) {
-    val max = bars.maxOfOrNull { it.durationMs }?.coerceAtLeast(1) ?: 1
-    val primary = MaterialTheme.colorScheme.primary
-    val quiet = MaterialTheme.colorScheme.surfaceVariant
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Canvas(Modifier.fillMaxWidth().height(150.dp).semantics { contentDescription =
-            bars.joinToString(", ") { "${it.label}: ${it.durationMs / 60000} minut" } }) {
-            val gap = if (bars.size > 20) 2.dp.toPx() else 4.dp.toPx()
-            val width = (size.width - gap * (bars.size - 1)) / bars.size
-            bars.forEachIndexed { index, bar ->
-                val fraction = bar.durationMs.toFloat() / max.toFloat()
-                val height = if (bar.durationMs == 0L) 3.dp.toPx() else (size.height * fraction).coerceAtLeast(6.dp.toPx())
-                drawRoundRect(if (bar.durationMs == 0L) quiet else primary,
-                    topLeft = androidx.compose.ui.geometry.Offset(index * (width + gap), size.height - height),
-                    size = androidx.compose.ui.geometry.Size(width, height), cornerRadius = CornerRadius(4.dp.toPx()))
-            }
-        }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text(bars.firstOrNull()?.label.orEmpty(), style = MaterialTheme.typography.labelSmall)
-            Text(unit, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text(bars.lastOrNull()?.label.orEmpty(), style = MaterialTheme.typography.labelSmall)
-        }
     }
 }
 

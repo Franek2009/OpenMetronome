@@ -125,17 +125,3 @@ internal fun StatisticsHistoryPanel(sessions: List<PracticeSession>, activeDates
         }, confirmButton = { TextButton({ selected = null }) { Text("Zamknij szczegóły") } })
     }
 }
-
-@Composable
-internal fun PracticeAnalysisPanel(value: PracticeAnalysis) {
-    Text("Analiza zaliczonych sesji", style = MaterialTheme.typography.titleLarge)
-    Text("Znany przebieg: ${dailyPracticeDuration(value.knownMs)}")
-    Text("Bez pełnego przebiegu: ${dailyPracticeDuration(value.unknownMs)}")
-    if (value.knownMs == 0L) { Text("Szczegółowa analiza pojawi się po zapisaniu nowych sesji."); return }
-    Text("Tempo wynikowe", style = MaterialTheme.typography.titleMedium)
-    value.tempoMs.forEach { (label, ms) -> Text("$label: ${dailyPracticeDuration(ms)}") }
-    Text("Metrum", style = MaterialTheme.typography.titleMedium)
-    value.meterMs.forEach { (label, ms) -> Text("$label: ${dailyPracticeDuration(ms)}") }
-    Text("Z włączonym treningiem ciszy: ${dailyPracticeDuration(value.trainingMs)}")
-    Text("Z włączoną rampą: ${dailyPracticeDuration(value.rampMs)}")
-}

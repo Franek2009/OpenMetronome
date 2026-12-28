@@ -80,8 +80,8 @@ private fun PracticeContent(active: Boolean, reduceMotion: Boolean, nativeAudio:
     val clock = remember { TimeSource.Monotonic.markNow() }
     fun setTempo(bpm: Int) = change(config.copy(tempo = Tempo(bpm)))
     fun adjust(delta: Int) = setTempo((config.tempo.bpm + delta).coerceIn(Tempo.MIN_BPM, Tempo.MAX_BPM))
-    val player = remember {
-        if (nativeAudio) ApplePlayback { audio = it } else null
+    val player = remember(nativeAudio, journal) {
+        if (nativeAudio) ApplePlayback(journal.history) { audio = it } else null
     }
     DisposableEffect(player) { onDispose { player?.stop() } }
     fun start() {
@@ -136,12 +136,15 @@ private fun PracticeContent(active: Boolean, reduceMotion: Boolean, nativeAudio:
         PracticeDisplay(state, { fullscreen = false }, reduceMotion) { controls(it) }
     } else {
         Column(Modifier.fillMaxSize().safeDrawingPadding().consumeWindowInsets(WindowInsets.safeDrawing).imePadding()) {
+            if (journal.sessionWriteFailed) {
+                TextButton(journal.history::retry) { Text("Nie zapisano sesji. Ponów zapis") }
+            }
             if (saveFailed) {
                 TextButton({ writer.submit(config) }) { Text("Nie zapisano ustawień. Spróbuj ponownie") }
             }
             BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
                 if (page == "Statystyki") {
-                    AppleJournalScreen(journal, active)
+                    AppleJournalScreen(journal, active, state.keepsScreenOn)
                 } else if (page == "Presety") {
                     ApplePresetEditor(presets, config) {
                         change(it)

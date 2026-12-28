@@ -44,6 +44,25 @@ class ManualJournalTest {
     }
 
     @Test
+    fun playbackAndManualRangesShareOneClockButPracticeKeepsItsOwnZoneAndThreshold() {
+        val today = journalDaySlice(day, 0, null).epochDay
+        fun session(start: Long, duration: Long) = PlaybackSummary(kotlin.uuid.Uuid.random().toString(),
+            day + start, duration, "+01:00", finished = true, interrupted = false)
+        val sessions = listOf(session(-10_000, 20_000), session(60_000, 19_999))
+        open().save(entry(0, 1), null)
+        val all = journalTotals(open().read(), sessions, day + 100_000, "UTC") { journalDaySlice(it, 0, null) }
+        assertEquals(89_999L, all.totalMs)
+        assertEquals(79_999L, all.todayMs)
+        val practice = playbackOverview(sessions, today, today) { zone, at ->
+            assertEquals("+01:00", zone)
+            journalDaySlice(at, 3600, null)
+        }
+        assertEquals(JournalDurations(20_000, 20_000, 20_000, 20_000), practice.durations)
+        assertEquals(1L, practice.sessions)
+        assertEquals(0, practice.activeDays)
+    }
+
+    @Test
     fun historyAndTotalsStayInSyncAfterEditFailureRetryAndDelete() {
         fun checkSnapshot(expected: List<MusicActivity>, totalMinutes: Long, todayMinutes: Long) {
             val rows = open().read()
