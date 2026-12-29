@@ -109,6 +109,7 @@ jobs:
           python3 scripts/test-upgrade-tools.py
           python3 scripts/test-release-baseline.py
           python3 scripts/test-apple-ui-guards.py
+          python3 scripts/test-apple-package.py
           python3 scripts/test-dev-icon-input.py
           python3 scripts/test-dev-trace-tools.py
           python3 scripts/generate-sampled-bank.py --check

@@ -163,8 +163,9 @@ z przeniesionego kodu. Nie utrzymujemy dwóch produkcyjnych silników.
   Archiwizować wyniki testów i zrzuty błędów. Pominięta kompilacja Apple
   lub brak uruchomionych testów wspólnych nie zaliczają etapu. Podpisywanie
   i wysyłka do App Store Connect należą do osobnej procedury.
-- **iOS przy budżecie 0 zł.** Na GitHub Releases planujemy eksperymentalny
-  pakiet `.ipa` do samodzielnego podpisania. Przed publikacją sprawdzić,
+- **iOS przy budżecie 0 zł.** [Ręczny workflow](CI.md) przygotowuje
+  eksperymentalny pakiet `.ipa` do samodzielnego podpisania i sumę SHA-256
+  jako artefakt Actions. Przed publikacją na GitHub Releases sprawdzić,
   czy zawiera kompilację na urządzenie, zweryfikować strukturę pakietu
   i dołączyć sumę SHA-256 oraz instrukcję podpisania i odnawiania profilu.
   AltStore Classic jest wariantem do sprawdzenia. Osobno podać, czy udało

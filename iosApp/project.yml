@@ -40,9 +40,13 @@ targets:
         CODE_SIGN_ENTITLEMENTS: WidgetGroup.entitlements
         MARKETING_VERSION: "1.5.0"
         CURRENT_PROJECT_VERSION: 1
-        "FRAMEWORK_SEARCH_PATHS[sdk=iphoneos*]": '$(inherited) "$(SRCROOT)/../sharedUi/build/bin/iosArm64/debugFramework"'
+        METRONOME_DEVICE_FRAMEWORK: debugFramework
+        "FRAMEWORK_SEARCH_PATHS[sdk=iphoneos*]": '$(inherited) "$(SRCROOT)/../sharedUi/build/bin/iosArm64/$(METRONOME_DEVICE_FRAMEWORK)"'
         "FRAMEWORK_SEARCH_PATHS[sdk=iphonesimulator*]": '$(inherited) "$(SRCROOT)/../sharedUi/build/bin/iosSimulatorArm64/debugFramework"'
         OTHER_LDFLAGS: $(inherited) -framework MetronomeUI -lsqlite3 -lc++ -lz
+      configs:
+        Release:
+          METRONOME_DEVICE_FRAMEWORK: releaseFramework
   JournalWidgets:
     type: app-extension
     platform: iOS

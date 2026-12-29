@@ -1,0 +1,56 @@
+name: Build experimental unsigned IPA
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  device:
+    name: iPhone and iPad · unsigned Release
+    runs-on: macos-26
+    timeout-minutes: 20
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.4.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Check packaging and widget guards
+        run: |
+          python3 scripts/test-apple-ui-guards.py
+          python3 scripts/test-apple-package.py
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v5
+        with:
+          cache-read-only: true
+      - name: Link the device Release framework
+        run: |
+          xcodebuild -version
+          ./gradlew --no-daemon --stacktrace :sharedUi:linkReleaseFrameworkIosArm64
+      - name: Build the app and WidgetKit extension without signing
+        working-directory: iosApp
+        run: |
+          command -v xcodegen || brew install xcodegen
+          mkdir -p build
+          xcodegen generate
+          xcodebuild -quiet -project OpenMetronome.xcodeproj -scheme OpenMetronome \
+            -configuration Release -destination 'generic/platform=iOS' -derivedDataPath build/Device \
+            ARCHS=arm64 CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build
+      - name: Validate binaries and create the IPA
+        run: |
+          python3 scripts/package-apple.py \
+            iosApp/build/Device/Build/Products/Release-iphoneos/OpenMetronome.app iosApp/build/ipa
+          cd iosApp/build/ipa
+          shasum -a 256 -c SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: OpenMetronome-ios-experimental-unsigned-${{ github.sha }}
+          path: iosApp/build/ipa/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
