@@ -13,6 +13,7 @@ upgrade_121=false
 upgrade_130=false
 upgrade_rc140=false
 upgrade_140=false
+upgrade_150=false
 upgrade_test_121=false
 case "${1:-}" in
     --official) upgrade_official=true; shift ;;
@@ -21,6 +22,7 @@ case "${1:-}" in
     --official-1.2.1) upgrade_official=true; upgrade_121=true; shift ;;
     --official-1.3.0) upgrade_official=true; upgrade_130=true; shift ;;
     --official-1.4.0) upgrade_official=true; upgrade_140=true; shift ;;
+    --official-1.5.0) upgrade_official=true; upgrade_150=true; shift ;;
     --official-1.4.0-rc.1) upgrade_official=true; upgrade_rc140=true; shift ;;
     --test-1.4.0-rc.1) upgrade_rc140=true; shift ;;
     --test-1.3.0) upgrade_130=true; shift ;;
@@ -28,7 +30,7 @@ case "${1:-}" in
     --official-dev) upgrade_official=true; upgrade_dev=true; shift
         release_package="$release_dev_package"; release_version="$release_dev_version" ;;
 esac
-[[ $# == 2 ]] || { echo 'Usage: verify-upgrade.sh [--official|--official-beta|--official-1.2|--official-1.2.1|--official-1.3.0|--official-1.4.0|--official-1.4.0-rc.1|--test-1.4.0-rc.1|--official-dev|--test-1.2.1|--test-1.3.0] old.apk new.apk' >&2; exit 2; }
+[[ $# == 2 ]] || { echo 'Usage: verify-upgrade.sh [--official|--official-beta|--official-1.2|--official-1.2.1|--official-1.3.0|--official-1.4.0|--official-1.5.0|--official-1.4.0-rc.1|--test-1.4.0-rc.1|--official-dev|--test-1.2.1|--test-1.3.0] old.apk new.apk' >&2; exit 2; }
 : "${ANDROID_HOME:?Set ANDROID_HOME}"
 upgrade_old="$1"
 upgrade_new="$2"
@@ -77,9 +79,12 @@ fi
 if [[ "$upgrade_140" == true ]]; then
     upgrade_baseline_code=27; upgrade_baseline_version=1.4.0
 fi
+if [[ "$upgrade_150" == true ]]; then
+    upgrade_baseline_code=28; upgrade_baseline_version=1.5.0
+fi
 upgrade_appearance=false
 upgrade_full_data=false
-if [[ "$upgrade_rc140" == true || "$upgrade_140" == true ]]; then upgrade_appearance=true; fi
+if [[ "$upgrade_rc140" == true || "$upgrade_140" == true || "$upgrade_150" == true ]]; then upgrade_appearance=true; fi
 if [[ "$upgrade_130" == true || "$upgrade_appearance" == true ]]; then upgrade_full_data=true; fi
 [[ "$upgrade_old_badging" == "package: name='$release_package' versionCode='$upgrade_baseline_code' versionName='$upgrade_baseline_version'"* ]]
 [[ "$upgrade_new_badging" == "package: name='$release_package' versionCode='$release_code' versionName='$release_version'"* ]]

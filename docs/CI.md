@@ -204,11 +204,11 @@ Procedura i ograniczenia: [wydawanie](RELEASING.md),
 [ciche testy](QUIET-STABILIZATION.md), [mapa kodu](CODEBASE_MAP.md).
 Automatyczne wznawianie podpisywania/draftu pozostaje poza tym wdrożeniem.
 
-## Podpisana aktualizacja do 1.5.0
+## Podpisana aktualizacja do 1.5.1
 
 Po podpisaniu PROD workflow `release.yml` wywołuje `official-upgrade.yml`.
-Draft wymaga dwóch udanych aktualizacji z oficjalnego APK 1.4.0 (kod 27)
-do 1.5.0 (kod 28) na świeżych emulatorach API 26 i 35. W obu próbach
+Draft wymaga dwóch udanych aktualizacji z oficjalnego APK 1.5.0 (kod 28)
+do 1.5.1 (kod 29) na świeżych emulatorach API 26 i 35. W obu próbach
 workflow sprawdza sumy SHA-256, podpis, pakiet, wersję i brak flagi debug.
 Nawet przy trafieniu w cache APK pobieramy aktualne `SHA256SUMS` z wydania.
 Test instaluje kandydata przez `adb install -r` bez modyfikacji obu APK.
@@ -220,7 +220,7 @@ pochodzenie FIT i korektę grupowania. Host sprawdza sześć identyfikatorów,
 treść widgetów i wybory trzech konfigurowalnych instancji. W obu próbach test
 sprawdza też tryb automatyczny i obie przypisane palety po aktualizacji.
 Wyniki są w artefaktach `official-upgrade-<wersja>-api<poziom>`.
-Powtórka z menu Actions wymaga ID przebiegu podpisania dla tagu `v1.5.0`
+Powtórka z menu Actions wymaga ID przebiegu podpisania dla tagu `v1.5.1`
 i sumy SHA-256 podpisanego APK. Używa skryptów z tego samego tagu.
 
 Lokalne próby `--test-1.3.0` i `--test-1.4.0-rc.1` używają kopii z tymczasowym

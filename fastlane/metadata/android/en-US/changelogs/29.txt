@@ -1,0 +1,1 @@
+This maintenance release changes APK packaging in preparation for submission to F-Droid. Features and data formats are unchanged.

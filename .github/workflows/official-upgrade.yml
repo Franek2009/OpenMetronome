@@ -1,4 +1,4 @@
-name: Verify signed upgrades to 1.5.0
+name: Verify signed upgrades to 1.5.1
 
 on:
   workflow_call:
@@ -13,7 +13,7 @@ on:
         required: true
         type: string
       candidate_sha256:
-        description: Verified SHA-256 of signed 1.5.0 PROD APK
+        description: Verified SHA-256 of signed 1.5.1 PROD APK
         required: true
         type: string
 
@@ -24,17 +24,17 @@ permissions:
 jobs:
   upgrade:
     if: github.ref == 'refs/heads/main'
-    name: signed ${{ matrix.baseline }} to 1.5.0 (API ${{ matrix.api }})
+    name: signed ${{ matrix.baseline }} to 1.5.1 (API ${{ matrix.api }})
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
         api: [26, 35]
-        baseline: ['1.4.0']
+        baseline: ['1.5.0']
     env:
       BASELINE: ${{ matrix.baseline }}
-      OFFICIAL_BASELINE_SHA256: 6b6e5de758dc4ccd7204f03385b1826a16fe47581b438eb561b94efd5d7fb9a2
+      OFFICIAL_BASELINE_SHA256: 6f9fccd585e7ff3daf8cc32636a25912d72bdeff05e3dc9e3713bebcacc3c864
     steps:
       - uses: actions/checkout@v5
         with:
@@ -53,7 +53,7 @@ jobs:
         run: |
           set -euo pipefail
           [[ "$SIGNING_RUN" =~ ^[0-9]+$ ]]
-          tagged=$(git rev-parse 'v1.5.0^{commit}')
+          tagged=$(git rev-parse 'v1.5.1^{commit}')
           source_sha=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$SIGNING_RUN" \
             --jq 'select(.path == ".github/workflows/release.yml" and .event == "workflow_dispatch" and .head_branch == "main") | .head_sha')
           test "$source_sha" = "$tagged"
@@ -62,10 +62,10 @@ jobs:
       - name: Check tagged source
         run: |
           set -euo pipefail
-          test "$(git rev-parse 'v1.5.0^{commit}')" = "$(git rev-parse HEAD)"
+          test "$(git rev-parse 'v1.5.1^{commit}')" = "$(git rev-parse HEAD)"
           source scripts/release-info.sh
-          test "$release_version" = 1.5.0
-          test "$release_code" = 28
+          test "$release_version" = 1.5.1
+          test "$release_code" = 29
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
@@ -92,8 +92,8 @@ jobs:
           SIGNING_RUN: ${{ inputs.signed_run_id }}
         run: |
           set -euo pipefail
-          hash=$(sha256sum candidate/OpenMetronome-1.5.0.apk | cut -d ' ' -f1)
-          grep -Fx "$hash  OpenMetronome-1.5.0.apk" candidate/SHA256SUMS
+          hash=$(sha256sum candidate/OpenMetronome-1.5.1.apk | cut -d ' ' -f1)
+          grep -Fx "$hash  OpenMetronome-1.5.1.apk" candidate/SHA256SUMS
           if [[ -n "$SIGNING_RUN" ]]; then test "$hash" = "$REQUESTED_HASH"; fi
           echo "OFFICIAL_CANDIDATE_SHA256=$hash" >> "$GITHUB_ENV"
       - name: Enable emulator acceleration
@@ -108,7 +108,7 @@ jobs:
           arch: ${{ matrix.api == 26 && 'x86' || 'x86_64' }}
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none
           disable-animations: true
-          script: ANDROID_SERIAL=emulator-5554 bash scripts/verify-upgrade.sh "--official-$BASELINE" "baseline/OpenMetronome-$BASELINE.apk" candidate/OpenMetronome-1.5.0.apk
+          script: ANDROID_SERIAL=emulator-5554 bash scripts/verify-upgrade.sh "--official-$BASELINE" "baseline/OpenMetronome-$BASELINE.apk" candidate/OpenMetronome-1.5.1.apk
       - uses: actions/upload-artifact@v4
         if: always()
         with:
