@@ -1,0 +1,7 @@
+OpenMetronome to metronom z polskim interfejsem, który działa bez internetu.
+
+Wystukaj tempo lub wpisz liczbę BPM. Wybierz metrum, akcenty i podziały rytmiczne. Zacznij powoli i ustaw automatyczne przyspieszanie. Żeby ćwiczyć utrzymanie pulsu, wycisz całe takty i sprawdź, czy po powrocie kliknięć nadal grasz w tempie.
+
+Zapisuj presety, importuj własne brzmienia i śledź czas ćwiczeń w Dzienniku. Statystyki możesz wyeksportować do CSV, a dane ćwiczeń zapisać w kopii .ombak. Własne motywy eksportuje się osobno do JSON.
+
+Metronom działa w tle. Możesz nim sterować z powiadomienia lub widgetu na pulpicie. Aplikacja nie wymaga konta i nie zawiera reklam.

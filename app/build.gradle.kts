@@ -10,6 +10,11 @@ android {
     compileSdk = 37
     buildToolsVersion = "36.0.0"
 
+    // F-Droid rejects the encrypted dependency metadata in the APK signing block.
+    dependenciesInfo {
+        includeInApk = false
+    }
+
     defaultConfig {
         applicationId = "org.openmetronome"
         minSdk = 26

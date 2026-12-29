@@ -19,10 +19,10 @@ pozostają poza zakresem 1.5.
 
 ## Po wydaniu 1.5.0 — F-Droid
 
-Po zakończeniu migracji i wydaniu 1.5.0 zajmiemy się dystrybucją Androida
-przez F-Droid, o ile nie pojawi się ważniejsze zadanie. Najpierw sprawdzimy
-powtarzalność kompilacji APK i możliwość zachowania podpisu z GitHub Releases,
-żeby obecni użytkownicy mogli aktualizować aplikację bez jej odinstalowywania.
+Trwa [przygotowanie zgłoszenia](FDROID.md). Chcemy zachować podpis
+z GitHub Releases i sprawdzać powtarzalność kompilacji, aby można było
+zmieniać kanał aktualizacji bez odinstalowywania aplikacji. Do czasu
+akceptacji przez F-Droida Android pozostaje dostępny przez GitHub Releases.
 
 ## Historia 1.3 i 1.4
 
