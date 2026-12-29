@@ -93,8 +93,11 @@ class MainActivity : ComponentActivity() {
             val slot = intent.getIntExtra("widget_activity_slot", -1)
             val shortcut = when (provider.className) {
                 AddActivityWidget::class.java.name -> WidgetShortcut()
-                ActivityShortcutsWidget::class.java.name -> if (slot in 0..3) config.shortcuts.getOrNull(slot) ?: defaultWidgetShortcuts()[slot] else return
-                else -> WidgetShortcut(config.category, config.instrument, config.durationMinutes)
+                ActivityShortcutsWidget::class.java.name -> {
+                    if (slot !in 0 until WidgetConfiguration.SLOT_COUNT) return
+                    config.shortcut(slot)
+                }
+                else -> config.template()
             }
             WidgetConfiguration(category = shortcut.category, instrument = shortcut.instrument, durationMinutes = shortcut.durationMinutes).encode()
         } else null

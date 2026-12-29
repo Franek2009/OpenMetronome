@@ -20,7 +20,7 @@ class WidgetStatisticsTest {
         assertEquals(720_000L, result.weekMs)
         assertEquals(1, result.activeDays)
         assertEquals(5, result.weeklyGoal)
-        assertEquals((0L..6L).map(monday::plusDays), result.week.map { it.date })
+        assertEquals((0L..6L).map(monday::plusDays), result.week.map { LocalDate.ofEpochDay(it.date) })
         assertEquals(listOf(true, false, false, false, false, false, false), result.week.map { it.active })
         assertEquals(listOf(600_000L, 0L, 120_000L, 0L, 0L, 0L, 0L), result.week.map { it.durationMs })
     }
@@ -34,8 +34,8 @@ class WidgetStatisticsTest {
         assertEquals(0L, result.weekMs)
         assertEquals(0, result.activeDays)
         assertNull(result.weeklyGoal)
-        assertEquals(today.minusDays(2), result.week.first().date)
-        assertEquals(today.plusDays(4), result.week.last().date)
+        assertEquals(today.minusDays(2), LocalDate.ofEpochDay(result.week.first().date))
+        assertEquals(today.plusDays(4), LocalDate.ofEpochDay(result.week.last().date))
         assertFalse(WidgetStatisticsProjector.metronome(today, 0, analytics).hasData)
     }
 }

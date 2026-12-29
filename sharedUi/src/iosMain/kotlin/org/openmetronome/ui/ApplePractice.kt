@@ -18,11 +18,12 @@ import org.openmetronome.audio.*
 import org.openmetronome.domain.model.*
 import org.openmetronome.ui.theme.Appearance
 import org.openmetronome.ui.theme.PaletteTheme
+import org.openmetronome.widget.WidgetModel
 
 /** Both playback paths share the instrument. Only the simulator advances via display frames. */
 @Composable
 internal fun ApplePractice(active: Boolean, reduceMotion: Boolean, nativeAudio: Boolean, storage: AppleStorage,
-    restored: (AppleStorage) -> Unit) {
+    widgets: AppleWidgets, restored: (AppleStorage) -> Unit) {
     var initial by remember(storage) { mutableStateOf<MetronomeConfig?>(null) }
     var loadFailed by remember(storage) { mutableStateOf(false) }
     LaunchedEffect(storage, loadFailed) {
@@ -61,7 +62,7 @@ internal fun ApplePractice(active: Boolean, reduceMotion: Boolean, nativeAudio: 
         Surface {
             val loaded = initial
             when {
-                loaded != null -> PracticeContent(active, reduceMotion, nativeAudio, storage, loaded, restored) { close ->
+                loaded != null -> PracticeContent(active, reduceMotion, nativeAudio, storage, loaded, widgets, restored) { close ->
                     when {
                         failed -> TextButton({ failed = false }) { Text("Nie odczytano motywów. Ponów odczyt") }
                         ready -> ThemeEditor(appearance, ::save, close) { _, imported, error ->
@@ -82,7 +83,7 @@ internal fun ApplePractice(active: Boolean, reduceMotion: Boolean, nativeAudio: 
 
 @Composable
 private fun PracticeContent(active: Boolean, reduceMotion: Boolean, nativeAudio: Boolean,
-    storage: AppleStorage, initial: MetronomeConfig, restored: (AppleStorage) -> Unit,
+    storage: AppleStorage, initial: MetronomeConfig, widgets: AppleWidgets, restored: (AppleStorage) -> Unit,
     themes: @Composable (() -> Unit) -> Unit) {
     var config by remember { mutableStateOf(initial) }
     var audio by remember { mutableStateOf(AudioEngineState()) }
@@ -118,6 +119,16 @@ private fun PracticeContent(active: Boolean, reduceMotion: Boolean, nativeAudio:
     val presets = remember(scope, storage) { ApplePresets(scope, storage, storageLock) }
     val journal = remember(scope, storage) { AppleJournal(scope, storage, storageLock, restored) { config } }
     var page by remember { mutableStateOf("Metronom") }
+    LaunchedEffect(active, widgets.activity.value) {
+        val template = widgets.activity.value ?: return@LaunchedEffect
+        if (!active) return@LaunchedEffect
+        widgets.activity.value = null
+        // Never bypass the practice lock or interrupt a backup or an existing activity edit.
+        if (fullscreen || journal.restoring || journal.csv.busy || journal.backup.busy ||
+            journal.initialTemplate != null || journal.saveState == ActivitySaveState.SAVING) return@LaunchedEffect
+        journal.requestNewActivity = template
+        page = "Statystyki"
+    }
     val tap = remember { TapTempoEstimator() }
     val clock = remember { TimeSource.Monotonic.markNow() }
     fun setTempo(bpm: Int) = change(config.copy(tempo = Tempo(bpm)))
@@ -138,6 +149,34 @@ private fun PracticeContent(active: Boolean, reduceMotion: Boolean, nativeAudio:
     }
 
     val state = MetronomeState(config, audio)
+    val projection by remember { derivedStateOf { WidgetModel.playback(MetronomeState(config, audio)) } }
+    WidgetUpdates(widgets, journal, active, projection)
+    LaunchedEffect(active, widgets.command, samples.library != null, samples.notice) {
+        val command = widgets.command ?: return@LaunchedEffect
+        if (!active) return@LaunchedEffect
+        if (command == "start" && samples.library == null && samples.notice == null) return@LaunchedEffect
+        widgets.command = null
+        if (command == "stop") {
+            if (!stopped()) stop()
+            return@LaunchedEffect
+        }
+        if (fullscreen || journal.restoring || journal.csv.busy || journal.backup.busy ||
+            journal.initialTemplate != null || samples.busy) return@LaunchedEffect
+        when (command) {
+            "music", "practice" -> {
+                journal.requestPractice = command == "practice"
+                page = "Statystyki"
+            }
+            "start" -> if (stopped()) {
+                page = "Metronom"
+                start()
+            }
+            else -> if (command in WidgetModel.commands) {
+                val next = WidgetModel.edit(config, command)
+                if (next != config) change(next)
+            }
+        }
+    }
     LaunchedEffect(active) { if (!active) tap.reset() }
     LaunchedEffect(config) { player?.update(config) }
     if (player == null) LaunchedEffect(active, state.keepsScreenOn) {

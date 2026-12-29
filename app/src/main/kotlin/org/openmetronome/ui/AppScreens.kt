@@ -38,6 +38,7 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import org.openmetronome.widget.WidgetConfiguration
 import org.openmetronome.widget.WidgetShortcut
+import org.openmetronome.widget.decode
 
 @Composable
 fun OpenMetronomeApp(model: MetronomeViewModel, data: AppData, widgetStatistics: Boolean = false, widgetRequest: Int = 0, onWidgetRequestHandled: (Int) -> Unit = {}, notificationPermission: (() -> Unit)? = null, widgetMusicScope: Boolean = false, widgetActivityTemplate: String? = null) {
@@ -173,7 +174,7 @@ fun OpenMetronomeApp(model: MetronomeViewModel, data: AppData, widgetStatistics:
     }
     activityTemplate?.takeIf { storageReady }?.let { encoded ->
         val value = remember(encoded) { WidgetConfiguration.decode(encoded) }
-        ActivityDialog(null, data, WidgetShortcut(value.category, value.instrument, value.durationMinutes)) { activityTemplate = null }
+        ActivityDialog(null, data, value.template()) { activityTemplate = null }
     }
 }
 

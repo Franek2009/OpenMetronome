@@ -108,7 +108,30 @@ z przeniesionego kodu. Nie utrzymujemy dwóch produkcyjnych silników.
    Pozostaje sprawdzić wymianę plików między aplikacjami, anulowanie wyboru
    oraz błędy zapisu u rzeczywistych dostawców plików.
    Sprawdzić mały ekran, zmianę rozmiaru okna iPada, obrót, duży tekst, TalkBack i VoiceOver.
-6. **Widgety.** Dodać natywne rozszerzenie WidgetKit. Sprawdzić sześć
+6. **Widgety — wspólny model.** Android korzysta z `:shared` do wyliczania
+   tempa wyświetlanego podczas oczekującej zmiany, obsługi procentów i kroków
+   tempa, wyboru szablonu i skrótów oraz budowy wykresu i celu tygodniowego.
+   Czas zapisany dzisiaj uwzględnia również krótkie sesje pomijane przez próg
+   statystyk metronomu. Android zachowuje format ustawień `widget-config-v1`,
+   RemoteViews i obsługę usługi.
+   Pierwszy widget iOS „Dodaj aktywność” otwiera pusty formularz dziennika.
+   Wpis wymaga potwierdzenia w aplikacji. Link nie zawiera prywatnych danych.
+   Podczas pełnego ekranu lub przywracania kopii aplikacja ignoruje żądanie.
+   Od iOS 17 „Szablon aktywności” i „Skróty aktywności” korzystają z konfiguracji
+   WidgetKit. Dla każdej pozycji wybiera się rodzaj, instrument i czas.
+   App Intent przekazuje dane do tego samego formularza w aplikacji.
+   Od iOS 17 „Statystyki ćwiczeń” pokazują wybrany zakres, serię, tydzień,
+   dni lub cel i wykres. Mini Metronom i Sterowanie pokazują ostatni stan.
+   Start i Stop to oddzielne polecenia. Aplikacja otwiera się na pierwszym planie
+   i używa istniejącego odtwarzacza. Kroki i procenty korzystają z `WidgetModel`.
+   Rozszerzenie nie uruchamia własnego silnika audio.
+   Wymiana stanu wymaga wspólnego App Group w podpisie aplikacji i rozszerzenia.
+   Oba cele używają ustawienia `WIDGET_APP_GROUP`. Domyślny identyfikator
+   `group.org.openmetronome.preview` jest roboczy. Przy podpisywaniu należy
+   dopasować go do grupy obsługiwanej przez oba profile. Bez dostępu do grupy
+   widgety informują o niedostępności danych. Po zmianie dnia lub granicy strefy
+   widget statystyk czeka na nowe podsumowanie z aplikacji.
+   Na urządzeniach sprawdzić sześć
    przypadków użycia z tabeli, także po zamknięciu i wznowieniu aplikacji.
    Odnotować różnice wynikające z wersji systemu i ograniczeń odświeżania.
 7. **Kandydat 1.5.0.** Zestawić wyniki Androida i obu symulatorów dla

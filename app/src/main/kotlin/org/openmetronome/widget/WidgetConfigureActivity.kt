@@ -35,7 +35,7 @@ class WidgetConfigureActivity : ComponentActivity() {
             provider.className !in setOf(StatisticsWidget::class.java.name, ActivityTemplateWidget::class.java.name, ActivityShortcutsWidget::class.java.name)) { finish(); return }
         val initial = WidgetConfigurationStore(this).get(id)
         if (provider.className != StatisticsWidget::class.java.name) {
-            val count = if (provider.className == ActivityShortcutsWidget::class.java.name) 4 else 1
+            val count = if (provider.className == ActivityShortcutsWidget::class.java.name) WidgetConfiguration.SLOT_COUNT else 1
             setContent { OpenMetronomeTheme { ShortcutConfiguration(initial, count, { finish() }) { config ->
                 val saved = withContext(Dispatchers.IO) { runCatching { WidgetConfigurationStore(this@WidgetConfigureActivity).put(id, config) }.isSuccess }
                 if (saved) {
@@ -98,8 +98,8 @@ class WidgetConfigureActivity : ComponentActivity() {
 @Composable
 private fun ShortcutConfiguration(initial: WidgetConfiguration, count: Int, cancel: () -> Unit, save: suspend (WidgetConfiguration) -> Boolean) {
     val defaults = remember(initial, count) { (0 until count).map { index ->
-        if (count == 1) WidgetShortcut(initial.category, initial.instrument, initial.durationMinutes)
-        else initial.shortcuts.getOrNull(index) ?: defaultWidgetShortcuts()[index]
+        if (count == 1) initial.template()
+        else initial.shortcut(index)
     } }
     var categories by rememberSaveable { mutableStateOf(defaults.map { it.category.name }.toTypedArray()) }
     var instruments by rememberSaveable { mutableStateOf(defaults.map { it.instrument }.toTypedArray()) }

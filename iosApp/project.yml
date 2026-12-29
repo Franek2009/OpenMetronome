@@ -7,16 +7,25 @@ settings:
     SWIFT_VERSION: "5.0"
     TARGETED_DEVICE_FAMILY: "1,2"
     GENERATE_INFOPLIST_FILE: YES
+    WIDGET_APP_GROUP: group.org.openmetronome.preview
 targets:
   OpenMetronome:
     type: application
     platform: iOS
-    sources: [App]
+    sources: [App, Shared]
+    dependencies:
+      - target: JournalWidgets
+        embed: true
+        link: false
     info:
       path: build/Info.plist
       properties:
+        WidgetAppGroup: $(WIDGET_APP_GROUP)
         CADisableMinimumFrameDurationOnPhone: true
         UILaunchScreen: {}
+        CFBundleURLTypes:
+          - CFBundleURLName: org.openmetronome.widget
+            CFBundleURLSchemes: [openmetronome]
         UIBackgroundModes: [audio]
         UIApplicationSceneManifest:
           UIApplicationSupportsMultipleScenes: false
@@ -28,11 +37,31 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: org.openmetronome.preview
+        CODE_SIGN_ENTITLEMENTS: WidgetGroup.entitlements
         MARKETING_VERSION: "1.5.0"
         CURRENT_PROJECT_VERSION: 1
         "FRAMEWORK_SEARCH_PATHS[sdk=iphoneos*]": '$(inherited) "$(SRCROOT)/../sharedUi/build/bin/iosArm64/debugFramework"'
         "FRAMEWORK_SEARCH_PATHS[sdk=iphonesimulator*]": '$(inherited) "$(SRCROOT)/../sharedUi/build/bin/iosSimulatorArm64/debugFramework"'
         OTHER_LDFLAGS: $(inherited) -framework MetronomeUI -lsqlite3 -lc++ -lz
+  JournalWidgets:
+    type: app-extension
+    platform: iOS
+    sources: [Widgets, Shared]
+    info:
+      path: build/WidgetInfo.plist
+      properties:
+        WidgetAppGroup: $(WIDGET_APP_GROUP)
+        CFBundleDisplayName: OpenMetronome
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: org.openmetronome.preview.widgets
+        CODE_SIGN_ENTITLEMENTS: WidgetGroup.entitlements
+        MARKETING_VERSION: "1.5.0"
+        CURRENT_PROJECT_VERSION: 1
+        SKIP_INSTALL: YES
+        APPLICATION_EXTENSION_API_ONLY: YES
   InstrumentUITests:
     type: bundle.ui-testing
     platform: iOS
