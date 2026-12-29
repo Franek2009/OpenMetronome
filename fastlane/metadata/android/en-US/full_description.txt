@@ -1,0 +1,7 @@
+OpenMetronome is an offline metronome for musicians. The interface is in Polish.
+
+Set the tempo with tap tempo or enter a BPM value. Choose a time signature, accents and subdivisions. Start slowly and let the tempo increase as you play. To practice keeping a steady pulse, mute entire bars and check whether you are still in time when the click returns.
+
+Save presets, import your own click sounds and track practice time in a local journal. You can export statistics as CSV and back up your practice data to an .ombak file. Export custom themes separately as JSON.
+
+Playback works in the background. Control it from a notification or a home screen widget. No account, ads or internet connection required.
