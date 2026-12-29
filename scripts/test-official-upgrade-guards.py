@@ -155,6 +155,62 @@ printf 'Signer #1 certificate SHA-256 digest: %s\n' "$cert"
                 self.assertNotEqual(0, result.returncode)
                 self.assertFalse(installed)
 
+    def test_stable_150_requires_the_original_140_and_a_newer_signed_build(self):
+        self.metadata(28, "1.5.0")
+        valid = dict(OLD_CODE="27", OLD_VERSION="1.4.0", NEW_CODE="28", NEW_VERSION="1.5.0")
+        result, installed = self.run_gate("--official-1.4.0", **valid)
+        self.assertEqual(73, result.returncode, result.stderr)
+        self.assertTrue(installed)
+        for change in ({"OLD_CODE": "26"}, {"OLD_VERSION": "1.4.0-rc.1"}, {"OLD_VERSION": "1x4x0"},
+                       {"NEW_CODE": "27"}, {"NEW_VERSION": "1.5.0-rc.1"}, {"NEW_VERSION": "1x5x0"},
+                       {"PACKAGE": "orgXopenmetronome"}, {"ANDROID_SERIAL": "physical"},
+                       {"SECOND_SIGNER": "new.apk"}, {"SECOND_SIGNER": "old.apk"},
+                       {"CERTIFICATE": "wrong"}, {"NEW_CERTIFICATE": "wrong"},
+                       {"DEBUG_APK": "old.apk"}, {"DEBUG_APK": "new.apk"},
+                       {"OFFICIAL_BASELINE_SHA256": "wrong"}, {"OFFICIAL_CANDIDATE_SHA256": "wrong"}):
+            with self.subTest(change=change):
+                result, installed = self.run_gate("--official-1.4.0", **(valid | change))
+                self.assertNotEqual(0, result.returncode)
+                self.assertFalse(installed)
+        for code in (26, 27):
+            self.metadata(code, "1.5.0")
+            result, installed = self.run_gate("--official-1.4.0", **(valid | {"NEW_CODE": str(code)}))
+            self.assertNotEqual(0, result.returncode)
+            self.assertFalse(installed)
+
+    def test_140_exercises_appearance_and_widgets_across_in_place_install(self):
+        self.metadata(28, "1.5.0")
+        (self.root / "scripts/upgrade-host").mkdir()
+        (self.root / "scripts/upgrade-host/check.sh").write_text("""
+seed_appearance() { echo seed-appearance >> trace; }
+seed_widgets() { echo seed-widgets >> trace; }
+check_appearance() { echo check-appearance >> trace; }
+check_widgets() { echo "widgets-$1" >> trace; if [[ "$1" == after ]]; then exit 74; fi; }
+""")
+        self.stub("bin/adb", r"""#!/usr/bin/env bash
+shift 2
+case "$*" in
+    "install old.apk"|"install -r new.apk") echo "$*" >> trace ;;
+    "push app/src/test/resources/backups/v3-upgrade.ombak "*)
+        echo v3 >> trace; basename "$3" > filename ;;
+    "shell wm size") echo "Physical size: 1080x2160" ;;
+    "exec-out cat "*)
+        for label in Dziennik 'Przywróć kopię' "$(cat filename)" Przywróć 'Kopia została przywrócona:' Metronom Start; do
+            echo "text=\"$label\" bounds=\"[0,0][1,1]\""
+        done
+        echo 'package="com.android.documentsui" content-desc="91 BPM"' ;;
+    "shell pm path "*|"shell wm "*|"shell mkdir "*|"shell ls "*|"shell am "*|"shell rm "*|"shell uiautomator "*|"shell input tap "*) ;;
+    *) exit 99 ;;
+esac
+""")
+        self.stub("bin/sleep", "#!/bin/sh\nexit 99\n")
+        result, _ = self.run_gate("--official-1.4.0", OLD_CODE="27", OLD_VERSION="1.4.0",
+                                  NEW_CODE="28", NEW_VERSION="1.5.0")
+        self.assertEqual(74, result.returncode, result.stderr)
+        self.assertEqual(["install old.apk", "v3", "seed-appearance", "seed-widgets", "widgets-before",
+                          "install -r new.apk", "check-appearance", "widgets-after"],
+                         (self.root / "trace").read_text().splitlines())
+
     def test_official_120_baseline_enforces_all_guards(self):
         self.metadata(22, "1.2.1")
         valid = {"OLD_CODE": "21", "OLD_VERSION": "1.2.0", "NEW_CODE": "22", "NEW_VERSION": "1.2.1"}

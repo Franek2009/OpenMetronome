@@ -1,5 +1,11 @@
 # Zmiany
 
+## 1.5.0 — w przygotowaniu
+
+- Android korzysta ze wspólnego silnika metronomu i reguł ćwiczeń w Kotlin Multiplatform.
+- Eksperymentalna wersja na iPhone’a i iPada korzysta z Compose Multiplatform, natywnego audio i sześciu widgetów WidgetKit.
+- [Zakres wydania i aktualizacja Androida](docs/releases/1.5.0.md).
+
 ## 1.4.0 — wydanie stabilne, 27 grudnia 2026 (CET)
 
 Android 8+, `versionCode 27`. [Oficjalne wydanie](https://github.com/Franek2009/OpenMetronome/releases/tag/v1.4.0)

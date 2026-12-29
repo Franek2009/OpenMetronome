@@ -155,10 +155,11 @@ z przeniesionego kodu. Nie utrzymujemy dwóch produkcyjnych silników.
 
 - **Android.** Zachować [pełne CI](CI.md) dla zmian w modułach współdzielonych,
   w tym testy PROD/DEV na API 26/35. Porównywać pokryte przypadki i pominięcia
-  z 1.4.0 także po przeniesieniu testów do KMP. Przed wydaniem dodać przejście
-  z oficjalnego APK 1.4.0 (`versionCode 27`) do podpisanego kandydata z wyższym
-  kodem na świeżych emulatorach 26/35. Porównać dane i sześć konfiguracji
-  widgetów bez odinstalowania, czyszczenia danych ani zmiany podpisu.
+  z 1.4.0 także po przeniesieniu testów do KMP. Przed utworzeniem draftu
+  [bramka aktualizacji](CI.md) wymaga przejścia z oficjalnego APK 1.4.0
+  (`versionCode 27`) do podpisanego 1.5.0 (`versionCode 28`) na świeżych
+  emulatorach 26/35. Sprawdza dane, motywy i sześć widgetów bez odinstalowania,
+  czyszczenia danych ani zmiany podpisu.
 - **Apple CI.** PR-y kompilują kod i uruchamiają ciche testy bez sekretów.
   Archiwizować wyniki testów i zrzuty błędów. Pominięta kompilacja Apple
   lub brak uruchomionych testów wspólnych nie zaliczają etapu. Podpisywanie
