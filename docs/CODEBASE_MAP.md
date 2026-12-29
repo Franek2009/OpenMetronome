@@ -36,7 +36,7 @@ Nie zastępuje wyników testów ani aktualnego stanu wydania.
 | DEV | `app/src/dev/kotlin/org/openmetronome/diagnostics/`: ograniczony bufor, TraceSessionStore, TraceJournal, TraceReports i fabryka. Implementacja magazynu nie należy do PROD. Pełna rejestracja wyłączona w beta. [Zakres i wyniki](V1.1-DEV-INTEGRATION-VALIDATION.md). |
 | Warianty/podpis | `app/build.gradle.kts`: prod/dev × debug/release, pakiety i oddzielne klucze. `scripts/package-release.sh` rozpoznaje DEV wyłącznie przez jawne `--dev`, metadane i certyfikat. [Konfiguracja](BUILD-VARIANTS.md). |
 | Pakiet iOS | `.github/workflows/experimental-ipa.yml` uruchamia ręczną kompilację Release na urządzenie. `scripts/apple_bundle.py` sprawdza osadzenie WidgetKit na urządzeniu i symulatorze. `scripts/package-apple.py` kontroluje binaria i tworzy niepodpisany plik IPA z sumą SHA-256. |
-| CI/wydanie | `.github/workflows/android.yml` i `scripts/ci-policy.py`: docs/full oraz reuse po zweryfikowanym scaleniu, lokalne linki i stała bramka CI result; full obejmuje także kompilację iOS, testy KMP i XCTest na symulatorach iPhone’a oraz iPada, JVM/Lint/PCM/buildy, ciche API26/35, izolację i aktualizacje. [Polityka](CI.md). `release.yml`: podpisanie PROD, opcjonalnie DEV (`include_dev`), przed draftem wywołuje `official-upgrade.yml` (1.3.0 i RC1 → 1.4.0 na API 26/35); `scripts/create-release-draft.sh` sprawdza sumy i dobiera pliki/status. `dev-qualification.yml`: oddzielna ścisła kwalifikacja nieaktywnego rejestratora. |
+| CI/wydanie | `.github/workflows/android.yml` i `scripts/ci-policy.py`: docs/full oraz reuse po zweryfikowanym scaleniu, lokalne linki i stała bramka CI result; full obejmuje także kompilację iOS, testy KMP i XCTest na symulatorach iPhone’a oraz iPada, JVM/Lint/PCM/buildy, ciche API26/35, izolację i aktualizacje. [Polityka](CI.md). `release.yml`: podpisanie PROD, opcjonalnie DEV (`include_dev`), przed draftem wywołuje `official-upgrade.yml` (1.4.0 → 1.5.0 na API 26/35); `scripts/create-release-draft.sh` sprawdza sumy i dobiera pliki/status. `dev-qualification.yml`: oddzielna ścisła kwalifikacja nieaktywnego rejestratora. |
 
 ## Weryfikacja zależna od zmiany
 
@@ -47,7 +47,7 @@ Nie zastępuje wyników testów ani aktualnego stanu wydania.
 - Zakres CI: identyczny merge po pełnym CI PR może użyć reuse, zamknięta lista Markdown daje docs; aplikacja/skrypty/workflow i nieznane zmiany dają full. Ręczne uruchomienie zawsze full. Przed tagiem pełna regresja dokładnego main; zielone docs nie zastępuje tego wyniku. [Procedura](CI.md).
 - Regresja wydania jawnie wyklucza oznaczony benchmark DEV; nie zalicza go jako PASS.
   Osobne `scripts/qualify-dev-emulator.sh` zachowuje budżet +10% i kończy się błędem przy FAIL.
-- Oryginalne podpisane APK: `scripts/verify-upgrade.sh --official-1.3.0` / `--official-1.4.0-rc.1` / `--official` / `--official-beta` / `--official-dev`,
+- Oryginalne podpisane APK: `scripts/verify-upgrade.sh --official-1.4.0` / `--official-1.3.0` / `--official-1.4.0-rc.1` / `--official` / `--official-beta` / `--official-dev`,
   tylko świeże emulatory, znane hashe/certyfikaty i `install -r`, bez przepodpisywania.
 
 Nie uruchamiać audio/wibracji ani operacji na telefonach bez zgody. Nie czyścić

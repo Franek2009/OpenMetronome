@@ -12,6 +12,7 @@ upgrade_120=false
 upgrade_121=false
 upgrade_130=false
 upgrade_rc140=false
+upgrade_140=false
 upgrade_test_121=false
 case "${1:-}" in
     --official) upgrade_official=true; shift ;;
@@ -19,6 +20,7 @@ case "${1:-}" in
     --official-1.2) upgrade_official=true; upgrade_120=true; shift ;;
     --official-1.2.1) upgrade_official=true; upgrade_121=true; shift ;;
     --official-1.3.0) upgrade_official=true; upgrade_130=true; shift ;;
+    --official-1.4.0) upgrade_official=true; upgrade_140=true; shift ;;
     --official-1.4.0-rc.1) upgrade_official=true; upgrade_rc140=true; shift ;;
     --test-1.4.0-rc.1) upgrade_rc140=true; shift ;;
     --test-1.3.0) upgrade_130=true; shift ;;
@@ -26,7 +28,7 @@ case "${1:-}" in
     --official-dev) upgrade_official=true; upgrade_dev=true; shift
         release_package="$release_dev_package"; release_version="$release_dev_version" ;;
 esac
-[[ $# == 2 ]] || { echo 'Usage: verify-upgrade.sh [--official|--official-beta|--official-1.2|--official-1.2.1|--official-1.3.0|--official-1.4.0-rc.1|--test-1.4.0-rc.1|--official-dev|--test-1.2.1|--test-1.3.0] old.apk new.apk' >&2; exit 2; }
+[[ $# == 2 ]] || { echo 'Usage: verify-upgrade.sh [--official|--official-beta|--official-1.2|--official-1.2.1|--official-1.3.0|--official-1.4.0|--official-1.4.0-rc.1|--test-1.4.0-rc.1|--official-dev|--test-1.2.1|--test-1.3.0] old.apk new.apk' >&2; exit 2; }
 : "${ANDROID_HOME:?Set ANDROID_HOME}"
 upgrade_old="$1"
 upgrade_new="$2"
@@ -72,8 +74,15 @@ if [[ "$upgrade_rc140" == true ]]; then
         [[ "$(sha256sum "$upgrade_old" | cut -d ' ' -f 1)" == 3d200645728a0016a763cfe74d0804ad100846de4ae5706b318afc6276a14a76 ]]
     fi
 fi
-grep -q "^package: name='$release_package' versionCode='$upgrade_baseline_code' versionName='$upgrade_baseline_version'" <<< "$upgrade_old_badging"
-grep -q "^package: name='$release_package' versionCode='$release_code' versionName='$release_version'" <<< "$upgrade_new_badging"
+if [[ "$upgrade_140" == true ]]; then
+    upgrade_baseline_code=27; upgrade_baseline_version=1.4.0
+fi
+upgrade_appearance=false
+upgrade_full_data=false
+if [[ "$upgrade_rc140" == true || "$upgrade_140" == true ]]; then upgrade_appearance=true; fi
+if [[ "$upgrade_130" == true || "$upgrade_appearance" == true ]]; then upgrade_full_data=true; fi
+[[ "$upgrade_old_badging" == "package: name='$release_package' versionCode='$upgrade_baseline_code' versionName='$upgrade_baseline_version'"* ]]
+[[ "$upgrade_new_badging" == "package: name='$release_package' versionCode='$release_code' versionName='$release_version'"* ]]
 if [[ "$upgrade_dev" == true || "$upgrade_test_121" == true ]]; then
     [[ "$release_code" -ge "$upgrade_baseline_code" ]]
 else
@@ -121,7 +130,7 @@ if [[ "$upgrade_official" == false ]]; then
 fi
 "${upgrade_adb[@]}" install "$upgrade_old"
 fixture=app/src/test/resources/backups/v1-beta1.ombak
-if [[ "$upgrade_130" == true || "$upgrade_rc140" == true ]]; then
+if [[ "$upgrade_full_data" == true ]]; then
     fixture=app/src/test/resources/backups/v3-upgrade.ombak
     source scripts/upgrade-host/check.sh
     "${upgrade_adb[@]}" shell wm size 1080x2160
@@ -162,7 +171,7 @@ await_ui() {
 tap_node() {
     local expression="$1" bounds left top right bottom match=1
     # The journal also has a Metronom scope chip above the navigation tab.
-    if [[ "$expression" == 'text="Metronom"' && ( "$upgrade_rc140" == true || "$upgrade_dev" == true ) ]]; then match='$'; fi
+    if [[ "$expression" == 'text="Metronom"' && ( "$upgrade_appearance" == true || "$upgrade_dev" == true ) ]]; then match='$'; fi
     bounds="$(grep -F "$expression" <<< "$upgrade_ui" | sed -n "${match}p" | sed -n 's/.*bounds="\[\([0-9]*\),\([0-9]*\)\]\[\([0-9]*\),\([0-9]*\)\]".*/\1 \2 \3 \4/p')"
     read -r left top right bottom <<< "$bounds"
     [[ "$left $top $right $bottom" =~ ^[0-9]+\ [0-9]+\ [0-9]+\ [0-9]+$ && "$right" -gt "$left" && "$bottom" -gt "$top" ]]
@@ -180,7 +189,7 @@ open_downloads() {
 
 "${upgrade_adb[@]}" shell am start -W -n "$release_package/org.openmetronome.MainActivity"
 upgrade_old_tab='text="Statystyki"'
-if [[ "$upgrade_dev" == true || "$upgrade_rc140" == true ]]; then upgrade_old_tab='text="Dziennik"'; fi
+if [[ "$upgrade_dev" == true || "$upgrade_appearance" == true ]]; then upgrade_old_tab='text="Dziennik"'; fi
 await_ui "$upgrade_old_tab"; tap_node "$upgrade_old_tab"
 await_ui 'text="Przywróć kopię"' true; tap_node 'text="Przywróć kopię"'
 open_downloads
@@ -189,8 +198,8 @@ await_ui 'text="Przywróć"'; tap_node 'text="Przywróć"'
 await_ui 'Kopia została przywrócona:' true
 await_ui 'text="Metronom"'; tap_node 'text="Metronom"'
 await_ui 'content-desc="91 BPM"'
-if [[ "$upgrade_rc140" == true ]]; then seed_appearance; fi
-if [[ "$upgrade_130" == true || "$upgrade_rc140" == true ]]; then
+if [[ "$upgrade_appearance" == true ]]; then seed_appearance; fi
+if [[ "$upgrade_full_data" == true ]]; then
     seed_widgets
     check_widgets before
 fi
@@ -200,8 +209,8 @@ fi
 "${upgrade_adb[@]}" shell am start -W -n "$release_package/org.openmetronome.MainActivity"
 await_ui 'content-desc="91 BPM"'
 await_ui 'text="Start"'
-if [[ "$upgrade_rc140" == true ]]; then check_appearance; fi
-if [[ "$upgrade_130" == true || "$upgrade_rc140" == true ]]; then check_widgets after; fi
+if [[ "$upgrade_appearance" == true ]]; then check_appearance; fi
+if [[ "$upgrade_full_data" == true ]]; then check_widgets after; fi
 await_ui 'text="Dziennik"'; tap_node 'text="Dziennik"'
 await_ui 'text="Kopia zapasowa"' true; tap_node 'text="Kopia zapasowa"'
 open_downloads
@@ -221,7 +230,7 @@ upgrade_output="$("${upgrade_adb[@]}" shell 'ls /sdcard/Download/OpenMetronome-*
 [[ "$upgrade_output" != *$'\n'* && "$upgrade_output" == /sdcard/Download/OpenMetronome-*.ombak ]]
 "${upgrade_adb[@]}" pull "$upgrade_output" "$upgrade_report/after-upgrade.ombak"
 # A responsive final screen must not hide an earlier crash or startup ANR.
-if [[ "$upgrade_130" == true || "$upgrade_rc140" == true ]]; then
+if [[ "$upgrade_full_data" == true ]]; then
     "${upgrade_adb[@]}" logcat -d -b events -s am_anr:I am_crash:I |
         awk -F, -v package="$release_package" '$3 == package' > "$upgrade_report/app-failures.txt"
     if [[ -s "$upgrade_report/app-failures.txt" ]]; then
@@ -234,10 +243,10 @@ python3 scripts/compare-backup-fixtures.py "$fixture" "$upgrade_report/after-upg
 grep -q "versionName=$release_version" "$upgrade_report/package.txt"
 grep -q "versionCode=$release_code " "$upgrade_report/package.txt"
 "${upgrade_adb[@]}" shell am force-stop "$release_package"
-if [[ "$upgrade_130" == true || "$upgrade_rc140" == true ]]; then
+if [[ "$upgrade_full_data" == true ]]; then
     echo "PASS: six widget IDs and displayed configurations retained." >> "$upgrade_report/summary.txt"
 fi
-if [[ "$upgrade_rc140" == true ]]; then
+if [[ "$upgrade_appearance" == true ]]; then
     echo "PASS: automatic mode, custom day palette and night selection retained." >> "$upgrade_report/summary.txt"
 fi
 if [[ "$upgrade_official" == true ]]; then

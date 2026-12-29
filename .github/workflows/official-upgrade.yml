@@ -1,4 +1,4 @@
-name: Verify signed upgrades to 1.4.0
+name: Verify signed upgrades to 1.5.0
 
 on:
   workflow_call:
@@ -13,7 +13,7 @@ on:
         required: true
         type: string
       candidate_sha256:
-        description: Verified SHA-256 of signed 1.4.0 PROD APK
+        description: Verified SHA-256 of signed 1.5.0 PROD APK
         required: true
         type: string
 
@@ -24,29 +24,28 @@ permissions:
 jobs:
   upgrade:
     if: github.ref == 'refs/heads/main'
-    name: signed ${{ matrix.baseline }} to 1.4.0 (API ${{ matrix.api }})
+    name: signed ${{ matrix.baseline }} to 1.5.0 (API ${{ matrix.api }})
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
         api: [26, 35]
-        baseline: ['1.3.0', '1.4.0-rc.1']
+        baseline: ['1.4.0']
     env:
       BASELINE: ${{ matrix.baseline }}
-      OFFICIAL_BASELINE_SHA256: ${{ matrix.baseline == '1.3.0' && '1cdb530ac7a41f4482db8a67fc7e796862d7ca03f8c43aff7723b19de2a5e94d' || '3d200645728a0016a763cfe74d0804ad100846de4ae5706b318afc6276a14a76' }}
+      OFFICIAL_BASELINE_SHA256: 6b6e5de758dc4ccd7204f03385b1826a16fe47581b438eb561b94efd5d7fb9a2
     steps:
       - uses: actions/checkout@v5
         with:
           ref: ${{ inputs.commit || github.sha }}
           fetch-depth: 0
           persist-credentials: false
-      # The historical tag used by manual retests predates the local action.
       - uses: ./.github/actions/release-baseline
         with:
           version: ${{ matrix.baseline }}
           sha256: ${{ env.OFFICIAL_BASELINE_SHA256 }}
-      - name: Reuse the tagged sources and the corrected widget driver for a manual retest
+      - name: Use the original tagged sources for a manual retest
         if: inputs.signed_run_id != ''
         env:
           SIGNING_RUN: ${{ inputs.signed_run_id }}
@@ -54,20 +53,19 @@ jobs:
         run: |
           set -euo pipefail
           [[ "$SIGNING_RUN" =~ ^[0-9]+$ ]]
-          tagged=$(git rev-parse 'v1.4.0^{commit}')
+          tagged=$(git rev-parse 'v1.5.0^{commit}')
           source_sha=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$SIGNING_RUN" \
             --jq 'select(.path == ".github/workflows/release.yml" and .event == "workflow_dispatch" and .head_branch == "main") | .head_sha')
           test "$source_sha" = "$tagged"
           git merge-base --is-ancestor "$tagged" "$GITHUB_SHA"
           git checkout --detach "$tagged"
-          git restore --source="$GITHUB_SHA" --worktree -- scripts/upgrade-host/check.sh
       - name: Check tagged source
         run: |
           set -euo pipefail
-          test "$(git rev-parse 'v1.4.0^{commit}')" = "$(git rev-parse HEAD)"
+          test "$(git rev-parse 'v1.5.0^{commit}')" = "$(git rev-parse HEAD)"
           source scripts/release-info.sh
-          test "$release_version" = 1.4.0
-          test "$release_code" = 27
+          test "$release_version" = 1.5.0
+          test "$release_code" = 28
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
@@ -94,8 +92,8 @@ jobs:
           SIGNING_RUN: ${{ inputs.signed_run_id }}
         run: |
           set -euo pipefail
-          hash=$(sha256sum candidate/OpenMetronome-1.4.0.apk | cut -d ' ' -f1)
-          grep -Fx "$hash  OpenMetronome-1.4.0.apk" candidate/SHA256SUMS
+          hash=$(sha256sum candidate/OpenMetronome-1.5.0.apk | cut -d ' ' -f1)
+          grep -Fx "$hash  OpenMetronome-1.5.0.apk" candidate/SHA256SUMS
           if [[ -n "$SIGNING_RUN" ]]; then test "$hash" = "$REQUESTED_HASH"; fi
           echo "OFFICIAL_CANDIDATE_SHA256=$hash" >> "$GITHUB_ENV"
       - name: Enable emulator acceleration
@@ -110,7 +108,7 @@ jobs:
           arch: ${{ matrix.api == 26 && 'x86' || 'x86_64' }}
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none
           disable-animations: true
-          script: ANDROID_SERIAL=emulator-5554 bash scripts/verify-upgrade.sh "--official-$BASELINE" "baseline/OpenMetronome-$BASELINE.apk" candidate/OpenMetronome-1.4.0.apk
+          script: ANDROID_SERIAL=emulator-5554 bash scripts/verify-upgrade.sh "--official-$BASELINE" "baseline/OpenMetronome-$BASELINE.apk" candidate/OpenMetronome-1.5.0.apk
       - uses: actions/upload-artifact@v4
         if: always()
         with:

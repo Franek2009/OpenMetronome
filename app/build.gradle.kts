@@ -14,8 +14,8 @@ android {
         applicationId = "org.openmetronome"
         minSdk = 26
         targetSdk = 37
-        versionCode = 27
-        versionName = "1.4.0"
+        versionCode = 28
+        versionName = "1.5.0"
         testInstrumentationRunner = "org.openmetronome.OpenMetronomeTestRunner"
         val revision = providers.exec { commandLine("git", "rev-parse", "HEAD"); isIgnoreExitValue = true }
             .standardOutput.asText.get().trim().takeIf { it.matches(Regex("[0-9a-f]{40}")) } ?: "unknown"
