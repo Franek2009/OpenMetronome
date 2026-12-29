@@ -155,6 +155,12 @@ Rozmiary i marginesy na pulpicie zależą od launchera.
 objęła testy wspólnego silnika, analizę PCM offline, testy Androida na API 26
 i 35 oraz testy interfejsu na symulatorach iPhone’a i iPada.
 Test iPhone’a przeszedł przy drugiej próbie po przekroczeniu limitu czasu.
+
+[Podpisaną aktualizację z 1.4.0 do 1.5.0](https://github.com/Franek2009/OpenMetronome/actions/runs/52527767961)
+sprawdziliśmy na emulatorach Androida 8.0 i 15 (API 26 i 35). W obu próbach
+zachowały się ustawienia, presety, historia, sample, aktywności, dane FIT
+i korekty grupowania. Po aktualizacji sprawdziliśmy też konfiguracje sześciu
+widgetów oraz automatyczny wybór palet na dzień i noc.
 Odbiór widgetów w launcherze Samsunga pozostaje otwarty.
 
 **Jitter i latencja fizycznego wyjścia pozostają niezmierzone.** Testy PCM
