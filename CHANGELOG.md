@@ -1,5 +1,12 @@
 # Zmiany
 
+## 1.5.1 — w przygotowaniu na Androida
+
+Android 8+, `versionCode 29`. [Instrukcja aktualizacji](docs/releases/1.5.1.md).
+
+- Zmieniliśmy sposób pakowania APK w ramach przygotowań do F-Droida.
+- Funkcje metronomu i format danych pozostają bez zmian.
+
 ## 1.5.0 — stabilne wydanie na Androida, 29 grudnia 2026 (CET)
 
 Android 8+, `versionCode 28`. [Oficjalne wydanie](https://github.com/Franek2009/OpenMetronome/releases/tag/v1.5.0).

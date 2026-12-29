@@ -1,0 +1,1 @@
+Wydanie techniczne przygotowujące aplikację do zgłoszenia w F-Droidzie. Zmieniliśmy sposób pakowania APK. Funkcje i format danych pozostają bez zmian.
