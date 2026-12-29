@@ -148,6 +148,32 @@ wynik linków i stan bramki. Rzeczywiste czasy zadań są w Actions.
 Nie zmieniamy automatycznie ochrony gałęzi. CI result jest stałą kontrolą
 do oceny przed scaleniem; dotychczasowe nazwy zadań Androida pozostają.
 
+## Eksperymentalna kompilacja na iPhone’a i iPada
+
+Workflow `experimental-ipa.yml` uruchamia się wyłącznie ręcznie. W GitHub
+Actions wybierz **Build experimental unsigned IPA** i sprawdzoną gałąź.
+Po zakończeniu porównaj SHA przebiegu z wybranym commitem. Zadanie macOS
+buduje `:sharedUi:linkReleaseFrameworkIosArm64`, generuje projekt XcodeGen
+i kompiluje konfigurację Release dla `generic/platform=iOS` bez podpisywania.
+
+Skrypt `scripts/package-apple.py` sprawdza platformę i architekturę obu
+plików wykonywalnych, obsługę iPhone’a i iPada oraz zgodność rozszerzenia
+WidgetKit z aplikacją. Do archiwum trafia wyłącznie `Payload/OpenMetronome.app`
+wraz z rozszerzeniem. Skrypt odrzuca m.in. dowiązania, katalogi podpisów
+i osadzone profile. Po spakowaniu sprawdza listę plików, CRC i uprawnienia
+plików wykonywalnych. Artefakt Actions zawiera eksperymentalny plik
+`*-ios-experimental-unsigned.ipa` i `SHA256SUMS`. Jest dostępny przez 7 dni.
+Po rozpakowaniu artefaktu sprawdź sumę w katalogu pliku IPA.
+
+```bash
+shasum -a 256 -c SHA256SUMS
+```
+
+Ten przebieg nie publikuje wydania. Instalacja wymaga osobnego podpisania
+aplikacji i rozszerzenia. Odbiór obejmuje także sprawdzenie uprawnień
+App Group po podpisaniu oraz działania na urządzeniu. [Plan 1.5](MULTIPLATFORM-1.5.md)
+opisuje ograniczenia i osobne zgody na publikację.
+
 ## Zasady pracy i wydania
 
 - Najpierw zbieramy wersję, changelog i szkic opisu. Potem pełna regresja
