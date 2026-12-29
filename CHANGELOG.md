@@ -1,6 +1,6 @@
 # Zmiany
 
-## 1.5.0 — stabilne wydanie na Androida
+## 1.5.0 — stabilne wydanie na Androida, 29 grudnia 2026 (CET)
 
 Android 8+, `versionCode 28`. [Oficjalne wydanie](https://github.com/Franek2009/OpenMetronome/releases/tag/v1.5.0).
 
